@@ -1,0 +1,1572 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Shri Ram Clothings — Enhanced Control Center</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=JetBrains+Mono:wght@300;400;500&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#020509;--bg2:#060c14;--surface:#0a1220;--s2:#0d1628;--s3:#111e35;
+  --border:rgba(0,200,255,.08);--b2:rgba(0,200,255,.18);--b3:rgba(0,200,255,.3);
+  --cyan:#00c8ff;--c2:#00eaff;--green:#00ff9d;--gold:#f5c518;
+  --red:#ff4757;--orange:#ff8c42;--purple:#9b5de5;--pink:#ff6b9d;
+  --text:#dde8f4;--dim:#607a99;--muted:#2a3d55;--faint:#111e2e;
+}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:'Inter',sans-serif;font-size:13px;overflow-x:hidden;min-height:100vh}
+body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(rgba(0,200,255,.022) 1px,transparent 1px),linear-gradient(90deg,rgba(0,200,255,.022) 1px,transparent 1px);background-size:52px 52px;pointer-events:none;z-index:0;animation:gridMove 28s linear infinite}
+@keyframes gridMove{0%{background-position:0 0,0 0}100%{background-position:0 52px,52px 0}}
+.wrap{position:relative;z-index:1;padding:52px 0 60px}
+/* TOPBAR */
+.topbar{position:fixed;top:0;left:0;right:0;height:52px;background:rgba(2,5,9,.96);border-bottom:1px solid var(--border);backdrop-filter:blur(20px);display:flex;align-items:center;gap:12px;padding:0 20px;z-index:200}
+.tb-brand{font-family:'Orbitron',sans-serif;font-size:14px;font-weight:700;letter-spacing:4px;color:var(--cyan)}
+.tb-sep{width:1px;height:18px;background:var(--border)}
+.tb-label{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:3px;color:var(--dim);text-transform:uppercase}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.live-badge{display:flex;align-items:center;gap:5px;font-family:'JetBrains Mono',monospace;font-size:10px;padding:4px 12px;border-radius:100px;border:1px solid var(--border);transition:.3s}
+.live-badge.on{color:var(--green);border-color:rgba(0,255,157,.3)}
+.live-badge.off{color:var(--red);border-color:rgba(255,71,87,.3)}
+.live-dot{width:6px;height:6px;border-radius:50%;background:currentColor;animation:blink 2s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
+.tb-clock{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--dim)}
+/* TABS */
+.tabs{display:flex;gap:2px;padding:16px 20px 0;max-width:1500px;margin:0 auto}
+.tab{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:2px;text-transform:uppercase;padding:8px 18px;border-radius:8px 8px 0 0;border:1px solid transparent;cursor:pointer;color:var(--dim);transition:.2s;background:transparent}
+.tab:hover{color:var(--text);background:var(--surface)}
+.tab.active{color:var(--cyan);border-color:var(--b2);border-bottom-color:var(--bg);background:var(--surface)}
+.tab-content{display:none}.tab-content.active{display:block}
+/* CONTAINER */
+.con{max-width:1500px;margin:0 auto;padding:0 20px 20px}
+/* GRID */
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
+.g2{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:14px}
+.g21{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:14px}
+@media(max-width:1100px){.g4{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:1fr 1fr}.g21{grid-template-columns:1fr}}
+@media(max-width:640px){.g4,.g3,.g2,.g21{grid-template-columns:1fr}}
+/* CARD */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px;position:relative;overflow:hidden;transition:border-color .3s}
+.card:hover{border-color:var(--b2)}
+.card::before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(0,200,255,.025),transparent);pointer-events:none;border-radius:14px}
+.ch{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.ct{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:3px;text-transform:uppercase;color:var(--dim)}
+/* STAT */
+.sv{font-family:'Orbitron',sans-serif;font-size:26px;font-weight:700;color:var(--cyan);line-height:1;margin-bottom:3px;transition:.4s}
+.sv.g{color:var(--green)}.sv.go{color:var(--gold)}.sv.r{color:var(--red)}.sv.p{color:var(--purple)}.sv.o{color:var(--orange)}
+.ss{font-size:11px;color:var(--dim);margin-bottom:5px}
+.sd{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--green)}
+.sd.neg{color:var(--red)}
+/* BAND */
+.band{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+.bi{flex:1;min-width:120px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:9px 13px;display:flex;align-items:center;gap:7px;transition:.3s}
+.bi:hover{border-color:var(--b2)}
+.bd{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.bd.ok{background:var(--green);box-shadow:0 0 7px var(--green)}
+.bd.warn{background:var(--orange);box-shadow:0 0 7px var(--orange)}
+.bd.error{background:var(--red);box-shadow:0 0 7px var(--red);animation:blink 1.5s infinite}
+.bd.idle{background:var(--muted)}
+.bn{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:1px;color:var(--text);flex:1}
+.bl{font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--dim)}
+/* LOG */
+.logbox{height:270px;overflow-y:auto;font-family:'JetBrains Mono',monospace;font-size:11px;line-height:1.65}
+.logbox::-webkit-scrollbar{width:3px}
+.logbox::-webkit-scrollbar-thumb{background:var(--muted);border-radius:2px}
+.le{display:flex;gap:7px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.025);animation:fi .25s ease}
+@keyframes fi{from{opacity:0;transform:translateX(-4px)}to{opacity:1;transform:none}}
+.lts{color:var(--muted);font-size:9px;min-width:65px;white-space:nowrap}
+.lm{min-width:48px;text-align:center;border-radius:3px;padding:0 4px;font-size:9px;font-weight:700;letter-spacing:.5px}
+.lm.GET{color:var(--green);background:rgba(0,255,157,.07)}
+.lm.POST{color:var(--cyan);background:rgba(0,200,255,.07)}
+.lm.PUT{color:var(--gold);background:rgba(245,197,24,.07)}
+.lm.PATCH{color:var(--purple);background:rgba(155,93,229,.07)}
+.lm.DELETE{color:var(--red);background:rgba(255,71,87,.07)}
+.lp{color:var(--dim);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lp b{color:var(--cyan)}
+.lst{min-width:32px;text-align:right;font-weight:600}
+.lst.s2{color:var(--green)}.lst.s3{color:var(--gold)}.lst.s4{color:var(--orange)}.lst.s5{color:var(--red)}
+.lms{min-width:42px;text-align:right;color:var(--muted);font-size:9px}
+/* ACTIVITY */
+.actbox{height:260px;overflow-y:auto}
+.actbox::-webkit-scrollbar{width:3px}
+.actbox::-webkit-scrollbar-thumb{background:var(--muted);border-radius:2px}
+.ae{display:flex;gap:9px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.03);animation:fi .25s ease}
+.ai{font-size:14px;width:20px;text-align:center;flex-shrink:0;margin-top:1px}
+.ab{flex:1;min-width:0}
+.al{font-size:12px;font-weight:500;color:var(--text)}
+.al.success{color:var(--green)}.al.error{color:var(--red)}.al.warn{color:var(--orange)}
+.ad{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--dim);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ats{font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--muted)}
+/* ERROR BOX */
+.errbox{height:240px;overflow-y:auto}
+.errbox::-webkit-scrollbar{width:3px}
+.errbox::-webkit-scrollbar-thumb{background:var(--muted);border-radius:2px}
+.ee{background:rgba(255,71,87,.04);border:1px solid rgba(255,71,87,.1);border-radius:8px;padding:8px 11px;margin-bottom:6px;animation:fi .25s ease}
+.ee .et{display:flex;gap:7px;align-items:center;margin-bottom:3px}
+.ee .es{font-family:'Orbitron',monospace;font-size:11px;font-weight:700;color:var(--red)}
+.ee .em{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--orange)}
+.ee .ep{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--dim);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ee .ei{font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--muted)}
+/* TABLE */
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);padding:6px 8px;text-align:left;border-bottom:1px solid var(--border)}
+.tbl td{padding:7px 8px;border-bottom:1px solid rgba(255,255,255,.025);font-size:12px}
+.tbl tr:hover td{background:rgba(0,200,255,.025)}
+/* BADGE */
+.badge{display:inline-block;font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:1px;text-transform:uppercase;padding:2px 8px;border-radius:4px;font-weight:600}
+.badge.pending{background:rgba(245,197,24,.1);color:var(--gold)}
+.badge.confirmed,.badge.processing{background:rgba(0,200,255,.1);color:var(--cyan)}
+.badge.shipped{background:rgba(155,93,229,.1);color:var(--purple)}
+.badge.delivered,.badge.ok,.badge.paid{background:rgba(0,255,157,.1);color:var(--green)}
+.badge.cancelled,.badge.error,.badge.failed{background:rgba(255,71,87,.1);color:var(--red)}
+.badge.standby,.badge.configured{background:rgba(0,200,255,.07);color:var(--cyan)}
+.badge.unconfigured{background:rgba(42,61,85,.4);color:var(--dim)}
+.badge.warn{background:rgba(255,140,66,.1);color:var(--orange)}
+/* BTN */
+.btn{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:1px;padding:7px 16px;border-radius:8px;border:1px solid var(--b2);background:rgba(0,200,255,.07);color:var(--cyan);cursor:pointer;transition:.2s;text-transform:uppercase}
+.btn:hover{background:rgba(0,200,255,.15);border-color:var(--b3)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.red{border-color:rgba(255,71,87,.35);background:rgba(255,71,87,.07);color:var(--red)}
+.btn.red:hover{background:rgba(255,71,87,.15)}
+.btn.gold{border-color:rgba(245,197,24,.35);background:rgba(245,197,24,.07);color:var(--gold)}
+.btn.gold:hover{background:rgba(245,197,24,.15)}
+.btn.green{border-color:rgba(0,255,157,.35);background:rgba(0,255,157,.07);color:var(--green)}
+.btn.green:hover{background:rgba(0,255,157,.15)}
+.btn.lg{padding:10px 24px;font-size:11px}
+/* DB NODE CARD */
+.dbnode{background:var(--s2);border:1px solid var(--border);border-radius:12px;padding:14px 16px;position:relative;transition:.3s;cursor:pointer}
+.dbnode:hover{border-color:var(--b2)}
+.dbnode.active-node{border-color:rgba(0,255,157,.4);box-shadow:0 0 18px rgba(0,255,157,.07)}
+.dbnode.error-node{border-color:rgba(255,71,87,.35)}
+.dnn{font-family:'Orbitron',sans-serif;font-size:13px;font-weight:700;margin-bottom:4px}
+.dns{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:2px;text-transform:uppercase;margin-bottom:8px}
+.dns.ok{color:var(--green)}.dns.error{color:var(--red)}.dns.standby{color:var(--dim)}.dns.active{color:var(--green)}
+.dnl{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--dim);line-height:1.8}
+.dnl span{color:var(--text)}
+.dna{position:absolute;top:10px;right:10px;font-size:8px;letter-spacing:2px;font-family:'JetBrains Mono',monospace;padding:2px 8px;border-radius:100px;background:rgba(0,255,157,.1);color:var(--green);text-transform:uppercase}
+/* MINI CHART */
+.mchart{display:flex;align-items:flex-end;gap:2px;height:30px;margin-top:8px}
+.mb{flex:1;background:rgba(0,200,255,.12);border-radius:2px 2px 0 0;transition:height .4s;min-height:2px}
+.mb.cur{background:var(--cyan)}
+/* RING */
+.ring-wrap{display:flex;gap:16px;align-items:center}
+.ring{position:relative;width:68px;height:68px;flex-shrink:0}
+.ring svg{transform:rotate(-90deg)}
+.rv{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:'Orbitron',sans-serif;font-size:11px;font-weight:700}
+.rstat{flex:1}
+.rr{display:flex;justify-content:space-between;margin-bottom:5px;font-family:'JetBrains Mono',monospace;font-size:10px}
+/* MODAL */
+.modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.75);backdrop-filter:blur(8px);z-index:500;display:none;align-items:center;justify-content:center}
+.modal-backdrop.show{display:flex}
+.modal{background:var(--s2);border:1px solid var(--b2);border-radius:18px;padding:28px;max-width:500px;width:100%;margin:20px;position:relative;box-shadow:0 0 60px rgba(0,0,0,.5)}
+.modal-title{font-family:'Orbitron',sans-serif;font-size:16px;font-weight:700;margin-bottom:6px}
+.modal-sub{font-size:12px;color:var(--dim);margin-bottom:20px;line-height:1.6}
+.modal-close{position:absolute;top:14px;right:16px;font-size:18px;cursor:pointer;color:var(--dim);background:none;border:none;transition:.2s}
+.modal-close:hover{color:var(--text)}
+/* SELECT / INPUT */
+.sel,.inp{background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:12px;padding:8px 12px;width:100%;margin-bottom:12px;outline:none;transition:.2s}
+.sel:focus,.inp:focus{border-color:var(--b2)}
+.sel option{background:#0a1220}
+/* PROGRESS STREAM */
+.progbox{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;height:180px;overflow-y:auto;font-family:'JetBrains Mono',monospace;font-size:11px;line-height:1.7;margin-bottom:14px}
+.progbox::-webkit-scrollbar{width:3px}
+.progbox::-webkit-scrollbar-thumb{background:var(--muted)}
+.prog-line{padding:1px 0;animation:fi .2s ease}
+.prog-ok{color:var(--green)}.prog-err{color:var(--red)}.prog-info{color:var(--cyan)}.prog-warn{color:var(--gold)}
+/* PROGRESS BAR */
+.pbar-wrap{background:var(--surface);border:1px solid var(--border);border-radius:100px;overflow:hidden;height:6px;margin-bottom:12px}
+.pbar-fill{height:100%;background:linear-gradient(90deg,var(--cyan),var(--green));border-radius:100px;transition:width .5s ease;width:0%}
+/* SVC GRID */
+.svcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px}
+.sc{background:var(--s2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:8px;transition:.3s}
+.sc:hover{border-color:var(--b2)}
+.scd{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.scd.ok{background:var(--green);box-shadow:0 0 7px var(--green)}
+.scd.configured{background:var(--cyan);box-shadow:0 0 5px var(--cyan)}
+.scd.unconfigured{background:var(--muted)}
+.scd.error{background:var(--red);animation:blink 1.5s infinite}
+.scn{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--dim);flex:1}
+.scs{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:1px;text-transform:uppercase}
+.scs.ok{color:var(--green)}.scs.configured{color:var(--cyan)}.scs.unconfigured{color:var(--muted)}.scs.error{color:var(--red)}
+/* HEALTH BARS */
+.hbar{margin-bottom:10px}
+.hbar-top{display:flex;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:10px;margin-bottom:3px}
+.hbar-track{height:5px;background:rgba(255,255,255,.06);border-radius:3px}
+.hbar-fill{height:100%;border-radius:3px;transition:width .6s ease}
+/* ENV CHECK */
+.env-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px}
+.env-item{display:flex;align-items:center;gap:8px;font-family:'JetBrains Mono',monospace;font-size:11px;padding:6px 10px;background:var(--s2);border-radius:7px;border:1px solid var(--border)}
+.env-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.env-dot.set{background:var(--green)}.env-dot.unset{background:var(--red)}
+.env-key{color:var(--dim);flex:1}.env-val{color:var(--dim);font-size:9px}
+.env-val.set{color:var(--green)}.env-val.unset{color:var(--red)}
+/* SECTION LABEL */
+.sl{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:3px;text-transform:uppercase;color:var(--cyan);margin-bottom:10px;margin-top:4px}
+/* DANGER ZONE */
+.danger-zone{border:1px solid rgba(255,71,87,.2);border-radius:14px;padding:20px;background:rgba(255,71,87,.03)}
+.dz-title{font-family:'Orbitron',sans-serif;font-size:14px;font-weight:700;color:var(--red);margin-bottom:6px}
+.dz-desc{font-size:12px;color:var(--dim);margin-bottom:16px;line-height:1.6}
+.dz-actions{display:flex;gap:10px;flex-wrap:wrap}
+/* UPTIME */
+.upbig{font-family:'Orbitron',sans-serif;font-size:22px;font-weight:700;color:var(--green);letter-spacing:2px;margin:6px 0 3px}
+/* EMPTY */
+.empty{text-align:center;padding:28px 0;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted)}
+/* TABLE SCROLL WRAP */
+.tscroll{overflow-x:auto;overflow-y:auto;max-height:320px}
+.tscroll::-webkit-scrollbar{width:3px;height:3px}
+.tscroll::-webkit-scrollbar-thumb{background:var(--muted);border-radius:2px}
+/* COPY WIZARD STEPS */
+.step{display:none}.step.active{display:block}
+.step-ind{display:flex;gap:6px;margin-bottom:18px}
+.step-dot{width:28px;height:4px;border-radius:2px;background:var(--muted);transition:.3s}
+.step-dot.done{background:var(--green)}.step-dot.cur{background:var(--cyan)}
+/* TOAST */
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--s2);border:1px solid var(--b2);border-radius:100px;padding:10px 24px;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text);z-index:999;opacity:0;transition:opacity .3s;pointer-events:none}
+#toast.show{opacity:1}
+#toast.err{border-color:rgba(255,71,87,.4);color:var(--red)}
+#toast.ok{border-color:rgba(0,255,157,.4);color:var(--green)}
+
+/* ═══════ AI CHATBOT STYLES ═══════ */
+.ai-chat-card{min-height:580px;display:flex;flex-direction:column;background:linear-gradient(135deg,var(--surface),var(--s2));border:1px solid var(--b2)}
+.ai-status{display:flex;align-items:center;gap:8px}
+.ai-indicator{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);animation:pulse 2s infinite}
+.ai-indicator.active{animation:pulse 1.5s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.ai-status-text{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:2px;color:var(--green);font-weight:600}
+
+.ai-chat-container{flex:1;height:350px;overflow-y:auto;margin-bottom:15px;padding:15px;background:rgba(0,0,0,.2);border-radius:12px;border:1px solid rgba(0,200,255,.1)}
+.ai-chat-container::-webkit-scrollbar{width:4px}
+.ai-chat-container::-webkit-scrollbar-thumb{background:var(--muted);border-radius:2px}
+
+.ai-welcome-msg,.ai-msg{display:flex;gap:12px;margin-bottom:16px;animation:slideIn .3s ease}
+@keyframes slideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.ai-avatar{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--cyan),var(--purple));display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}
+.user-avatar{background:linear-gradient(135deg,var(--green),var(--gold))}
+.ai-msg-content{flex:1;background:rgba(0,200,255,.05);border:1px solid rgba(0,200,255,.1);border-radius:12px;padding:12px 16px}
+.user-msg-content{background:rgba(0,255,157,.05);border:1px solid rgba(0,255,157,.1)}
+.ai-msg-text{font-size:13px;line-height:1.6;color:var(--text);margin-bottom:8px}
+.ai-msg-timestamp{font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--dim)}
+
+.ai-suggestions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.ai-suggestion{font-family:'JetBrains Mono',monospace;font-size:10px;padding:4px 10px;background:rgba(0,200,255,.1);border:1px solid rgba(0,200,255,.2);border-radius:16px;cursor:pointer;transition:.2s;color:var(--cyan)}
+.ai-suggestion:hover{background:rgba(0,200,255,.2);border-color:var(--b3)}
+
+.ai-voice-controls{display:flex;align-items:center;gap:10px;margin-bottom:15px;padding:10px;background:rgba(0,0,0,.1);border-radius:8px;border:1px solid var(--border)}
+.voice-btn{display:flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:10px;padding:6px 12px;border-radius:20px;border:1px solid var(--b2);background:rgba(0,200,255,.07);color:var(--cyan);cursor:pointer;transition:.2s}
+.voice-btn:hover{background:rgba(0,200,255,.15);border-color:var(--b3)}
+.voice-btn.active{background:var(--red);border-color:rgba(255,71,87,.3);color:white;animation:blink 1s infinite}
+.voice-indicator{flex:1;height:4px;background:rgba(0,200,255,.1);border-radius:2px;overflow:hidden}
+.voice-wave{height:100%;width:0;background:linear-gradient(90deg,var(--cyan),var(--green));border-radius:2px;transition:.1s}
+
+.ai-input-area{display:flex;gap:8px}
+.ai-input{flex:1;font-family:'JetBrains Mono',monospace;font-size:12px;padding:10px 16px;background:rgba(0,0,0,.3);border:1px solid var(--border);border-radius:8px;color:var(--text);outline:none;transition:.2s}
+.ai-input:focus{border-color:var(--b3);box-shadow:0 0 0 2px rgba(0,200,255,.1)}
+.ai-input::placeholder{color:var(--dim)}
+.ai-send-btn{padding:10px 16px;background:linear-gradient(135deg,var(--cyan),var(--purple));border:none;border-radius:8px;cursor:pointer;transition:.2s;color:white;font-size:14px}
+.ai-send-btn:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(0,200,255,.3)}
+
+.ai-insights-panel{display:flex;flex-direction:column;gap:12px}
+.ai-pulse{position:relative;width:80px;height:80px;margin:0 auto 15px;display:flex;align-items:center;justify-content:center}
+.pulse-ring{position:absolute;inset:0;border:2px solid var(--green);border-radius:50%;animation:pulseRing 2s ease-in-out infinite}
+@keyframes pulseRing{0%{transform:scale(.8);opacity:1}100%{transform:scale(1.2);opacity:0}}
+.pulse-core{width:50px;height:50px;background:radial-gradient(circle,var(--green),rgba(0,255,157,.3));border-radius:50%;display:flex;align-items:center;justify-content:center;z-index:1}
+.pulse-text{font-family:'JetBrains Mono',monospace;font-size:8px;letter-spacing:1px;color:var(--bg);font-weight:700}
+
+.ai-quick-stats{display:flex;flex-direction:column;gap:8px}
+.stat-item{display:flex;justify-content:space-between;align-items:center}
+.stat-label{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--dim)}
+.stat-value{font-family:'Orbitron',sans-serif;font-size:12px;font-weight:700;color:var(--cyan)}
+
+.ai-alerts{max-height:200px;overflow-y:auto}
+.ai-alerts::-webkit-scrollbar{width:3px}
+.ai-alerts::-webkit-scrollbar-thumb{background:var(--muted);border-radius:2px}
+.alert-item{display:flex;gap:10px;padding:8px;margin-bottom:6px;background:rgba(0,0,0,.2);border-radius:8px;border:1px solid var(--border)}
+.alert-item.green{border-color:rgba(0,255,157,.2)}
+.alert-item.orange{border-color:rgba(255,140,66,.2)}
+.alert-item.red{border-color:rgba(255,71,87,.2)}
+.alert-icon{font-size:16px;flex-shrink:0}
+.alert-content{flex:1}
+.alert-text{font-size:11px;color:var(--text);margin-bottom:2px}
+.alert-time{font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--dim)}
+
+.ai-activity-feed{max-height:180px;overflow-y:auto}
+.ai-activity-feed::-webkit-scrollbar{width:3px}
+.ai-activity-feed::-webkit-scrollbar-thumb{background:var(--muted);border-radius:2px}
+.activity-item{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.05);animation:slideIn .3s ease}
+.activity-icon{font-size:12px;width:16px;text-align:center;flex-shrink:0;margin-top:2px}
+.activity-text{font-size:10px;color:var(--text);flex:1}
+.activity-time{font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--dim)}
+
+.ai-help-card{}
+.ai-help-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:768px){.ai-help-grid{grid-template-columns:1fr}}
+.help-section h4{font-family:'Orbitron',sans-serif;font-size:12px;color:var(--cyan);margin-bottom:12px}
+.help-commands{display:flex;flex-wrap:wrap;gap:6px}
+.help-cmd{font-family:'JetBrains Mono',monospace;font-size:9px;padding:3px 8px;background:rgba(0,200,255,.07);border:1px solid rgba(0,200,255,.15);border-radius:12px;color:var(--cyan)}
+.help-features{display:flex;flex-direction:column;gap:8px}
+.feature-item{display:flex;align-items:center;gap:8px}
+.feature-icon{font-size:14px}
+.feature-text{font-size:11px;color:var(--text)}
+
+.ai-typing{display:flex;gap:4px;align-items:center;padding:12px 16px}
+.typing-dot{width:6px;height:6px;background:var(--cyan);border-radius:50%;animation:typingAnimation 1.4s infinite}
+.typing-dot:nth-child(2){animation-delay:.2s}
+.typing-dot:nth-child(3){animation-delay:.4s}
+@keyframes typingAnimation{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-8px)}}
+
+/* Voice Recognition States */
+.voice-listening{border-color:var(--red) !important;background:rgba(255,71,87,.1) !important;color:var(--red) !important}
+.voice-processing{border-color:var(--gold) !important;background:rgba(245,197,24,.1) !important;color:var(--gold) !important}
+
+/* Responsive Design */
+@media(max-width:1100px){.g21{grid-template-columns:1fr}.ai-insights-panel{flex-direction:row;overflow-x:auto}.ai-insights-panel > .card{min-width:250px;flex-shrink:0}}
+@media(max-width:768px){.ai-voice-controls{flex-wrap:wrap}.voice-indicator{order:3;width:100%}}
+</style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<nav class="topbar">
+  <span class="tb-brand">SHRI RAM CLOTHINGS</span>
+  <span class="tb-sep"></span>
+  <span class="tb-label">Control Center</span>
+  <div class="tb-right">
+    <span class="tb-clock" id="clock">--:--:--</span>
+    <div class="live-badge off" id="live-badge"><span class="live-dot"></span><span id="live-txt">CONNECTING</span></div>
+  </div>
+</nav>
+
+<div class="wrap">
+<!-- TABS -->
+<div class="tabs">
+  <div class="tab active" onclick="switchTab('overview')">Overview</div>
+  <div class="tab" onclick="switchTab('logs')">Live Logs</div>
+  <div class="tab" onclick="switchTab('database')">Database</div>
+  <div class="tab" onclick="switchTab('system')">System</div>
+  <div class="tab" onclick="switchTab('services')">Services</div>
+  <div class="tab" onclick="switchTab('danger')">⚠ Controls</div>
+  <div class="tab" onclick="switchTab('ai-chat')">🤖 AI Assistant</div>
+</div>
+
+<!-- ═══════ TAB: OVERVIEW ═══════ -->
+<div class="tab-content active" id="tab-overview">
+<div class="con">
+  <!-- SERVICE BAND -->
+  <div class="band" id="svc-band">
+    <div class="bi"><span class="bd idle" id="bd-db"></span><span class="bn">DATABASE</span><span class="bl" id="bd-db-l">—</span></div>
+    <div class="bi"><span class="bd idle" id="bd-cloud"></span><span class="bn">CLOUDINARY</span><span class="bl" id="bd-cloud-l">—</span></div>
+    <div class="bi"><span class="bd idle" id="bd-email"></span><span class="bn">EMAIL</span><span class="bl" id="bd-email-l">—</span></div>
+    <div class="bi"><span class="bd idle" id="bd-push"></span><span class="bn">PUSH</span><span class="bl" id="bd-push-l">—</span></div>
+    <div class="bi"><span class="bd idle" id="bd-ship"></span><span class="bn">DELHIVERY</span><span class="bl" id="bd-ship-l">—</span></div>
+    <div class="bi"><span class="bd idle" id="bd-pay"></span><span class="bn">PAYTM</span><span class="bl" id="bd-pay-l">—</span></div>
+  </div>
+  <!-- KPI ROW 1 -->
+  <div class="g4">
+    <div class="card">
+      <div class="ch"><span class="ct">Uptime</span><span>⏱</span></div>
+      <div class="upbig" id="s-uptime">—</div>
+      <div class="ss">Server session</div>
+      <div class="mchart" id="rpm-chart"></div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Req / Min</span><span>⚡</span></div>
+      <div class="sv" id="s-rpm">—</div>
+      <div class="ss">Current minute</div>
+      <div class="sd" id="s-rpm-d"></div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Error Rate</span><span>🎯</span></div>
+      <div class="sv r" id="s-errrate">—</div>
+      <div class="ss">4xx + 5xx / total</div>
+      <div class="sd" id="s-errtot"></div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Total Requests</span><span>📡</span></div>
+      <div class="sv" id="s-total">—</div>
+      <div class="ss">This session</div>
+      <div class="sd" id="s-total-d"></div>
+    </div>
+  </div>
+  <!-- KPI ROW 2 — LIVE DB -->
+  <div class="g4">
+    <div class="card">
+      <div class="ch"><span class="ct">Orders Today</span><span>🛒</span></div>
+      <div class="sv go" id="s-ord-today">—</div>
+      <div class="ss">Revenue: <span id="s-rev-today">—</span></div>
+      <div class="sd" id="s-ord-pend"></div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Total Users</span><span>👥</span></div>
+      <div class="sv p" id="s-users">—</div>
+      <div class="ss">+<span id="s-users-today">—</span> registered today</div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Active Products</span><span>📦</span></div>
+      <div class="sv g" id="s-prods">—</div>
+      <div class="ss"><span id="s-prods-pend">—</span> pending review</div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Active Sellers</span><span>🏪</span></div>
+      <div class="sv" id="s-sellers">—</div>
+      <div class="ss">Open queries: <span id="s-queries">—</span></div>
+    </div>
+  </div>
+  <!-- STATUS + METHODS -->
+  <div class="g2">
+    <div class="card">
+      <div class="ch"><span class="ct">// Status Codes</span></div>
+      <div class="ring-wrap">
+        <div class="ring">
+          <svg width="68" height="68" viewBox="0 0 68 68">
+            <circle cx="34" cy="34" r="27" fill="none" stroke="rgba(255,255,255,.06)" stroke-width="6"/>
+            <circle cx="34" cy="34" r="27" fill="none" stroke="var(--green)" stroke-width="6" stroke-dasharray="170" stroke-dashoffset="170" stroke-linecap="round" style="transition:.6s" id="err-circle"/>
+          </svg>
+          <div class="rv" id="err-pct" style="color:var(--green)">0%</div>
+        </div>
+        <div class="rstat">
+          <div class="rr"><span style="color:var(--dim)">2xx OK</span><span style="color:var(--green)" id="sc-2">0</span></div>
+          <div class="rr"><span style="color:var(--dim)">3xx Redir</span><span style="color:var(--gold)" id="sc-3">0</span></div>
+          <div class="rr"><span style="color:var(--dim)">4xx Client</span><span style="color:var(--orange)" id="sc-4">0</span></div>
+          <div class="rr"><span style="color:var(--dim)">5xx Server</span><span style="color:var(--red)" id="sc-5">0</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">// HTTP Methods</span></div>
+      <div id="method-bars"></div>
+    </div>
+  </div>
+  <!-- RECENT ORDERS -->
+  <div class="sl">// Recent Orders (Live DB)</div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="ch"><span class="ct">Last 10 Orders</span><button class="btn" onclick="loadStats()">↻ Refresh</button></div>
+    <div class="tscroll">
+      <table class="tbl">
+        <thead><tr><th>Order ID</th><th>Customer</th><th>Amount</th><th>Status</th><th>Payment</th><th>When</th></tr></thead>
+        <tbody id="orders-tb"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+</div><!-- /tab-overview -->
+
+<!-- ═══════ TAB: LIVE LOGS ═══════ -->
+<div class="tab-content" id="tab-logs">
+<div class="con">
+  <div class="g2">
+    <div class="card">
+      <div class="ch">
+        <span class="ct">// Live Request Stream</span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--dim)" id="req-cnt">0</span>
+          <button class="btn" id="pause-btn" onclick="togglePause()">⏸ Pause</button>
+          <button class="btn" onclick="clearLog()">✕ Clear</button>
+        </div>
+      </div>
+      <div class="logbox" id="live-log"><div class="empty">Waiting for requests…</div></div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">// Activity Stream</span><span style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--dim)" id="act-cnt">0 events</span></div>
+      <div class="actbox" id="act-log"><div class="empty">Waiting for events…</div></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="ch"><span class="ct">// Error Log</span><span class="badge error" id="err-badge">0 errors</span></div>
+    <div class="errbox" id="err-log"><div class="empty">No errors 🟢</div></div>
+  </div>
+  <div class="card">
+    <div class="ch"><span class="ct">// Top Routes by Hits</span></div>
+    <div class="tscroll">
+      <table class="tbl">
+        <thead><tr><th>Route</th><th>Hits</th><th style="min-width:120px">Traffic</th></tr></thead>
+        <tbody id="routes-tb"><tr><td colspan="3" class="empty">—</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+</div><!-- /tab-logs -->
+
+<!-- ═══════ TAB: DATABASE ═══════ -->
+<div class="tab-content" id="tab-database">
+<div class="con">
+  <!-- DATABASE SYNC STATUS -->
+  <div class="sl">// Database Synchronization Status</div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="ch">
+      <span class="ct">Multi-Database Sync Health</span>
+      <button class="btn" onclick="loadDatabaseSync()">↻ Check Sync</button>
+    </div>
+    <div id="db-sync-status" style="margin-bottom:14px">
+      <div class="empty">Loading sync status...</div>
+    </div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+      <button class="btn green" onclick="triggerManualSync()">🔄 Manual Sync Now</button>
+      <button class="btn gold" onclick="loadSyncHistory()">📊 Sync History</button>
+      <button class="btn" onclick="loadSyncSettings()">⚙️ Sync Settings</button>
+    </div>
+  </div>
+  
+  <!-- DB NODE CARDS -->
+  <div class="sl">// Database Failover Nodes</div>
+  <div class="g3" id="db-nodes-grid">
+    <div class="dbnode">
+      <div class="dnn">DB1 (Primary)</div>
+      <div class="dns idle">CHECKING…</div>
+      <div class="dnl">
+        Users: <span id="db1-users">—</span><br>
+        Orders: <span id="db1-orders">—</span><br>
+        Products: <span id="db1-products">—</span><br>
+        Last Sync: <span id="db1-sync">—</span>
+      </div>
+    </div>
+    <div class="dbnode">
+      <div class="dnn">DB2 (Backup)</div>
+      <div class="dns standby">STANDBY</div>
+      <div class="dnl">
+        Users: <span id="db2-users">—</span><br>
+        Orders: <span id="db2-orders">—</span><br>
+        Products: <span id="db2-products">—</span><br>
+        Last Sync: <span id="db2-sync">—</span>
+      </div>
+    </div>
+    <div class="dbnode">
+      <div class="dnn">DB3 (Backup)</div>
+      <div class="dns standby">STANDBY</div>
+      <div class="dnl">
+        Users: <span id="db3-users">—</span><br>
+        Orders: <span id="db3-orders">—</span><br>
+        Products: <span id="db3-products">—</span><br>
+        Last Sync: <span id="db3-sync">—</span>
+      </div>
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="ch"><span class="ct">Connection Info</span><button class="btn" onclick="loadDB()">↻ Ping Active</button></div>
+    <div id="db-meta" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--dim);line-height:2">Loading…</div>
+  </div>
+  <!-- DB CONTROL ACTIONS -->
+  <div class="sl">// Database Controls</div>
+  <div class="g3">
+    <div class="card">
+      <div class="ch"><span class="ct">Force Switch Node</span><span>🎛️</span></div>
+      <p style="font-size:12px;color:var(--dim);margin-bottom:14px;line-height:1.6">Immediately redirect all queries to a specific DB node. The chosen node is tested before switching.</p>
+      <select class="sel" id="sw-target">
+        <option value="1">DB1 — Primary</option>
+        <option value="2">DB2 — Secondary</option>
+        <option value="3">DB3 — Tertiary</option>
+      </select>
+      <button class="btn gold lg" style="width:100%" onclick="openSwitchModal()">⚡ Switch Now</button>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Ping All Nodes</span><span>📡</span></div>
+      <p style="font-size:12px;color:var(--dim);margin-bottom:14px;line-height:1.6">Simultaneously test connectivity and measure latency for every configured database node.</p>
+      <button class="btn green lg" style="width:100%;margin-bottom:10px" onclick="pingAllNodes()">▶ Ping All Nodes</button>
+      <div id="ping-results"></div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Pool Statistics</span><span>📊</span></div>
+      <div id="pool-stats" style="font-family:'JetBrains Mono',monospace;font-size:11px;line-height:2;color:var(--dim)">Loading…</div>
+      <button class="btn" style="margin-top:10px;width:100%" onclick="loadPoolStats()">↻ Refresh</button>
+    </div>
+  </div>
+  <!-- COPY DATABASE -->
+  <div class="sl">// Copy Database</div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="ch"><span class="ct">Copy All Data Between Nodes</span><span>📋</span></div>
+    <p style="font-size:12px;color:var(--dim);margin-bottom:18px;line-height:1.6">Copies every table and all rows from one database node to another. The destination tables are truncated first. This operation streams live progress below.</p>
+    <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+      <div style="flex:1;min-width:140px">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:2px;color:var(--dim);margin-bottom:6px">SOURCE (FROM)</div>
+        <select class="sel" id="copy-from" style="margin-bottom:0">
+          <option value="1">DB1 — Primary</option>
+          <option value="2">DB2 — Secondary</option>
+          <option value="3">DB3 — Tertiary</option>
+        </select>
+      </div>
+      <div style="font-size:20px;color:var(--cyan);padding-bottom:10px">→</div>
+      <div style="flex:1;min-width:140px">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:2px;color:var(--dim);margin-bottom:6px">DESTINATION (TO)</div>
+        <select class="sel" id="copy-to" style="margin-bottom:0">
+          <option value="1">DB1 — Primary</option>
+          <option value="2" selected>DB2 — Secondary</option>
+          <option value="3">DB3 — Tertiary</option>
+        </select>
+      </div>
+      <button class="btn gold lg" onclick="openCopyModal()" style="flex-shrink:0;margin-bottom:1px">📋 Start Copy</button>
+    </div>
+    <div id="copy-progress-wrap" style="display:none;margin-top:16px">
+      <div style="display:flex;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:10px;margin-bottom:6px">
+        <span style="color:var(--dim)" id="copy-status">Initialising…</span>
+        <span style="color:var(--cyan)" id="copy-pct">0%</span>
+      </div>
+      <div class="pbar-wrap"><div class="pbar-fill" id="copy-pbar"></div></div>
+      <div class="progbox" id="copy-log"></div>
+    </div>
+  </div>
+  <!-- TABLE VIEWER -->
+  <div class="sl">// Table Browser (Active DB)</div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="ch"><span class="ct">All Tables</span><button class="btn" onclick="loadTables()">↻ Load</button></div>
+    <div class="tscroll" id="tables-wrap">
+      <div class="empty">Click Load to fetch table list</div>
+    </div>
+  </div>
+</div>
+</div><!-- /tab-database -->
+
+<!-- ═══════ TAB: SYSTEM ═══════ -->
+<div class="tab-content" id="tab-system">
+<div class="con">
+  <!-- SYSTEM OVERVIEW -->
+  <div class="sl">// System Health Overview</div>
+  <div class="g4">
+    <div class="card">
+      <div class="ch"><span class="ct">CPU Usage</span><span>🔥</span></div>
+      <div class="sv" id="cpu-usage">—</div>
+      <div class="ss">Load Average</div>
+      <div class="sd" id="cpu-load">—</div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Memory Usage</span><span>💾</span></div>
+      <div class="sv" id="mem-usage-pct">—</div>
+      <div class="ss">Used / Total</div>
+      <div class="sd" id="mem-details">—</div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Disk Usage</span><span>💽</span></div>
+      <div class="sv" id="disk-usage">—</div>
+      <div class="ss">Available Space</div>
+      <div class="sd" id="disk-free">—</div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Network I/O</span><span>🌐</span></div>
+      <div class="sv" id="network-io">—</div>
+      <div class="ss">In / Out</div>
+      <div class="sd" id="network-details">—</div>
+    </div>
+  </div>
+  
+  <!-- ENHANCED MONITORING -->
+  <div class="g2">
+    <div class="card">
+      <div class="ch"><span class="ct">Application Health</span><button class="btn" onclick="loadAppHealth()">↻ Refresh</button></div>
+      <div class="svcgrid" id="app-health-grid">
+        <div class="sc"><span class="scd ok"></span><span class="scn">API Server</span><span class="scs ok">HEALTHY</span></div>
+        <div class="sc"><span class="scd ok"></span><span class="scn">Database Pool</span><span class="scs ok">CONNECTED</span></div>
+        <div class="sc"><span class="scd ok"></span><span class="scn">Socket.IO</span><span class="scs ok">ACTIVE</span></div>
+        <div class="sc"><span class="scd ok"></span><span class="scn">Scheduler</span><span class="scs ok">RUNNING</span></div>
+        <div class="sc"><span class="scd ok"></span><span class="scn">Auto-Sync</span><span class="scs ok">ENABLED</span></div>
+        <div class="sc"><span class="scd ok"></span><span class="scn">Email Queue</span><span class="scs ok">ACTIVE</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Resource Monitoring</span></div>
+      <div id="resource-charts">
+        <div class="hbar">
+          <div class="hbar-top"><span style="color:var(--dim)">CPU Load</span><span id="cpu-load-val">—</span></div>
+          <div class="hbar-track"><div class="hbar-fill" id="cpu-bar" style="background:var(--cyan);width:0%"></div></div>
+        </div>
+        <div class="hbar">
+          <div class="hbar-top"><span style="color:var(--dim)">Memory Usage</span><span id="mem-usage-val">—</span></div>
+          <div class="hbar-track"><div class="hbar-fill" id="mem-bar" style="background:var(--purple);width:0%"></div></div>
+        </div>
+        <div class="hbar">
+          <div class="hbar-top"><span style="color:var(--dim)">Disk Usage</span><span id="disk-usage-val">—</span></div>
+          <div class="hbar-track"><div class="hbar-fill" id="disk-bar" style="background:var(--orange);width:0%"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Memory Usage</span><button class="btn" onclick="loadHealth()">↻ Refresh</button></div>
+      <div id="mem-bars">
+        <div class="hbar"><div class="hbar-top"><span style="color:var(--dim)">Heap Used</span><span id="mem-heap-used">—</span></div><div class="hbar-track"><div class="hbar-fill" id="mem-heap-bar" style="background:var(--cyan);width:0%"></div></div></div>
+        <div class="hbar"><div class="hbar-top"><span style="color:var(--dim)">RSS</span><span id="mem-rss">—</span></div><div class="hbar-track"><div class="hbar-fill" id="mem-rss-bar" style="background:var(--purple);width:0%"></div></div></div>
+        <div class="hbar"><div class="hbar-top"><span style="color:var(--dim)">Heap Total</span><span id="mem-heap-total">—</span></div><div class="hbar-track"><div class="hbar-fill" id="mem-heap-total-bar" style="background:var(--gold);width:0%"></div></div></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="ch"><span class="ct">Process Info</span></div>
+      <div id="proc-info" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--dim);line-height:2.1">Loading…</div>
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="ch"><span class="ct">OS Info</span></div>
+    <div id="os-info" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--dim);line-height:2.1;display:grid;grid-template-columns:1fr 1fr;gap:4px">Loading…</div>
+  </div>
+  <div class="sl">// Environment Variables Check</div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="ch"><span class="ct">Config Status (Values Hidden)</span></div>
+    <div class="env-grid" id="env-grid"><div class="empty">Loading…</div></div>
+  </div>
+</div>
+</div><!-- /tab-system -->
+
+<!-- ═══════ TAB: SERVICES ═══════ -->
+<div class="tab-content" id="tab-services">
+<div class="con">
+  <div class="card" style="margin-bottom:14px">
+    <div class="ch"><span class="ct">External Service Health</span><button class="btn" onclick="loadServices()">↻ Check All</button></div>
+    <div class="svcgrid" id="svc-grid"><div class="empty">Checking…</div></div>
+  </div>
+</div>
+</div><!-- /tab-services -->
+
+<!-- ═══════ TAB: CONTROLS / DANGER ZONE ═══════ -->
+<div class="tab-content" id="tab-danger">
+<div class="con">
+  <!-- LOGIN SERVICE STATUS -->
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-title">🔐 Login Service Status</div>
+    <div id="login-block-status" style="padding:12px;border-radius:8px;background:rgba(0,255,135,.05);border:1px solid rgba(0,255,135,.2)">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+        <span id="login-status-dot" class="bd ok"></span>
+        <span id="login-status-text" style="font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--green);font-weight:600">ACTIVE — All portals accepting logins</span>
+      </div>
+      <div id="login-block-reason-display" style="font-size:11px;color:var(--dim);display:none"></div>
+      <div id="login-block-time" style="font-size:10px;color:var(--dim);margin-top:4px;display:none"></div>
+    </div>
+  </div>
+  
+  <div class="danger-zone" style="margin-bottom:16px">
+    <div class="dz-title">⚠ System Controls</div>
+    <div class="dz-desc">All actions below are irreversible or destructive. Each requires explicit confirmation. Use with extreme caution in production.</div>
+    <div class="dz-actions">
+      <button class="btn red lg" id="btn-login-block" onclick="toggleLoginBlock()">🚫 Block All Logins</button>
+      <button class="btn red lg" onclick="openShutdownModal()">🔴 Graceful Shutdown</button>
+      <button class="btn gold lg" onclick="switchTab('database')">🎛️ DB Switch / Copy</button>
+      <button class="btn lg" onclick="loadHealth();switchTab('system')">💊 System Health</button>
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="ch"><span class="ct">// Shutdown Info</span></div>
+    <p style="font-size:12px;color:var(--dim);line-height:1.7">
+      Graceful shutdown sends <code style="color:var(--cyan);background:var(--surface);padding:1px 6px;border-radius:4px">process.exit(0)</code> after a 3-second drain window. On Render, the dyno will restart automatically. You can use this to force a clean restart after environment variable changes.<br><br>
+      Requires <code style="color:var(--gold);background:var(--surface);padding:1px 6px;border-radius:4px">MONITOR_SECRET</code> to be set in your <code style="color:var(--cyan);background:var(--surface);padding:1px 6px;border-radius:4px">.env</code> file. Without it, shutdown is disabled.
+    </p>
+  </div>
+  <div class="card">
+    <div class="ch"><span class="ct">// Recent Control Actions</span></div>
+    <div class="actbox" id="ctrl-log"><div class="empty">No control actions yet</div></div>
+  </div>
+</div>
+</div><!-- /tab-danger -->
+
+<!-- ═══════ TAB: AI ASSISTANT ═══════ -->
+<div class="tab-content" id="tab-ai-chat">
+<div class="con">
+  <!-- AI CHATBOT INTERFACE -->
+  <div class="g21">
+    <!-- Chat Interface -->
+    <div class="card ai-chat-card">
+      <div class="ch">
+        <span class="ct">// AI System Monitor Assistant</span>
+        <div class="ai-status">
+          <span class="ai-indicator active" id="ai-status"></span>
+          <span class="ai-status-text" id="ai-status-text">ONLINE</span>
+        </div>
+      </div>
+      
+      <!-- Chat Messages -->
+      <div class="ai-chat-container" id="chat-container">
+        <div class="ai-welcome-msg">
+          <div class="ai-avatar">🤖</div>
+          <div class="ai-msg-content">
+            <div class="ai-msg-text">
+              Welcome to the AI System Monitor! I'm your intelligent assistant for monitoring system health, analyzing databases, checking logs, and providing predictive insights. 
+              <br><br>
+              <strong>Try saying:</strong> "system health", "database status", "show errors", "performance report"
+            </div>
+            <div class="ai-suggestions" id="ai-suggestions"></div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Voice Controls -->
+      <div class="ai-voice-controls">
+        <button class="voice-btn" id="voice-listen-btn" title="Voice Input">
+          <span class="voice-icon">🎤</span>
+          <span class="voice-text">Speak</span>
+        </button>
+        <button class="voice-btn" id="voice-stop-btn" title="Stop Voice" style="display:none;">
+          <span class="voice-icon">⏹</span>
+          <span class="voice-text">Stop</span>
+        </button>
+        <div class="voice-indicator" id="voice-indicator"></div>
+      </div>
+      
+      <!-- Chat Input -->
+      <div class="ai-input-area">
+        <input type="text" class="ai-input" id="chat-input" placeholder="Ask me about system health, database status, errors, performance..." autocomplete="off"/>
+        <button class="ai-send-btn" id="send-btn">
+          <span class="send-icon">⚡</span>
+        </button>
+      </div>
+    </div>
+    
+    <!-- AI Insights Panel -->
+    <div class="ai-insights-panel">
+      <!-- Quick Stats -->
+      <div class="card ai-stats-card">
+        <div class="ch"><span class="ct">// System Pulse</span></div>
+        <div class="ai-pulse" id="ai-pulse">
+          <div class="pulse-ring"></div>
+          <div class="pulse-core">
+            <span class="pulse-text" id="pulse-text">HEALTHY</span>
+          </div>
+        </div>
+        <div class="ai-quick-stats" id="quick-stats">
+          <div class="stat-item">
+            <span class="stat-label">Health Score</span>
+            <span class="stat-value" id="health-score">95/100</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Active DBs</span>
+            <span class="stat-value" id="active-dbs">2/3</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Alerts</span>
+            <span class="stat-value" id="alert-count">0</span>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Predictive Alerts -->
+      <div class="card ai-alerts-card">
+        <div class="ch"><span class="ct">// Predictive Alerts</span></div>
+        <div class="ai-alerts" id="predictive-alerts">
+          <div class="alert-item green">
+            <div class="alert-icon">✅</div>
+            <div class="alert-content">
+              <div class="alert-text">All systems optimal</div>
+              <div class="alert-time">Real-time</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Activity Feed -->
+      <div class="card ai-activity-card">
+        <div class="ch"><span class="ct">// Live Activity</span></div>
+        <div class="ai-activity-feed" id="activity-feed">
+          <!-- Activities will be populated by JavaScript -->
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <!-- Voice Commands Help -->
+  <div class="card ai-help-card">
+    <div class="ch"><span class="ct">// Voice Commands & Features</span></div>
+    <div class="ai-help-grid">
+      <div class="help-section">
+        <h4>🗣️ Voice Commands</h4>
+        <div class="help-commands">
+          <span class="help-cmd">"system health"</span>
+          <span class="help-cmd">"database status"</span>
+          <span class="help-cmd">"show errors"</span>
+          <span class="help-cmd">"performance report"</span>
+          <span class="help-cmd">"what's happening?"</span>
+          <span class="help-cmd">"predict issues"</span>
+        </div>
+      </div>
+      <div class="help-section">
+        <h4>🤖 AI Features</h4>
+        <div class="help-features">
+          <div class="feature-item">
+            <span class="feature-icon">🔮</span>
+            <span class="feature-text">Predictive Analysis</span>
+          </div>
+          <div class="feature-item">
+            <span class="feature-icon">🔊</span>
+            <span class="feature-text">Text-to-Speech</span>
+          </div>
+          <div class="feature-item">
+            <span class="feature-icon">📊</span>
+            <span class="feature-text">Real-time Insights</span>
+          </div>
+          <div class="feature-item">
+            <span class="feature-icon">⚡</span>
+            <span class="feature-text">Instant Responses</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div><!-- /tab-ai-chat -->
+
+</div><!-- /wrap -->
+<div id="toast"></div>
+
+<!-- ═══════ MODALS ═══════ -->
+
+<!-- DB SWITCH CONFIRM -->
+<div class="modal-backdrop" id="modal-switch">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('modal-switch')">✕</button>
+    <div class="modal-title" style="color:var(--gold)">⚡ Confirm DB Switch</div>
+    <div class="modal-sub" id="switch-modal-sub">You are about to force-switch the active database node. All new queries will route to the new node immediately. Current in-flight queries will complete on the old node.</div>
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button class="btn" onclick="closeModal('modal-switch')">Cancel</button>
+      <button class="btn gold" onclick="execSwitch()">⚡ Confirm Switch</button>
+    </div>
+  </div>
+</div>
+
+<!-- DB COPY CONFIRM -->
+<div class="modal-backdrop" id="modal-copy">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('modal-copy')">✕</button>
+    <div class="modal-title" style="color:var(--gold)">📋 Confirm Database Copy</div>
+    <div class="modal-sub" id="copy-modal-sub">This will TRUNCATE all tables on the destination node and copy every row from the source. This is irreversible. Estimated time: 1–10 minutes depending on data size.</div>
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button class="btn" onclick="closeModal('modal-copy')">Cancel</button>
+      <button class="btn gold" onclick="execCopy()">📋 Start Copy</button>
+    </div>
+  </div>
+</div>
+
+<!-- SHUTDOWN CONFIRM -->
+<div class="modal-backdrop" id="modal-shutdown">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('modal-shutdown')">✕</button>
+    <div class="modal-title" style="color:var(--red)">🔴 Graceful Server Shutdown</div>
+    <div class="modal-sub">Enter your MONITOR_SECRET and a reason. The server will drain for 3 seconds then exit. On Render, it will auto-restart.</div>
+    <input class="inp" type="password" id="shutdown-secret" placeholder="MONITOR_SECRET"/>
+    <input class="inp" type="text" id="shutdown-reason" placeholder="Reason (e.g. env update, maintenance)"/>
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button class="btn" onclick="closeModal('modal-shutdown')">Cancel</button>
+      <button class="btn red" onclick="execShutdown()">🔴 Shutdown Server</button>
+    </div>
+  </div>
+</div>
+
+<!-- LOGIN BLOCK CONFIRM -->
+<div class="modal-backdrop" id="modal-login-block">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('modal-login-block')">✕</button>
+    <div class="modal-title" style="color:var(--red)">🚫 Block All Login Services</div>
+    <div class="modal-sub">This will IMMEDIATELY block all authentication across:<br>• Main Website (www.shriramclothings.in)<br>• Seller Portal (seller.shriramclothings.in)<br>• Support Portal (support.shriramclothings.in)<br><br>Users attempting to login will see "Login service temporarily blocked".</div>
+    <input class="inp" type="password" id="login-block-secret" placeholder="MONITOR_SECRET"/>
+    <input class="inp" type="text" id="login-block-reason" placeholder="Reason (e.g., security incident, maintenance)"/>
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button class="btn" onclick="closeModal('modal-login-block')">Cancel</button>
+      <button class="btn red" onclick="execLoginBlock()">🚫 Block All Logins</button>
+    </div>
+  </div>
+</div>
+
+<!-- LOGIN RESUME CONFIRM -->
+<div class="modal-backdrop" id="modal-login-resume">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('modal-login-resume')">✕</button>
+    <div class="modal-title" style="color:var(--green)">✅ Resume Login Services</div>
+    <div class="modal-sub">This will immediately resume all authentication services across all portals. Users will be able to login normally.</div>
+    <input class="inp" type="password" id="login-resume-secret" placeholder="MONITOR_SECRET"/>
+    <input class="inp" type="text" id="login-resume-reason" placeholder="Reason (e.g., incident resolved, maintenance complete)"/>
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button class="btn" onclick="closeModal('modal-login-resume')">Cancel</button>
+      <button class="btn" style="background:var(--green);color:#000" onclick="execLoginResume()">✅ Resume Logins</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<script>
+'use strict';
+/* NOREN Control Center — Full JS */
+let socket,reqCnt=0,actCnt=0,errCnt=0,paused=0,pmData=Array(60).fill(0);
+const qs=s=>s.startsWith('#')||s.startsWith('.')?document.querySelector(s):document.getElementById(s),fmt=n=>n==null?'—':Number(n).toLocaleString('en-IN'),fmtINR=n=>n==null?'—':'₹'+fmt(n);
+const fmtTime=iso=>{if(!iso)return'—';const d=new Date(iso);return d.toLocaleTimeString('en-IN',{hour12:0,timeZone:'Asia/Kolkata'})};
+const fmtRel=iso=>{if(!iso)return'—';const d=Date.now()-new Date(iso).getTime();if(d<6e4)return Math.floor(d/1e3)+'s';if(d<36e5)return Math.floor(d/6e4)+'m';return Math.floor(d/36e5)+'h'};
+const fmtUp=s=>{const d=Math.floor(s/86400),h=Math.floor((s%86400)/3600),m=Math.floor((s%3600)/60),sec=s%60;if(d)return`${d}d ${h}h ${m}m`;if(h)return`${h}h ${m}m ${sec}s`;return`${m}m ${sec}s`};
+const ACT_ICO={order:'🛒',email:'📧',otp:'🔐',login:'🔑',signup:'👤',crash:'💥',server_error:'❌',error:'⚠️',db_switch:'🎛️',db_copy:'📋',shutdown:'🔴',event:'📌'};
+const getActIcon=t=>ACT_ICO[t]||'📌';
+setInterval(()=>qs('clock').textContent=new Date().toLocaleTimeString('en-IN',{hour12:0,timeZone:'Asia/Kolkata'}),1e3);
+function setLive(ok){const b=qs('live-badge'),t=qs('live-txt');b.className='live-badge '+(ok?'on':'off');t.textContent=ok?'LIVE':'OFFLINE'}
+function toast(msg,type='ok'){const el=qs('toast');el.textContent=msg;el.className='show '+(type==='err'?'err':'ok');setTimeout(()=>el.className='',3500)}
+function togglePause(){paused=!paused;qs('pause-btn').textContent=paused?'▶ Resume':'⏸ Pause'}
+function clearLog(){qs('live-log').innerHTML='';reqCnt=0;qs('req-cnt').textContent='0'}
+function switchTab(name){document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));document.querySelectorAll('.tab-content').forEach(t=>t.classList.remove('active'));document.querySelector(`.tab[onclick*="${name}"]`)?.classList.add('active');qs('tab-'+name)?.classList.add('active');if(name==='danger')loadLoginBlockStatus()}
+function promptSecret(op='this operation'){const s=prompt('🔐 Enter MONITOR_SECRET to authorize '+op+':\\n\\n(Find this in backend/.env or Render dashboard)');if(!s){toast('Operation cancelled','err');return null}return s}
+function openModal(id){qs(id).classList.add('show')}
+function closeModal(id){qs(id).classList.remove('show')}
+function openSwitchModal(){const t=qs('sw-target').value;qs('switch-modal-sub').innerHTML=`You are switching to <b style="color:var(--cyan)">DB${t}</b>. Current active node will drain. Confirm?`;openModal('modal-switch')}
+function openCopyModal(){const f=qs('copy-from').value,t=qs('copy-to').value;if(f===t)return toast('Source and destination cannot be the same','err');qs('copy-modal-sub').innerHTML=`Copy all data from <b style="color:var(--cyan)">DB${f}</b> → <b style="color:var(--gold)">DB${t}</b>. Destination will be truncated. Proceed?`;openModal('modal-copy')}
+function openShutdownModal(){openModal('modal-shutdown')}
+async function execSwitch(){closeModal('modal-switch');const secret=promptSecret('DB Switch');if(!secret)return;const n=qs('sw-target').value;try{const r=await fetch('/api/monitor/db/switch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({node:parseInt(n),confirm:true,secret})});const d=await r.json();if(d.ok){toast(`Switched to DB${n}`,'ok');setTimeout(()=>{loadDB();loadStats()},1500)}else toast(d.error||'Switch failed','err')}catch(e){toast(e.message,'err')}}
+async function pingAllNodes(){const secret=promptSecret('Ping All DB Nodes');if(!secret)return;const el=qs('ping-results');el.innerHTML='<div style="color:var(--cyan);font-size:10px">Pinging…</div>';try{const r=await fetch('/api/monitor/db/ping-all',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret})});const d=await r.json();el.innerHTML=d.nodes.map(n=>`<div style="margin-bottom:4px;display:flex;justify-content:space-between;font-size:11px"><span style="color:${n.status==='ok'?'var(--green)':'var(--red)'}">DB${n.node}</span><span style="color:var(--dim)">${n.latencyMs!=null?n.latencyMs+'ms':n.status}</span></div>`).join('')}catch(e){el.innerHTML=`<div style="color:var(--red);font-size:10px">${e.message}</div>`}}
+async function loadPoolStats(){const el=qs('pool-stats');try{const r=await fetch('/api/monitor/db/pool-stats');const d=await r.json();el.innerHTML=d.pools.map(p=>`<div><b style="color:${p.active?'var(--green)':'var(--dim)'}">DB${p.node}${p.active?' (ACTIVE)':''}</b><br>Total: ${p.totalCount??'?'} | Idle: ${p.idleCount??'?'} | Waiting: ${p.waitingCount??'?'}</div>`).join('<hr style="border:none;border-top:1px solid var(--border);margin:8px 0">')}catch(e){el.innerHTML='<span style="color:var(--red)">'+e.message+'</span>'}}
+async function execCopy(){closeModal('modal-copy');const secret=promptSecret('DB Copy');if(!secret)return;const f=qs('copy-from').value,t=qs('copy-to').value,pw=qs('copy-progress-wrap'),log=qs('copy-log'),bar=qs('copy-pbar'),st=qs('copy-status'),pct=qs('copy-pct');pw.style.display='block';log.innerHTML='';bar.style.width='0%';st.textContent='Starting…';pct.textContent='0%';const es=new EventSource('/api/monitor/db/copy?from='+f+'&to='+t+'&confirm=true&key='+encodeURIComponent(secret));es.addEventListener('start',e=>{const d=JSON.parse(e.data);log.innerHTML+=`<div class="prog-info">Copy started: DB${d.from} → DB${d.to}</div>`;st.textContent='Copying…'});es.addEventListener('progress',e=>{const d=JSON.parse(e.data);log.innerHTML+=`<div class="prog-info">${d.msg}</div>`;log.scrollTop=log.scrollHeight});es.addEventListener('done',e=>{const d=JSON.parse(e.data);log.innerHTML+=`<div class="prog-${d.ok?'ok':'err'}">${d.ok?'✅ Complete':'❌ Failed'}: ${d.copied} copied, ${d.errors} errors</div>`;bar.style.width='100%';st.textContent=d.ok?'Complete':'Failed';pct.textContent='100%';es.close();toast(d.ok?'DB copy complete':'Copy failed',d.ok?'ok':'err')});es.onerror=()=>{log.innerHTML+='<div class="prog-err">Stream error</div>';es.close()}}
+async function loadTables(){const w=qs('tables-wrap');w.innerHTML='<div class="empty">Loading…</div>';try{const r=await fetch('/api/monitor/db/tables');const d=await r.json();if(!d.tables?.length)return w.innerHTML='<div class="empty">No tables</div>';w.innerHTML=`<table class="tbl"><thead><tr><th>Table</th><th>Rows</th><th>Size</th><th>Dead Rows</th></tr></thead><tbody>${d.tables.map(t=>`<tr><td style="font-family:'JetBrains Mono',monospace;font-size:11px">${t.table_name}</td><td>${fmt(t.row_count)}</td><td>${t.total_size}</td><td style="color:${t.dead_rows>0?'var(--orange)':'var(--dim)'}">${fmt(t.dead_rows)}</td></tr>`).join('')}</tbody></table>`}catch(e){w.innerHTML=`<div class="empty" style="color:var(--red)">${e.message}</div>`}}
+async function loadHealth(){try{const r=await fetch('/api/monitor/system/health');const d=await r.json();const m=d.memory;qs('mem-heap-used').textContent=m.heapUsed;qs('mem-heap-bar').style.width=m.heapPercent;qs('mem-rss').textContent=m.rss;qs('mem-rss-bar').style.width=((m.rssMB/500)*100).toFixed(1)+'%';qs('mem-heap-total').textContent=m.heapTotal;qs('mem-heap-total-bar').style.width=((m.heapTotalMB/500)*100).toFixed(1)+'%';const p=d.process;qs('proc-info').innerHTML=`PID: <span>${p.pid}</span><br>Node: <span>${p.nodeVersion}</span><br>Uptime: <span>${fmtUp(p.uptime)}</span><br>Platform: <span>${p.platform}</span><br>Arch: <span>${p.arch}</span><br>ENV: <span>${p.env}</span>`;const o=d.os;qs('os-info').innerHTML=`<div>Hostname: <span>${o.hostname}</span></div><div>Platform: <span>${o.platform}</span></div><div>CPUs: <span>${o.cpuCount}x ${o.cpuModel}</span></div><div>Total Mem: <span>${o.totalMemGB}</span></div><div>Free Mem: <span>${o.freeMemGB}</span></div><div>Load Avg: <span>${o.loadAvg['1m']} / ${o.loadAvg['5m']} / ${o.loadAvg['15m']}</span></div>`;const eg=qs('env-grid');eg.innerHTML=Object.entries(d.envChecks).map(([k,v])=>`<div class="env-item"><span class="env-dot ${v?'set':'unset'}"></span><span class="env-key">${k}</span><span class="env-val ${v?'set':'unset'}">${v?'SET':'UNSET'}</span></div>`).join('')}catch(e){toast(e.message,'err')}}
+async function loadLoginBlockStatus(){try{const r=await fetch('/api/monitor/login-block/status');const d=await r.json();const statusBox=qs('#login-block-status'),statusDot=qs('#login-status-dot'),statusText=qs('#login-status-text'),reasonEl=qs('#login-block-reason-display'),timeEl=qs('#login-block-time'),btn=qs('#btn-login-block');if(!statusBox||!statusDot||!statusText||!btn)return;if(d.isBlocked){statusBox.style.background='rgba(255,71,87,.05)';statusBox.style.borderColor='rgba(255,71,87,.3)';statusDot.className='bd error';statusText.textContent='🚫 BLOCKED — All login services disabled';statusText.style.color='var(--red)';reasonEl.style.display='block';reasonEl.innerHTML='<strong>Reason:</strong> '+(d.reason||'No reason provided');if(d.blockedAt){timeEl.style.display='block';timeEl.textContent='Blocked at: '+new Date(d.blockedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}if(d.blockedBy){timeEl.innerHTML+=' by '+d.blockedBy.name+' ('+d.blockedBy.email+')'}btn.textContent='✅ Resume All Logins';btn.className='btn lg';btn.style.background='var(--green)';btn.style.color='#000'}else{statusBox.style.background='rgba(0,255,135,.05)';statusBox.style.borderColor='rgba(0,255,135,.2)';statusDot.className='bd ok';statusText.textContent='ACTIVE — All portals accepting logins';statusText.style.color='var(--green)';reasonEl.style.display='none';timeEl.style.display='none';btn.textContent='🚫 Block All Logins';btn.className='btn red lg';btn.style.background='';btn.style.color=''}}catch(e){toast(e.message,'err')}}
+function toggleLoginBlock(){loadLoginBlockStatus().then(()=>{const btn=qs('#btn-login-block');if(btn.textContent.includes('Block')){openModal('modal-login-block')}else{openModal('modal-login-resume')}})}
+async function execLoginBlock(){const secEl=qs('#login-block-secret'),reasonEl=qs('#login-block-reason');if(!secEl||!reasonEl){console.error('Modal elements not found');return toast('Form error - refresh page','err')}const sec=secEl.value.trim(),reason=reasonEl.value.trim();console.log('Block attempt:',{secLen:sec.length,reasonLen:reason.length});if(!sec||sec.length===0)return toast('Enter MONITOR_SECRET','err');if(!reason||reason.length===0)return toast('Enter reason for blocking','err');closeModal('modal-login-block');try{const r=await fetch('/api/monitor/login-block/block',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:sec,reason,confirm:true})});const d=await r.json();if(d.ok){toast('All login services blocked','ok');setTimeout(()=>loadLoginBlockStatus(),500)}else toast(d.error||'Block failed','err')}catch(e){toast(e.message,'err')}}
+async function execLoginResume(){const secEl=qs('#login-resume-secret'),reasonEl=qs('#login-resume-reason');if(!secEl||!reasonEl){console.error('Modal elements not found');return toast('Form error - refresh page','err')}const sec=secEl.value.trim(),reason=reasonEl.value.trim();console.log('Resume attempt:',{secLen:sec.length,reasonLen:reason.length});if(!sec||sec.length===0)return toast('Enter MONITOR_SECRET','err');if(!reason||reason.length===0)return toast('Enter reason for resuming','err');closeModal('modal-login-resume');try{const r=await fetch('/api/monitor/login-block/resume',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:sec,reason,confirm:true})});const d=await r.json();if(d.ok){toast('Login services resumed','ok');setTimeout(()=>loadLoginBlockStatus(),500)}else toast(d.error||'Resume failed','err')}catch(e){toast(e.message,'err')}}
+async function execShutdown(){const sec=qs('shutdown-secret').value,reason=qs('shutdown-reason').value;if(!sec)return toast('Enter MONITOR_SECRET','err');if(!reason)return toast('Enter reason','err');closeModal('modal-shutdown');try{const r=await fetch('/api/monitor/system/shutdown',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:sec,reason,confirm:true})});const d=await r.json();if(d.ok){toast('Server shutting down…','ok');setTimeout(()=>document.body.innerHTML='<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:var(--bg);color:var(--text);font-family:Orbitron"><h1 style="color:var(--red);font-size:32px">Server Offline</h1><p style="color:var(--dim);margin-top:10px">Restarting…</p></div>',2500)}else toast(d.error||'Shutdown denied','err')}catch(e){toast(e.message,'err')}}
+async function loadDatabaseSync(){
+  try {
+    const r = await fetch('/api/database/status');
+    const d = await r.json();
+    
+    const syncEl = qs('db-sync-status');
+    if (!d.success) {
+      syncEl.innerHTML = '<div style="color:var(--red)">❌ Unable to load sync status</div>';
+      return;
+    }
+    
+    const healthyCount = d.databases ? d.databases.filter(db => db.healthy).length : 0;
+    const totalCount = d.databases ? d.databases.length : 0;
+    const allHealthy = healthyCount === totalCount;
+    
+    syncEl.innerHTML = `
+      <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">
+        <div class="bd ${allHealthy ? 'ok' : 'error'}"></div>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:13px;color:${allHealthy ? 'var(--green)' : 'var(--red)'}">
+          ${allHealthy ? 'ALL DATABASES HEALTHY' : 'DATABASE ISSUES DETECTED'}
+        </span>
+        <span style="color:var(--dim);font-size:11px">${healthyCount}/${totalCount} healthy</span>
+      </div>
+      <div style="font-size:11px;color:var(--dim);line-height:1.8">
+        Auto-Sync: <span style="color:var(--green)">ENABLED</span> •
+        Scheduler: <span style="color:var(--green)">RUNNING</span> •
+        Last Check: <span>${new Date().toLocaleTimeString()}</span>
+      </div>
+    `;
+    
+    // Update individual DB node info
+    if (d.databases) {
+      d.databases.forEach((db, index) => {
+        const dbNum = index + 1;
+        const node = qs(`.dbnode:nth-child(${dbNum})`);
+        if (node) {
+          const status = node.querySelector('.dns');
+          const metrics = node.querySelector('.dnl');
+          
+          if (status) {
+            status.className = `dns ${db.healthy ? 'ok' : 'error'}`;
+            status.textContent = db.healthy ? 'HEALTHY' : 'ERROR';
+            if (db.responseTime) status.textContent += ` • ${db.responseTime}ms`;
+          }
+          
+          if (metrics && db.metrics) {
+            const userSpan = qs(`#db${dbNum}-users`);
+            const orderSpan = qs(`#db${dbNum}-orders`);
+            const productSpan = qs(`#db${dbNum}-products`);
+            
+            if (userSpan) userSpan.textContent = fmt(db.metrics.user_count);
+            if (orderSpan) orderSpan.textContent = fmt(db.metrics.order_count);
+            if (productSpan) productSpan.textContent = fmt(db.metrics.product_count || 0);
+          }
+        }
+      });
+    }
+    
+  } catch (e) {
+    qs('db-sync-status').innerHTML = '<div style="color:var(--red)">❌ ' + e.message + '</div>';
+  }
+}
+
+async function triggerManualSync(){
+  const secret = promptSecret('Manual Database Sync');
+  if (!secret) return;
+  
+  try {
+    toast('Starting manual sync...', 'ok');
+    const r = await fetch('/api/database/sync', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({secret, sourceIndex: 0})
+    });
+    const d = await r.json();
+    
+    if (d.success) {
+      toast('Manual sync started successfully', 'ok');
+      setTimeout(() => loadDatabaseSync(), 2000);
+    } else {
+      toast(d.error || 'Sync failed', 'err');
+    }
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+async function loadAppHealth(){
+  try {
+    const r = await fetch('/api/monitor/system/health');
+    const d = await r.json();
+    
+    const grid = qs('app-health-grid');
+    if (!grid) return;
+    
+    // Update application health indicators
+    const healthChecks = [
+      {name: 'API Server', status: 'ok', label: 'HEALTHY'},
+      {name: 'Database Pool', status: d.database?.connected ? 'ok' : 'error', label: d.database?.connected ? 'CONNECTED' : 'ERROR'},
+      {name: 'Socket.IO', status: 'ok', label: 'ACTIVE'},
+      {name: 'Scheduler', status: d.scheduler?.running ? 'ok' : 'error', label: d.scheduler?.running ? 'RUNNING' : 'STOPPED'},
+      {name: 'Auto-Sync', status: d.autoSync?.enabled ? 'ok' : 'warn', label: d.autoSync?.enabled ? 'ENABLED' : 'DISABLED'},
+      {name: 'Email Queue', status: 'ok', label: 'ACTIVE'}
+    ];
+    
+    grid.innerHTML = healthChecks.map(check => 
+      `<div class="sc">
+        <span class="scd ${check.status}"></span>
+        <span class="scn">${check.name}</span>
+        <span class="scs ${check.status}">${check.label}</span>
+      </div>`
+    ).join('');
+    
+    // Update resource bars
+    if (d.memory) {
+      const memUsage = ((d.memory.heapUsedMB / d.memory.heapTotalMB) * 100).toFixed(1);
+      qs('mem-usage-pct').textContent = memUsage + '%';
+      qs('mem-usage-val').textContent = `${d.memory.heapUsed} / ${d.memory.heapTotal}`;
+      qs('mem-bar').style.width = memUsage + '%';
+      qs('mem-details').textContent = `RSS: ${d.memory.rss}`;
+    }
+    
+    if (d.os) {
+      const cpuLoad = d.os.loadAvg ? d.os.loadAvg['1m'] : '0.00';
+      qs('cpu-usage').textContent = cpuLoad;
+      qs('cpu-load-val').textContent = cpuLoad;
+      qs('cpu-bar').style.width = Math.min((parseFloat(cpuLoad) * 25), 100) + '%';
+      qs('cpu-load').textContent = `5m: ${d.os.loadAvg?.['5m']} • 15m: ${d.os.loadAvg?.['15m']}`;
+    }
+    
+  } catch (e) {
+    toast('Failed to load app health: ' + e.message, 'err');
+  }
+}
+function renderMethods(mc){if(!mc)return;const el=qs('method-bars'),ms=['GET','POST','PUT','PATCH','DELETE'],co={GET:'var(--green)',POST:'var(--cyan)',PUT:'var(--gold)',PATCH:'var(--purple)',DELETE:'var(--red)'},tot=Object.values(mc).reduce((a,b)=>a+b,0)||1;el.innerHTML=ms.map(m=>{const v=mc[m]||0,pct=((v/tot)*100).toFixed(1);return`<div style="margin-bottom:7px"><div style="display:flex;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:10px;margin-bottom:3px"><span style="color:${co[m]}">${m}</span><span style="color:var(--dim)">${fmt(v)} (${pct}%)</span></div><div style="height:4px;background:rgba(255,255,255,.04);border-radius:2px"><div style="height:100%;width:${pct}%;background:${co[m]};border-radius:2px;transition:width .6s"></div></div></div>`}).join('')}
+function updateRing(rate){const c=qs('err-circle'),v=qs('err-pct'),r=parseFloat(rate)||0,dl=170,off=dl-(r/100)*dl;if(c){c.style.strokeDashoffset=off;c.style.stroke=r>10?'var(--red)':r>3?'var(--orange)':'var(--green)'}if(v){v.textContent=r.toFixed(1)+'%';v.style.color=r>10?'var(--red)':r>3?'var(--orange)':'var(--green)'}}
+function renderRoutes(rts){const tb=qs('routes-tb');if(!tb||!rts?.length)return;const max=rts[0]?.hits||1;tb.innerHTML=rts.slice(0,12).map(r=>{const [m,p]=r.route.split(' '),pct=((r.hits/max)*100).toFixed(0),co={GET:'var(--green)',POST:'var(--cyan)',PUT:'var(--gold)',PATCH:'var(--purple)',DELETE:'var(--red)'};return`<tr><td><span style="color:${co[m]||'var(--cyan)'};font-family:'JetBrains Mono',monospace;font-size:10px">${m}</span> <span style="color:var(--dim);font-family:'JetBrains Mono',monospace;font-size:11px">${(p||'').replace(/\/api\//,'/<b>api</b>/')}</span></td><td style="font-family:'JetBrains Mono',monospace;text-align:right">${fmt(r.hits)}</td><td><div style="display:flex;align-items:center;gap:6px"><div style="flex:1;height:4px;background:rgba(255,255,255,.05);border-radius:2px"><div style="height:100%;width:${pct}%;background:var(--cyan);border-radius:2px;transition:width .6s"></div></div></div></td></tr>`}).join('')}
+function applyHeartbeat(d){if(!d)return;if(d.uptime!=null)qs('s-uptime').textContent=fmtUp(d.uptime);if(d.totalRequests!=null){qs('s-total').textContent=fmt(d.totalRequests);qs('req-cnt').textContent=fmt(d.totalRequests)}if(d.errorRate!=null){qs('s-errrate').textContent=d.errorRate+'%';updateRing(d.errorRate)}if(d.statusCounts){const sc=d.statusCounts;qs('sc-2').textContent=fmt(sc['2xx']);qs('sc-3').textContent=fmt(sc['3xx']);qs('sc-4').textContent=fmt(sc['4xx']);qs('sc-5').textContent=fmt(sc['5xx']);qs('s-total-d').textContent=`${fmt(sc['2xx'])} ok · ${fmt((sc['4xx']||0)+(sc['5xx']||0))} errors`}if(d.perMinute){pmData=d.perMinute;const l=pmData[pmData.length-1]||0,p=pmData[pmData.length-2]||0;qs('s-rpm').textContent=fmt(l);const dt=l-p,de=qs('s-rpm-d');de.textContent=dt===0?'→ same':(dt>0?`↑ +${dt}`:`↓ ${dt}`);de.className='sd'+(dt>=0?'':' neg');renderMini(pmData)}if(d.topRoutes)renderRoutes(d.topRoutes);if(d.methodCounts)renderMethods(d.methodCounts)}
+function applySnapshot(snap){applyHeartbeat(snap);qs('s-errtot').textContent=`${fmt((snap.statusCounts?.['4xx']||0)+(snap.statusCounts?.['5xx']||0))} total`;if(snap.recentEvents?.length){qs('live-log').innerHTML='';snap.recentEvents.slice(0,60).forEach(appendLog)}if(snap.recentErrors?.length){qs('err-log').innerHTML='';snap.recentErrors.slice(0,30).forEach(appendError);errCnt=snap.recentErrors.length;qs('err-badge').textContent=errCnt+' errors'}if(snap.recentActivity?.length){qs('act-log').innerHTML='';snap.recentActivity.slice(0,40).forEach(appendActivity)}}
+function appendLog(ev){if(paused)return;const log=qs('live-log');if(!log)return;const e=log.querySelector('.empty');if(e)e.remove();const s=ev.status||0,sc=s>=500?'s5':s>=400?'s4':s>=300?'s3':'s2',m=(ev.method||'GET').toUpperCase(),pp=(ev.path||'/').split('/'),ph=pp.map((p,i)=>i===0?p:(i===2?`<b>${p}</b>`:p)).join('/'),row=document.createElement('div');row.className='le';row.innerHTML=`<span class="lts">${fmtTime(ev.ts)}</span><span class="lm ${m}">${m}</span><span class="lp">${ph}</span><span class="lst ${sc}">${s}</span><span class="lms">${ev.ms!=null?ev.ms+'ms':'—'}</span>`;log.insertBefore(row,log.firstChild);reqCnt++;qs('req-cnt').textContent=fmt(reqCnt);while(log.children.length>200)log.removeChild(log.lastChild)}
+function appendActivity(ev){const log=qs('act-log');if(!log)return;const e=log.querySelector('.empty');if(e)e.remove();const lc=ev.level==='success'?'success':ev.level==='error'?'error':ev.level==='warn'?'warn':'',row=document.createElement('div');row.className='ae';row.innerHTML=`<span class="ai">${getActIcon(ev.type)}</span><div class="ab"><div class="al ${lc}">${ev.label||ev.type}</div>${ev.detail?`<div class="ad">${ev.detail}</div>`:''}
+<div class="ats">${fmtTime(ev.ts)}</div></div>`;log.insertBefore(row,log.firstChild);actCnt++;qs('act-cnt').textContent=fmt(actCnt)+' events';while(log.children.length>100)log.removeChild(log.lastChild);if(ev.type==='db_switch'||ev.type==='db_copy'||ev.type==='shutdown'){const cl=qs('ctrl-log');if(cl){const ce=cl.querySelector('.empty');if(ce)ce.remove();cl.insertBefore(row.cloneNode(true),cl.firstChild)}}}
+function appendError(ev){const log=qs('err-log');if(!log)return;const e=log.querySelector('.empty');if(e)e.remove();const row=document.createElement('div');row.className='ee';row.innerHTML=`<div class="et"><span class="es">${ev.status}</span><span class="em">${ev.method}</span><span class="ep">${ev.path}</span><span class="ei">${ev.ms!=null?ev.ms+'ms':''}</span></div><span class="ei">${fmtTime(ev.ts)} · IP: ${ev.ip||'—'}</span>`;log.insertBefore(row,log.firstChild);errCnt++;qs('err-badge').textContent=errCnt+' errors';qs('err-badge').style.color=errCnt>0?'var(--red)':'var(--dim)';while(log.children.length>60)log.removeChild(log.lastChild)}
+function connectSocket(){socket=io('/monitor',{transports:['websocket','polling']});socket.on('connect',()=>setLive(true));socket.on('disconnect',()=>setLive(false));socket.on('snapshot',applySnapshot);socket.on('heartbeat',applyHeartbeat);socket.on('req',appendLog);socket.on('err',appendError);socket.on('activity',appendActivity);socket.on('db_switched',d=>toast(`DB switched to DB${d.to}`,'ok'));socket.on('server_shutdown',()=>{toast('Server shutting down','err');setTimeout(()=>location.reload(),4000)})}
+async function loadDB(){try{const r=await fetch('/api/monitor/db');const d=await r.json();const ng=qs('db-nodes-grid');if(ng&&d.nodes){ng.innerHTML=d.nodes.map(n=>`<div class="dbnode ${n.active?'active-node':''} ${n.status==='error'?'error-node':''}"><div class="dnn">${n.active?'<span class="dna">ACTIVE</span>':''}DB${n.node}</div><div class="dns ${n.status}">${n.status.toUpperCase()}${n.latencyMs!=null?' · '+n.latencyMs+'ms':''}</div></div>`).join('')}const meta=qs('db-meta');if(meta){meta.innerHTML=`Active: <span>DB${d.activeNode}</span> | Latency: <span>${d.latencyMs!=null?d.latencyMs+'ms':'—'}</span> | Server Time: <span>${d.serverTime?new Date(d.serverTime).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—'}</span> | PG: <span>${d.pgVersion||'—'}</span>`}if(d.latencyMs!=null){const dot=qs('bd-db'),lat=qs('bd-db-l');if(dot)dot.className='bd ok';if(lat)lat.textContent=d.latencyMs+'ms'}}catch(e){const dot=qs('bd-db');if(dot)dot.className='bd error';toast(e.message,'err')}}
+async function loadServices(){try{const r=await fetch('/api/monitor/services');const d=await r.json();const svcMap={'Cloudinary CDN':['bd-cloud','bd-cloud-l'],'Resend Email':['bd-email','bd-email-l'],'Web Push (VAPID)':['bd-push','bd-push-l'],'Delhivery Shipping':['bd-ship','bd-ship-l'],'Paytm Payments':['bd-pay','bd-pay-l']};d.services?.forEach(svc=>{const ids=svcMap[svc.name];if(ids){const [dot,lat]=[qs(ids[0]),qs(ids[1])],cls=svc.status==='ok'||svc.status==='configured'?'ok':svc.status==='error'?'error':'warn';if(dot)dot.className='bd '+cls;if(lat)lat.textContent=svc.latencyMs!=null?svc.latencyMs+'ms':svc.status}});const grid=qs('svc-grid');if(grid&&d.services?.length){grid.innerHTML=d.services.map(s=>`<div class="sc"><span class="scd ${s.status}"></span><span class="scn">${s.name}</span><span class="scs ${s.status}">${s.status.toUpperCase()}${s.latencyMs!=null?' '+s.latencyMs+'ms':''}</span></div>`).join('')}}catch(e){toast(e.message,'err')}}
+async function loadStats(){try{const r=await fetch('/api/monitor/stats');const d=await r.json();if(d.orders){qs('s-ord-today').textContent=fmt(d.orders.today);qs('s-rev-today').textContent=fmtINR(d.orders.todayRevenue);qs('s-ord-pend').textContent=fmt(d.orders.pending)+' pending'}if(d.users){qs('s-users').textContent=fmt(d.users.total);qs('s-users-today').textContent=fmt(d.users.newToday)}if(d.products){qs('s-prods').textContent=fmt(d.products.active);qs('s-prods-pend').textContent=fmt(d.products.pending)}if(d.sellers)qs('s-sellers').textContent=fmt(d.sellers.active);if(d.queries)qs('s-queries').textContent=fmt(d.queries.pending);if(d.server)applyHeartbeat(d.server);if(d.orders?.recent?.length){const tb=qs('orders-tb');tb.innerHTML=d.orders.recent.map(o=>`<tr><td style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--cyan)">${o.order_id}</td><td>${o.full_name}</td><td style="font-family:'JetBrains Mono',monospace">${fmtINR(o.total)}</td><td><span class="badge ${o.status}">${o.status}</span></td><td><span class="badge ${o.payment_status}">${o.payment_status}</span></td><td style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--dim)">${fmtRel(o.created_at)}</td></tr>`).join('')}else{qs('orders-tb').innerHTML='<tr><td colspan="6" class="empty">No orders yet</td></tr>'}const dbS=d.db?.status==='connected'?'ok':'error';const dbD=qs('bd-db');if(dbD)dbD.className='bd '+dbS}catch(e){toast(e.message,'err')}}
+function hardRefresh(){loadStats();loadDB();loadServices()}
+connectSocket();hardRefresh();setInterval(loadStats,15e3);setInterval(loadServices,6e4);setInterval(loadDB,3e4);
+
+/* ═══════ AI CHATBOT FUNCTIONALITY ═══════ */
+
+class AIChatbot {
+  constructor() {
+    this.conversationId = 'monitor-' + Date.now();
+    this.isListening = false;
+    this.recognition = null;
+    this.synthesis = window.speechSynthesis;
+    this.voices = [];
+    this.selectedVoice = null;
+    
+    this.init();
+  }
+  
+  init() {
+    // Initialize voice recognition
+    this.initVoiceRecognition();
+    
+    // Initialize TTS voices
+    this.initTextToSpeech();
+    
+    // Bind events
+    this.bindEvents();
+    
+    // Load initial suggestions
+    this.loadSuggestions();
+    
+    // Start activity feed
+    this.startActivityFeed();
+    
+    // Load quick stats
+    this.updateQuickStats();
+    
+    console.log('🤖 AI Chatbot initialized');
+  }
+  
+  initVoiceRecognition() {
+    if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      this.recognition = new SpeechRecognition();
+      
+      this.recognition.continuous = false;
+      this.recognition.interimResults = true;
+      this.recognition.lang = 'en-US';
+      
+      this.recognition.onstart = () => {
+        console.log('🎤 Voice recognition started');
+        this.isListening = true;
+        this.updateVoiceUI('listening');
+      };
+      
+      this.recognition.onresult = (event) => {
+        let transcript = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          transcript += event.results[i][0].transcript;
+        }
+        
+        if (event.results[event.results.length - 1].isFinal) {
+          console.log('🗣️ Voice input:', transcript);
+          qs('chat-input').value = transcript;
+          this.sendMessage(transcript);
+        }
+      };
+      
+      this.recognition.onerror = (event) => {
+        console.error('Voice recognition error:', event.error);
+        this.isListening = false;
+        this.updateVoiceUI('error');
+        toast('Voice recognition failed: ' + event.error, 'err');
+      };
+      
+      this.recognition.onend = () => {
+        console.log('🎤 Voice recognition ended');
+        this.isListening = false;
+        this.updateVoiceUI('idle');
+      };
+    } else {
+      console.warn('Speech recognition not supported');
+      qs('voice-listen-btn').style.display = 'none';
+    }
+  }
+  
+  initTextToSpeech() {
+    if (this.synthesis) {
+      const loadVoices = () => {
+        this.voices = this.synthesis.getVoices();
+        // Prefer female voices with good quality
+        this.selectedVoice = this.voices.find(v => 
+          v.name.includes('Google') && v.lang === 'en-US' && v.name.includes('Female')
+        ) || this.voices.find(v => 
+          v.lang === 'en-US' && (v.name.includes('Samantha') || v.name.includes('Susan'))
+        ) || this.voices.find(v => v.lang === 'en-US') || this.voices[0];
+        
+        console.log('🔊 TTS initialized with voice:', this.selectedVoice?.name);
+      };
+      
+      if (this.voices.length === 0) {
+        this.synthesis.addEventListener('voiceschanged', loadVoices);
+      } else {
+        loadVoices();
+      }
+    }
+  }
+  
+  bindEvents() {
+    // Send button
+    qs('send-btn').onclick = () => {
+      const message = qs('chat-input').value.trim();
+      if (message) {
+        this.sendMessage(message);
+        qs('chat-input').value = '';
+      }
+    };
+    
+    // Enter key
+    qs('chat-input').onkeypress = (e) => {
+      if (e.key === 'Enter') {
+        const message = qs('chat-input').value.trim();
+        if (message) {
+          this.sendMessage(message);
+          qs('chat-input').value = '';
+        }
+      }
+    };
+    
+    // Voice buttons
+    qs('voice-listen-btn').onclick = () => {
+      if (this.recognition && !this.isListening) {
+        this.recognition.start();
+      }
+    };
+    
+    qs('voice-stop-btn').onclick = () => {
+      if (this.recognition && this.isListening) {
+        this.recognition.stop();
+      }
+    };
+  }
+  
+  async sendMessage(message) {
+    this.addUserMessage(message);
+    this.showTypingIndicator();
+    
+    try {
+      const response = await fetch('/api/chatbot-monitor/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          message: message,
+          conversationId: this.conversationId 
+        })
+      });
+      
+      const data = await response.json();
+      
+      this.hideTypingIndicator();
+      
+      if (data.success) {
+        this.addBotMessage(data.response, data.intent);
+        
+        // Speak the response if TTS is available
+        if (data.voiceEnabled && this.synthesis) {
+          this.speakText(data.response);
+        }
+      } else {
+        this.addBotMessage('Sorry, I encountered an error. Please try again.', 'error');
+      }
+      
+    } catch (error) {
+      console.error('Chat error:', error);
+      this.hideTypingIndicator();
+      this.addBotMessage('Connection error. Please check your network and try again.', 'error');
+    }
+  }
+  
+  addUserMessage(message) {
+    const container = qs('chat-container');
+    const msgDiv = document.createElement('div');
+    msgDiv.className = 'ai-msg';
+    msgDiv.innerHTML = `
+      <div class="ai-avatar user-avatar">👤</div>
+      <div class="ai-msg-content user-msg-content">
+        <div class="ai-msg-text">${this.escapeHtml(message)}</div>
+        <div class="ai-msg-timestamp">${new Date().toLocaleTimeString()}</div>
+      </div>
+    `;
+    
+    container.appendChild(msgDiv);
+    container.scrollTop = container.scrollHeight;
+  }
+  
+  addBotMessage(message, intent) {
+    const container = qs('chat-container');
+    const msgDiv = document.createElement('div');
+    msgDiv.className = 'ai-msg';
+    
+    // Format the message with proper HTML
+    const formattedMessage = message.replace(/\n/g, '<br>');
+    
+    msgDiv.innerHTML = `
+      <div class="ai-avatar">🤖</div>
+      <div class="ai-msg-content">
+        <div class="ai-msg-text">${formattedMessage}</div>
+        <div class="ai-msg-timestamp">${new Date().toLocaleTimeString()} • ${intent || 'general'}</div>
+      </div>
+    `;
+    
+    container.appendChild(msgDiv);
+    container.scrollTop = container.scrollHeight;
+  }
+  
+  showTypingIndicator() {
+    const container = qs('chat-container');
+    const typingDiv = document.createElement('div');
+    typingDiv.className = 'ai-msg ai-typing-msg';
+    typingDiv.id = 'typing-indicator';
+    typingDiv.innerHTML = `
+      <div class="ai-avatar">🤖</div>
+      <div class="ai-msg-content">
+        <div class="ai-typing">
+          <div class="typing-dot"></div>
+          <div class="typing-dot"></div>
+          <div class="typing-dot"></div>
+        </div>
+      </div>
+    `;
+    
+    container.appendChild(typingDiv);
+    container.scrollTop = container.scrollHeight;
+  }
+  
+  hideTypingIndicator() {
+    const indicator = qs('typing-indicator');
+    if (indicator) {
+      indicator.remove();
+    }
+  }
+  
+  speakText(text) {
+    if (!this.synthesis || !this.selectedVoice) return;
+    
+    // Stop any ongoing speech
+    this.synthesis.cancel();
+    
+    // Clean text for TTS (remove emojis and special chars)
+    const cleanText = text
+      .replace(/[🤖📊💾🔧⚡🟢📈📉⚠️🔴✅🚨🔮🗄️👥📦🏪]/g, '')
+      .replace(/\n/g, '. ')
+      .replace(/•/g, '')
+      .replace(/─/g, '')
+      .trim();
+    
+    if (cleanText.length > 0) {
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      utterance.voice = this.selectedVoice;
+      utterance.rate = 0.9;
+      utterance.pitch = 1.0;
+      utterance.volume = 0.8;
+      
+      this.synthesis.speak(utterance);
+      console.log('🔊 Speaking:', cleanText.substring(0, 50) + '...');
+    }
+  }
+  
+  updateVoiceUI(state) {
+    const listenBtn = qs('voice-listen-btn');
+    const stopBtn = qs('voice-stop-btn');
+    const indicator = qs('voice-indicator');
+    
+    listenBtn.classList.remove('active', 'voice-listening', 'voice-processing');
+    
+    switch (state) {
+      case 'listening':
+        listenBtn.classList.add('active', 'voice-listening');
+        listenBtn.style.display = 'none';
+        stopBtn.style.display = 'flex';
+        break;
+      case 'processing':
+        listenBtn.classList.add('voice-processing');
+        break;
+      case 'error':
+      case 'idle':
+      default:
+        listenBtn.style.display = 'flex';
+        stopBtn.style.display = 'none';
+        break;
+    }
+  }
+  
+  async loadSuggestions() {
+    try {
+      const response = await fetch('/api/chatbot-monitor/suggestions');
+      const data = await response.json();
+      
+      if (data.success) {
+        const container = qs('ai-suggestions');
+        container.innerHTML = '';
+        
+        data.suggestions.slice(0, 4).forEach(suggestion => {
+          const btn = document.createElement('button');
+          btn.className = 'ai-suggestion';
+          btn.textContent = suggestion.text;
+          btn.onclick = () => {
+            qs('chat-input').value = suggestion.command;
+            this.sendMessage(suggestion.command);
+          };
+          container.appendChild(btn);
+        });
+      }
+    } catch (error) {
+      console.warn('Failed to load suggestions:', error);
+    }
+  }
+  
+  async updateQuickStats() {
+    try {
+      // Update health score
+      const healthResponse = await fetch('/api/chatbot-monitor/quick/health');
+      const healthData = await healthResponse.json();
+      
+      if (healthData.success && healthData.data) {
+        const memPercent = parseFloat(healthData.data.memory?.percent || 0);
+        const healthScore = Math.max(0, 100 - memPercent);
+        
+        qs('health-score').textContent = Math.round(healthScore) + '/100';
+        
+        // Update pulse status
+        const pulseText = qs('pulse-text');
+        if (healthScore > 80) {
+          pulseText.textContent = 'HEALTHY';
+          pulseText.parentElement.style.background = 'radial-gradient(circle,var(--green),rgba(0,255,157,.3))';
+        } else if (healthScore > 60) {
+          pulseText.textContent = 'WARNING';
+          pulseText.parentElement.style.background = 'radial-gradient(circle,var(--orange),rgba(255,140,66,.3))';
+        } else {
+          pulseText.textContent = 'CRITICAL';
+          pulseText.parentElement.style.background = 'radial-gradient(circle,var(--red),rgba(255,71,87,.3))';
+        }
+      }
+      
+      // Update database status
+      const dbResponse = await fetch('/api/chatbot-monitor/quick/database');
+      const dbData = await dbResponse.json();
+      
+      if (dbData.success && dbData.data?.syncStatus?.databases) {
+        const healthyDbs = dbData.data.syncStatus.databases.filter(db => db.healthy).length;
+        const totalDbs = dbData.data.syncStatus.databases.length;
+        qs('active-dbs').textContent = `${healthyDbs}/${totalDbs}`;
+      }
+      
+      // Update alerts
+      const criticalResponse = await fetch('/api/chatbot-monitor/quick/critical');
+      const criticalData = await criticalResponse.json();
+      
+      if (criticalData.success && criticalData.data?.issues) {
+        qs('alert-count').textContent = criticalData.data.issues.length;
+      }
+      
+    } catch (error) {
+      console.warn('Failed to update quick stats:', error);
+    }
+  }
+  
+  startActivityFeed() {
+    const updateActivity = async () => {
+      try {
+        const response = await fetch('/api/chatbot-monitor/quick/activities');
+        const data = await response.json();
+        
+        if (data.success && data.data?.activities) {
+          const feed = qs('activity-feed');
+          feed.innerHTML = '';
+          
+          data.data.activities.slice(0, 8).forEach(activity => {
+            const item = document.createElement('div');
+            item.className = 'activity-item';
+            item.innerHTML = `
+              <div class="activity-icon">📊</div>
+              <div class="activity-text">${activity.description}</div>
+              <div class="activity-time">${activity.timestamp}</div>
+            `;
+            feed.appendChild(item);
+          });
+        }
+      } catch (error) {
+        console.warn('Failed to update activity feed:', error);
+      }
+    };
+    
+    updateActivity();
+    setInterval(updateActivity, 30000); // Update every 30 seconds
+  }
+  
+  escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  }
+}
+
+// Initialize AI Chatbot when DOM is loaded
+let aiChatbot;
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => {
+    aiChatbot = new AIChatbot();
+  });
+} else {
+  aiChatbot = new AIChatbot();
+}
+
+</script>
+</body>
+</html>

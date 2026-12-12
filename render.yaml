@@ -1,0 +1,140 @@
+services:
+  - type: web
+    name: shri-ram-clothings-backend
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DATABASE_SSL
+        value: "true"
+      - key: AUTO_SYNC_ENABLED
+        value: "true"
+
+      # Multi-Database PostgreSQL (Neon)
+      - key: DATABASE_URL_1
+        sync: false
+      - key: DATABASE_URL_2
+        sync: false
+      - key: DATABASE_URL_3
+        sync: false
+      - key: REDIS_URL
+        sync: false
+
+      # Frontend & Portal Origins (comma-separated for CORS)
+      - key: SITE_URL
+        value: https://www.shriramclothings.in
+      - key: SELLER_PORTAL_URL
+        value: https://seller.shriramclothings.in
+      - key: FRONTEND_URL
+        value: https://www.shriramclothings.in,https://shriramclothings.in,https://seller.shriramclothings.in,https://support.shriramclothings.in,https://shipment.shriramclothings.in,https://email.shriramclothings.in
+
+      # Auth & Admin
+      - key: JWT_SECRET
+        sync: false
+      - key: ADMIN_SECRET_KEY
+        sync: false
+      - key: MONITOR_SECRET
+        sync: false
+      - key: SUPER_ADMIN_EMAILS
+        sync: false
+
+      # Cloudinary Media Storage
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+
+      # Resend Email Service
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        value: Shri Ram Clothings <noreply@shriramclothings.in>
+      - key: EMAIL_USER
+        value: support@shriramclothings.in
+
+      # Google OAuth & Web Push VAPID
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_EMAIL
+        value: mailto:support@shriramclothings.in
+
+      # Payments (Paytm)
+      - key: PAYTM_MID
+        sync: false
+      - key: PAYTM_MKEY
+        sync: false
+      - key: PAYTM_WEBSITE
+        sync: false
+      - key: PAYTM_INDUSTRY_TYPE
+        value: Retail
+      - key: PAYTM_CHANNEL_ID
+        value: WEB
+      - key: PAYTM_CALLBACK_URL
+        value: https://shri-ram-clothings.onrender.com/api/orders/paytm/callback
+      - key: PAYTM_FRONTEND_URL
+        value: https://www.shriramclothings.in
+      - key: PAYTM_ENV
+        value: production
+
+      # Shipping (Delhivery & Delhivery One)
+      - key: DELHIVERY_API_TOKEN
+        sync: false
+      - key: DELHIVERY_MODE
+        value: production
+      - key: DELHIVERY_PICKUP_NAME
+        sync: false
+      - key: DELHIVERY_RETURN_PINCODE
+        sync: false
+      - key: DELHIVERY_RETURN_CITY
+        sync: false
+      - key: DELHIVERY_RETURN_STATE
+        sync: false
+      - key: DELHIVERY_RETURN_ADDRESS
+        sync: false
+      - key: DELHIVERY_RETURN_PHONE
+        sync: false
+      - key: DELHIVERY_GST
+        sync: false
+      - key: D1_CLIENT_ID
+        sync: false
+      - key: D1_CLIENT_SECRET
+        sync: false
+      - key: D1_AUTH_URL
+        sync: false
+      - key: D1_REALM
+        sync: false
+      - key: D1_CLIENT_CMS
+        sync: false
+      - key: D1_MCP_URL
+        sync: false
+
+      # AI & WhatsApp
+      - key: GROQ_API_KEY
+        sync: false
+      - key: WA_ENABLED
+        value: "true"
+      - key: WA_DEFAULT_INSTANCE
+        value: default
+      - key: WA_RATE_LIMIT_PER_MINUTE
+        value: "20"
+      - key: WA_MAX_RETRIES
+        value: "3"
+      - key: WA_BUSINESS_NAME
+        value: Shri Ram Clothings
+      - key: WA_SUPPORT_PHONE
+        value: "+917984626447"

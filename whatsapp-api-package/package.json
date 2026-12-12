@@ -1,0 +1,25 @@
+{
+  "name": "@shriramclothings/whatsapp-api",
+  "version": "1.0.0",
+  "description": "Plug-and-play WhatsApp API client for Shri Ram Clothings backend - Copy-paste ready",
+  "main": "index.js",
+  "scripts": {
+    "test": "node examples/test.js"
+  },
+  "keywords": [
+    "whatsapp",
+    "api",
+    "messaging",
+    "shriramclothings",
+    "baileys"
+  ],
+  "author": "Shri Ram Clothings",
+  "license": "MIT",
+  "dependencies": {
+    "axios": "^1.6.0"
+  },
+  "devDependencies": {},
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}

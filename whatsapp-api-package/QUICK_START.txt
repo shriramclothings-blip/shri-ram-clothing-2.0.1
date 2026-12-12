@@ -1,0 +1,156 @@
+╔══════════════════════════════════════════════════════════════╗
+║                                                              ║
+║     🚀 NOREN WhatsApp API - QUICK START GUIDE               ║
+║                                                              ║
+║     Copy-Paste Ready WhatsApp Integration                   ║
+║                                                              ║
+╚══════════════════════════════════════════════════════════════╝
+
+
+📋 STEP-BY-STEP GUIDE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+✅ STEP 1: COPY THIS FOLDER
+──────────────────────────────────────────────────────────────
+Copy the entire 'whatsapp-api-package' folder to your project
+
+Windows:
+  xcopy whatsapp-api-package C:\your\project\path\ /E /I
+
+Mac/Linux:
+  cp -r whatsapp-api-package /your/project/path/
+
+
+✅ STEP 2: INSTALL DEPENDENCIES
+──────────────────────────────────────────────────────────────
+cd whatsapp-api-package
+npm install
+
+
+✅ STEP 3: CONFIGURE YOUR SETTINGS
+──────────────────────────────────────────────────────────────
+Edit config.js with your details:
+
+  BACKEND_URL: 'https://noren-iqk3.onrender.com'
+  AUTH_EMAIL: 'admin@norenfashion.in'
+  AUTH_PASSWORD: 'Noren@Admin2024'
+  
+  BRANDING: {
+    businessName: 'YOUR BUSINESS NAME',      ← CHANGE THIS
+    supportPhone: '+91XXXXXXXXXX',           ← CHANGE THIS
+    websiteUrl: 'https://yourbusiness.com'   ← CHANGE THIS
+  }
+
+
+✅ STEP 4: TEST IT
+──────────────────────────────────────────────────────────────
+npm test
+
+If successful, you'll see:
+  ✅ API initialized
+  ✅ Status check complete
+  ✅ Templates fetched
+  🎉 All tests passed!
+
+
+✅ STEP 5: START USING IT!
+──────────────────────────────────────────────────────────────
+
+Simple example:
+
+  const WhatsAppAPI = require('./whatsapp-api-package');
+  const wa = new WhatsAppAPI();
+  
+  // Send message
+  await wa.quickSend('7984626447', 'Hello from WhatsApp!');
+  
+  // Send OTP
+  await wa.sendOTP('7984626447', '123456');
+  
+  // Send order confirmation
+  await wa.sendOrderConfirmation('7984626447', {
+    orderId: 'ORD-001',
+    amount: 2999
+  });
+
+
+═══════════════════════════════════════════════════════════════
+
+📚 MORE EXAMPLES
+──────────────────────────────────────────────────────────────
+
+See the examples/ folder for:
+
+  • examples/basic-usage.js    → Simple message examples
+  • examples/advanced-usage.js → Templates, campaigns, etc.
+  • examples/test.js           → Test your setup
+
+
+═══════════════════════════════════════════════════════════════
+
+🔌 INTEGRATION GUIDES
+──────────────────────────────────────────────────────────────
+
+See INTEGRATION_GUIDE.md for:
+
+  • Node.js/Express
+  • React/Next.js
+  • PHP Projects
+  • Python/Django/Flask
+  • WordPress Plugin
+  • Microservice
+  • Webhooks
+
+
+═══════════════════════════════════════════════════════════════
+
+📖 FULL DOCUMENTATION
+──────────────────────────────────────────────────────────────
+
+See README.md for complete API reference and all features
+
+
+═══════════════════════════════════════════════════════════════
+
+🆘 TROUBLESHOOTING
+──────────────────────────────────────────────────────────────
+
+Problem: "Instance not connected"
+Solution: Get QR code and scan with WhatsApp
+  const qr = await wa.getQRCode();
+  console.log(qr); // Scan this
+
+Problem: "Authentication failed"
+Solution: Check credentials in config.js
+
+Problem: "Module not found"
+Solution: Run 'npm install' in whatsapp-api-package folder
+
+
+═══════════════════════════════════════════════════════════════
+
+📞 SUPPORT
+──────────────────────────────────────────────────────────────
+
+Backend:  https://noren-iqk3.onrender.com
+Business: NOREN Fashion
+Phone:    +917984626447
+Email:    supportnoren1@gmail.com
+
+
+═══════════════════════════════════════════════════════════════
+
+🎉 YOU'RE READY!
+──────────────────────────────────────────────────────────────
+
+1. ✅ Copy folder to your project
+2. ✅ Run 'npm install'
+3. ✅ Edit config.js
+4. ✅ Run 'npm test'
+5. ✅ Start sending WhatsApp messages!
+
+
+═══════════════════════════════════════════════════════════════
+
+Made with ❤️ by NOREN Fashion
+Copy-paste ready for ANY project!

@@ -1,0 +1,308 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   NOREN SHIPMENT PORTAL - GLOBAL STYLES (EDITORIAL MONOCHROME)
+   ═══════════════════════════════════════════════════════════════════════════════ */
+
+@layer base {
+  * {
+    @apply border-gray-200;
+  }
+
+  html {
+    @apply scroll-smooth;
+  }
+
+  body {
+    @apply bg-[#f6f7f9] text-zinc-900 antialiased;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-semibold tracking-tight text-zinc-900;
+  }
+
+  input, textarea, select {
+    @apply bg-white;
+  }
+
+  /* Custom scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply bg-zinc-300 rounded-full;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-zinc-400;
+  }
+}
+
+@layer components {
+  /* Button Variants */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-zinc-900/15 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap;
+  }
+
+  .btn-primary {
+    @apply bg-zinc-900 text-white hover:bg-zinc-800 active:bg-zinc-950 shadow-sm;
+  }
+
+  .btn-secondary {
+    @apply bg-white text-zinc-700 border border-gray-200 hover:bg-gray-50 hover:border-gray-300 shadow-sm;
+  }
+
+  .btn-success {
+    @apply bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm;
+  }
+
+  .btn-danger {
+    @apply bg-rose-600 text-white hover:bg-rose-700 shadow-sm;
+  }
+
+  .btn-outline {
+    @apply border border-gray-300 bg-white text-zinc-700 hover:bg-gray-50;
+  }
+
+  .btn-ghost {
+    @apply text-zinc-600 hover:text-zinc-900 hover:bg-gray-100;
+  }
+
+  .btn-sm {
+    @apply px-3 py-1.5 text-xs rounded-lg;
+  }
+
+  .btn-lg {
+    @apply px-5 py-2.5 text-sm rounded-xl;
+  }
+
+  /* Card */
+  .card {
+    @apply bg-white rounded-2xl shadow-card border border-[#e8eaee] overflow-hidden;
+  }
+
+  .card-body {
+    @apply p-5 sm:p-6;
+  }
+
+  .card-header {
+    @apply px-5 py-4 sm:px-6 border-b border-gray-100 bg-white;
+  }
+
+  .card-footer {
+    @apply px-5 py-4 sm:px-6 border-t border-gray-100 bg-gray-50/60;
+  }
+
+  /* Form Elements */
+  .form-group {
+    @apply mb-4;
+  }
+
+  .form-label {
+    @apply block text-xs font-medium text-zinc-700 mb-1.5;
+  }
+
+  .form-input {
+    @apply w-full px-3.5 py-2 text-sm text-zinc-900 bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 transition-all placeholder:text-gray-400 disabled:bg-gray-50 disabled:text-gray-500 disabled:cursor-not-allowed;
+  }
+
+  .form-select {
+    @apply w-full px-3.5 py-2 pr-9 text-sm text-zinc-900 bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 transition-all appearance-none cursor-pointer disabled:bg-gray-50 disabled:text-gray-500 disabled:cursor-not-allowed;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+    background-position: right 0.65rem center;
+    background-repeat: no-repeat;
+    background-size: 1.15em 1.15em;
+  }
+
+  .form-textarea {
+    @apply w-full px-3.5 py-2 text-sm text-zinc-900 bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 transition-all resize-none placeholder:text-gray-400;
+  }
+
+  .form-checkbox {
+    @apply w-4 h-4 text-zinc-900 border-gray-300 rounded focus:ring-zinc-900 accent-zinc-900 cursor-pointer;
+  }
+
+  .form-radio {
+    @apply w-4 h-4 text-zinc-900 border-gray-300 focus:ring-zinc-900 accent-zinc-900 cursor-pointer;
+  }
+
+  .form-error {
+    @apply text-xs text-rose-600 mt-1;
+  }
+
+  /* Badge */
+  .badge {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
+  }
+
+  .badge-primary {
+    @apply bg-zinc-100 text-zinc-800 border border-zinc-200;
+  }
+
+  .badge-success {
+    @apply bg-emerald-50 text-emerald-700 border border-emerald-200/70;
+  }
+
+  .badge-warning {
+    @apply bg-amber-50 text-amber-700 border border-amber-200/70;
+  }
+
+  .badge-danger {
+    @apply bg-rose-50 text-rose-700 border border-rose-200/70;
+  }
+
+  .badge-gray {
+    @apply bg-gray-100 text-gray-700 border border-gray-200/70;
+  }
+
+  /* Alert */
+  .alert {
+    @apply p-4 rounded-2xl border;
+  }
+
+  .alert-info {
+    @apply bg-zinc-50 border-zinc-200 text-zinc-700;
+  }
+
+  .alert-success {
+    @apply bg-emerald-50 border-emerald-200 text-emerald-800;
+  }
+
+  .alert-warning {
+    @apply bg-amber-50 border-amber-200 text-amber-800;
+  }
+
+  .alert-danger {
+    @apply bg-rose-50 border-rose-200 text-rose-800;
+  }
+
+  /* Table */
+  .table-container {
+    @apply overflow-x-auto rounded-xl border border-gray-200/80;
+  }
+
+  .table {
+    @apply w-full text-sm text-left;
+  }
+
+  .table thead {
+    @apply bg-gray-50/80 border-b border-gray-200/80;
+  }
+
+  .table th {
+    @apply px-5 py-3 text-[11px] font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap;
+  }
+
+  .table td {
+    @apply px-5 py-3.5 border-b border-gray-100 text-zinc-700;
+  }
+
+  .table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+
+  .table tbody tr:hover {
+    @apply bg-gray-50/70;
+  }
+
+  /* Loading Spinner */
+  .spinner {
+    @apply inline-block w-5 h-5 border-2 border-gray-200 border-t-zinc-900 rounded-full animate-spin;
+  }
+
+  /* Modal */
+  .modal-backdrop {
+    @apply fixed inset-0 bg-zinc-950/50 backdrop-blur-[2px] z-40 animate-fadeIn;
+  }
+
+  .modal {
+    @apply fixed inset-0 z-50 flex items-center justify-center p-4;
+  }
+
+  .modal-content {
+    @apply relative z-50 bg-white rounded-2xl shadow-2xl border border-gray-200 max-w-2xl w-full max-h-[90vh] overflow-y-auto animate-slideIn;
+  }
+
+  /* Dark Sidebar matching reference */
+  .sidebar {
+    @apply fixed left-0 top-0 h-screen w-[252px] bg-[#121316] text-zinc-300 border-r border-[#22242a] z-30 flex flex-col;
+  }
+
+  .sidebar-nav {
+    @apply flex flex-col space-y-1 px-3 py-3 overflow-y-auto;
+  }
+
+  .sidebar-link {
+    @apply flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] font-medium text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-all duration-150;
+  }
+
+  .sidebar-link-active {
+    @apply bg-white text-zinc-950 hover:bg-white hover:text-zinc-950 shadow-sm font-semibold;
+  }
+
+  /* Stats Card */
+  .stat-card {
+    @apply bg-white rounded-2xl shadow-card border border-[#e8eaee] p-5 hover:shadow-card-hover transition-all duration-200;
+  }
+
+  .stat-card-value {
+    @apply text-2xl sm:text-[26px] font-bold text-zinc-950 tracking-tight tabular-nums;
+  }
+
+  .stat-card-label {
+    @apply text-xs font-medium text-gray-500;
+  }
+}
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Print styles */
+  @media print {
+    .no-print {
+      display: none !important;
+    }
+    body {
+      background: #fff !important;
+    }
+  }
+}
+
+/* Dark sidebar custom scrollbar */
+.sidebar-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -1000px 0;
+  }
+  100% {
+    background-position: 1000px 0;
+  }
+}
+
+.skeleton {
+  animation: shimmer 2s infinite linear;
+  background: linear-gradient(to right, #f3f4f6 0%, #e5e7eb 20%, #f3f4f6 40%, #f3f4f6 100%);
+  background-size: 1000px 100%;
+}

@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build outputs
+dist/
+**/dist/
+build/
+**/build/
+.vite/
+**/.vite/
+.vercel/
+**/.vercel/
+
+# Environment & secrets (keep production keys out of git)
+.env
+**/.env
+.env.local
+**/.env.local
+.env.*.local
+**/.env.*.local
+
+# Keep non-secret templates & production URL configs tracked
+!.env.example
+!**/.env.example
+!.env.production
+!**/.env.production
+
+# Runtime uploads & logs
+backend/uploads/*
+!backend/uploads/.gitkeep
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
