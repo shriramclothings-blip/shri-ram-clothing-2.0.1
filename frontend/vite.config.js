@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
         env.VITE_API_URL ||
           process.env.VITE_API_URL ||
           (mode === 'production'
-            ? 'https://shri-ram-clothings.onrender.com/api'
+            ? 'https://shri-ram-clothing-2-0-1.onrender.com/api'
             : '/api')
       ),
       'import.meta.env.VITE_SITE_URL': JSON.stringify(

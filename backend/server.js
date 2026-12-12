@@ -46,11 +46,12 @@ const allowedOrigins = [
   'https://support.shriramclothings.in',
   'https://shipment.shriramclothings.in',
   'https://email.shriramclothings.in',
+  'https://shri-ram-clothing-2-0-1.onrender.com',
   'http://localhost:5173',
-  'http://localhost:5174', // seller portal dev
-  'http://localhost:5175', // connect messaging dev
-  'http://localhost:5176', // support portal dev
-  'http://localhost:5177', // email portal dev
+  'http://localhost:5174',
+  'http://localhost:5175',
+  'http://localhost:5176',
+  'http://localhost:5177',
   'http://localhost:3000',
 ].map(normalizeOrigin);
 
