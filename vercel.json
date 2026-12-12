@@ -1,5 +1,5 @@
 {
-  "buildCommand": "cd frontend && npm install --legacy-peer-deps && npm run build",
+  "buildCommand": "cd frontend && npm install --legacy-peer-deps && npm run build:production",
   "outputDirectory": "frontend/dist",
   "installCommand": "echo skip",
   "framework": null,
@@ -41,5 +41,10 @@
   ],
   "rewrites": [
     { "source": "/(.*)", "destination": "/index.html" }
-  ]
+  ],
+  "env": {
+    "VITE_API_URL": "https://shri-ram-clothing-2-0-1.onrender.com/api",
+    "VITE_BACKEND_URL": "https://shri-ram-clothing-2-0-1.onrender.com",
+    "VITE_SITE_URL": "https://shriramclothings.in"
+  }
 }
