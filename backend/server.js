@@ -76,8 +76,8 @@ const multer = require('multer');
 app.use(express.json({ limit: '1024mb' }));
 app.use(express.urlencoded({ limit: '1024mb', extended: true }));
 
-// Silence browser favicon.ico 404 noise
-app.get('/favicon.ico', (req, res) => res.status(204).end());
+// Serve favicon and brand icons from backend/public
+app.use(express.static(path.join(__dirname, 'public')));
 
 // ── Shipment Portal Routes ───────────────────────────────────────────────────
 const shipmentPortalRoutes = require('./routes/shipmentPortal');
