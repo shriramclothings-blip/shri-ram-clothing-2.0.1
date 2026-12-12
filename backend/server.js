@@ -270,7 +270,7 @@ let _sitemapIndexCache  = null;  // { xml, builtAt }
 const isProd      = process.env.NODE_ENV === 'production';
 const SITE_URL    = (process.env.SITE_URL || (isProd ? 'https://www.shriramclothings.in' : 'http://localhost:5173')).replace(/\/$/, '');
 const SELLER_URL  = (process.env.SELLER_PORTAL_URL || (isProd ? 'https://seller.shriramclothings.in' : 'http://localhost:5174')).replace(/\/$/, '');
-const API_BACKEND = (process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || (isProd ? 'https://shri-ram-clothings.onrender.com' : `http://localhost:${process.env.PORT || 5000}`)).replace(/\/$/, '');
+const API_BACKEND = (process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || (isProd ? 'https://shri-ram-clothing-2-0-1.onrender.com' : `http://localhost:${process.env.PORT || 5000}`)).replace(/\/$/, '');
 
 const escapeXml = (s = '') =>
   String(s)
@@ -536,6 +536,38 @@ app.get('/sitemap-seller.xml', (req, res) => {
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=86400');
   return res.status(200).send(xml);
+});
+
+// ── robots.txt — Backend API robots.txt ──────────────────────────────────
+app.get('/robots.txt', (req, res) => {
+  const robotsTxt = `# Shri Ram Clothings Backend API
+# https://shri-ram-clothing-2-0-1.onrender.com
+
+User-agent: *
+Allow: /sitemap.xml
+Allow: /sitemap_index.xml
+Allow: /sitemap-images.xml
+Allow: /sitemap-seller.xml
+Allow: /og/
+Allow: /api/products
+Disallow: /api/admin/
+Disallow: /api/auth/
+Disallow: /api/users/
+Disallow: /api/orders/
+Disallow: /api/seller/
+
+# Sitemaps - Accessible from anywhere
+Sitemap: https://shri-ram-clothing-2-0-1.onrender.com/sitemap_index.xml
+Sitemap: https://shri-ram-clothing-2-0-1.onrender.com/sitemap.xml
+Sitemap: https://shri-ram-clothing-2-0-1.onrender.com/sitemap-images.xml
+Sitemap: https://shri-ram-clothing-2-0-1.onrender.com/sitemap-seller.xml
+
+# Main Website
+# https://www.shriramclothings.in
+`;
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  return res.status(200).send(robotsTxt);
 });
 
 // ── OG / Social preview endpoint: /og/product/:id ──────────────────────

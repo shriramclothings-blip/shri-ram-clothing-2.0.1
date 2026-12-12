@@ -17,7 +17,7 @@ const OUT_IMAGES = join(DIST, 'sitemap-images.xml');
 const BACKEND_BASE = (
   process.env.SITEMAP_BACKEND_URL ||
   process.env.BACKEND_URL ||
-  'https://shri-ram-clothings.onrender.com'
+  'https://shri-ram-clothing-2-0-1.onrender.com'
 ).replace(/\/$/, '');
 
 const SITE = (
