@@ -269,7 +269,7 @@ let _sitemapImagesCache = null;
 let _sitemapIndexCache  = null;
 
 // ── LOCKED production URLs — localhost NEVER appears in sitemaps ─────────────
-const PRODUCTION_SITE_URL    = 'https://www.shriramclothings.in';
+const PRODUCTION_SITE_URL    = 'https://shriramclothings.in';
 const PRODUCTION_SELLER_URL  = 'https://seller.shriramclothings.in';
 const PRODUCTION_BACKEND_URL = 'https://shri-ram-clothing-2-0-1.onrender.com';
 

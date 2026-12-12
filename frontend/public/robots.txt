@@ -1,16 +1,13 @@
-# Shri Ram Clothings - Robots.txt
-# https://www.shriramclothings.in
-# Backend: https://shri-ram-clothing-2-0-1.onrender.com
+# Shri Ram Clothings
+# https://shriramclothings.in
 
 User-agent: *
 Allow: /
 Allow: /shop
-Allow: /shop?
 Allow: /product/
 Allow: /contact
-Allow: /track-query
 Allow: /track-order
-Allow: /my-billing
+Allow: /track-query
 Allow: /privacy
 Allow: /terms
 Allow: /refund
@@ -22,41 +19,28 @@ Allow: /disclaimer
 Allow: /legal
 Disallow: /admin/
 Disallow: /influencer/
-Disallow: /seller/
 Disallow: /cart
 Disallow: /checkout
-Disallow: /orders
+Disallow: /orders/
 Disallow: /profile
 Disallow: /wishlist
 Disallow: /order-success
 Disallow: /order-failed
-Disallow: /api/
 
 User-agent: Googlebot
 Allow: /
 Allow: /shop
-Allow: /shop?
 Allow: /product/
-Allow: /images/
 Crawl-delay: 0
 
 User-agent: Googlebot-Image
 Allow: /
-Allow: /shop
 Allow: /product/
-Allow: /images/
-Allow: /og-image.jpg
-Allow: /hero-banner.jpg
-Allow: *.jpg
-Allow: *.jpeg
-Allow: *.png
-Allow: *.webp
+Allow: /*.jpg
+Allow: /*.jpeg
+Allow: /*.png
+Allow: /*.webp
 Crawl-delay: 0
-
-User-agent: GoogleOther
-Allow: /
-Allow: /shop
-Allow: /product/
 
 User-agent: Bingbot
 Allow: /
@@ -64,16 +48,7 @@ Allow: /shop
 Allow: /product/
 Crawl-delay: 1
 
-# Sitemaps - ALL accessible from anywhere
-Sitemap: https://www.shriramclothings.in/sitemap.xml
-Sitemap: https://www.shriramclothings.in/sitemap-images.xml
-Sitemap: https://shri-ram-clothing-2-0-1.onrender.com/sitemap_index.xml
-Sitemap: https://shri-ram-clothing-2-0-1.onrender.com/sitemap.xml
-Sitemap: https://shri-ram-clothing-2-0-1.onrender.com/sitemap-images.xml
-Sitemap: https://shri-ram-clothing-2-0-1.onrender.com/sitemap-seller.xml
-
-# Shri Ram Clothings - Premium Fashion Store
-# Website: https://www.shriramclothings.in
-# Backend API: https://shri-ram-clothing-2-0-1.onrender.com
-# All products, images, and pages are indexable by Google
-
+# Sitemaps
+Sitemap: https://shriramclothings.in/sitemap.xml
+Sitemap: https://shriramclothings.in/sitemap-images.xml
+Sitemap: https://shriramclothings.in/sitemap_index.xml
