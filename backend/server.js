@@ -263,14 +263,22 @@ app.use('/api/fulfillment', require('./routes/fulfillment'));
 //  SEO: SITEMAP INDEX + PRODUCT / STATIC SITEMAPS  (v3 — with image tags)
 // ════════════════════════════════════════════════════════════════════════════
 const SITEMAP_CACHE_TTL_MS = 6 * 60 * 60 * 1000;  // refresh every 6 hours
-let _sitemapMainCache   = null;  // { xml, builtAt }
-let _sitemapImagesCache = null;  // { xml, builtAt }
-let _sitemapIndexCache  = null;  // { xml, builtAt }
+// Always start with empty cache — ensures no stale localhost XML survives a restart
+let _sitemapMainCache   = null;
+let _sitemapImagesCache = null;
+let _sitemapIndexCache  = null;
+
+// ── LOCKED production URLs — localhost NEVER appears in sitemaps ─────────────
+const PRODUCTION_SITE_URL    = 'https://www.shriramclothings.in';
+const PRODUCTION_SELLER_URL  = 'https://seller.shriramclothings.in';
+const PRODUCTION_BACKEND_URL = 'https://shri-ram-clothing-2-0-1.onrender.com';
 
 const isProd      = process.env.NODE_ENV === 'production';
-const SITE_URL    = (process.env.SITE_URL || (isProd ? 'https://www.shriramclothings.in' : 'http://localhost:5173')).replace(/\/$/, '');
-const SELLER_URL  = (process.env.SELLER_PORTAL_URL || (isProd ? 'https://seller.shriramclothings.in' : 'http://localhost:5174')).replace(/\/$/, '');
-const API_BACKEND = (process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || (isProd ? 'https://shri-ram-clothing-2-0-1.onrender.com' : `http://localhost:${process.env.PORT || 5000}`)).replace(/\/$/, '');
+// Always use production URLs for sitemap generation — env vars can override but
+// we never fall back to localhost; that guarantees Google never sees localhost.
+const SITE_URL    = (process.env.SITE_URL    || PRODUCTION_SITE_URL).replace(/\/$/, '');
+const SELLER_URL  = (process.env.SELLER_PORTAL_URL || PRODUCTION_SELLER_URL).replace(/\/$/, '');
+const API_BACKEND = (process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || PRODUCTION_BACKEND_URL).replace(/\/$/, '');
 
 const escapeXml = (s = '') =>
   String(s)
@@ -381,6 +389,17 @@ async function fetchProductsForSitemap() {
     };
   });
 }
+
+// ── Sitemap cache flush (admin use: GET /sitemap-refresh?secret=YOUR_SECRET) ─
+app.get('/sitemap-refresh', (req, res) => {
+  const secret = process.env.SITEMAP_REFRESH_SECRET || 'shriram-sitemap-refresh';
+  if (req.query.secret !== secret) return res.status(403).json({ error: 'Forbidden' });
+  _sitemapMainCache   = null;
+  _sitemapImagesCache = null;
+  _sitemapIndexCache  = null;
+  console.log('[sitemap] Cache manually flushed');
+  res.json({ ok: true, message: 'Sitemap cache cleared. Next request will regenerate from DB.' });
+});
 
 // ── sitemap_index.xml ─────────────────────────────────────────────────────
 app.get('/sitemap_index.xml', (req, res) => {
