@@ -333,22 +333,34 @@ const getCategorySettings = async (req, res) => {
 
 const updateCategorySettings = async (req, res) => {
   const businessId = getScopedBusinessId(req);
-  if (req.user && !businessId) {
-    return res.status(400).json({ message: 'Business context required to save settings' });
-  }
+  // NOTE: businessId may be null for global admin — that is valid (global setting).
+  // We removed the guard that was incorrectly blocking null-scoped saves.
   const { men_enabled, women_enabled, custom_categories } = req.body;
   const merged = {
-    men_enabled:   men_enabled   !== undefined ? !!men_enabled   : DEFAULT_CATEGORY_SETTINGS.men_enabled,
-    women_enabled: women_enabled !== undefined ? !!women_enabled : DEFAULT_CATEGORY_SETTINGS.women_enabled,
-    custom_categories: Array.isArray(custom_categories) ? custom_categories : DEFAULT_CATEGORY_SETTINGS.custom_categories,
+    men_enabled:        men_enabled   !== undefined ? !!men_enabled   : DEFAULT_CATEGORY_SETTINGS.men_enabled,
+    women_enabled:      women_enabled !== undefined ? !!women_enabled : DEFAULT_CATEGORY_SETTINGS.women_enabled,
+    custom_categories:  Array.isArray(custom_categories) ? custom_categories : DEFAULT_CATEGORY_SETTINGS.custom_categories,
   };
   try {
-    await pool.query(
-      `INSERT INTO src_homepage_settings (business_id, key, value, updated_at)
-       VALUES ($1, 'category_settings', $2, NOW())
-       ON CONFLICT (business_id, key) DO UPDATE SET value=$2, updated_at=NOW()`,
-      [businessId, JSON.stringify(merged)]
-    );
+    if (businessId) {
+      // Tenant-scoped upsert — standard ON CONFLICT works for non-null keys
+      await pool.query(
+        `INSERT INTO src_homepage_settings (business_id, key, value, updated_at)
+         VALUES ($1, 'category_settings', $2, NOW())
+         ON CONFLICT (business_id, key) DO UPDATE SET value=$2, updated_at=NOW()`,
+        [businessId, JSON.stringify(merged)]
+      );
+    } else {
+      // Global (business_id IS NULL) — ON CONFLICT doesn't match NULLs, use DELETE+INSERT
+      await pool.query(
+        `DELETE FROM src_homepage_settings WHERE key='category_settings' AND business_id IS NULL`
+      );
+      await pool.query(
+        `INSERT INTO src_homepage_settings (business_id, key, value, updated_at)
+         VALUES (NULL, 'category_settings', $1, NOW())`,
+        [JSON.stringify(merged)]
+      );
+    }
     res.json({ message: 'Category settings saved', data: merged });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };

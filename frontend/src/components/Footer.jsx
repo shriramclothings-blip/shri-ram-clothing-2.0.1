@@ -63,9 +63,6 @@ const ACCOUNT_PORTAL_LINKS = [
 
 const EXTERNAL_LINKS = [
   ['Seller Portal', 'https://seller.shriramclothings.in'],
-  ['Shipment & Courier Portal', 'https://shipment.shriramclothings.in'],
-  ['Customer Support Portal', 'https://support.shriramclothings.in'],
-  ['Email Marketing Portal', 'https://email.shriramclothings.in'],
   ['Instagram Official', 'https://www.instagram.com/shriramclothings'],
   ['Facebook Official', 'https://www.facebook.com/shriramclothings'],
   ['YouTube Channel', 'https://www.youtube.com/@shriramclothings'],
@@ -73,7 +70,6 @@ const EXTERNAL_LINKS = [
   ['X (Twitter)', 'https://x.com/shriramclothings'],
   ['LinkedIn Profile', 'https://www.linkedin.com/company/shriramclothings'],
   ['Google Maps Store', 'https://maps.google.com/?q=Silver+Square+Link+Near+Sravan+Choukdi+Bharuch+Gujarat+392001'],
-  ['Product Image Sitemap', 'https://shri-ram-clothings.onrender.com/sitemap-images.xml'],
 ];
 
 const POLICY_LINKS = [
@@ -266,7 +262,6 @@ export default function Footer() {
                   <div>
                     <p style={{ fontSize: 10, color: '#8c877e', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: 2 }}>Call</p>
                     <p style={{ fontSize: 13, color: '#d4cfc7' }}>{phone}</p>
-                    <p style={{ fontSize: 13, color: '#d4cfc7', marginTop: 2 }}>+91 87588 69112</p>
                   </div>
                 </a>
                 <a href={`mailto:${emailAddr}`} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, textDecoration: 'none', color: '#9e9a94' }} onMouseEnter={hoverGold} onMouseLeave={unhover}>
