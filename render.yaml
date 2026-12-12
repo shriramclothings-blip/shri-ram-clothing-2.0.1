@@ -1,6 +1,7 @@
 services:
+  # ── BACKEND API (Node.js Web Service) ────────────────────────────────────────
   - type: web
-    name: shri-ram-clothings-backend
+    name: shri-ram-clothing-2-0-1
     runtime: node
     rootDir: backend
     buildCommand: npm install
@@ -29,11 +30,11 @@ services:
 
       # Frontend & Portal Origins (comma-separated for CORS)
       - key: SITE_URL
-        value: https://www.shriramclothings.in
+        value: https://shriramclothings.in
       - key: SELLER_PORTAL_URL
         value: https://seller.shriramclothings.in
       - key: FRONTEND_URL
-        value: https://www.shriramclothings.in,https://shriramclothings.in,https://seller.shriramclothings.in,https://support.shriramclothings.in,https://shipment.shriramclothings.in,https://email.shriramclothings.in
+        value: https://shriramclothings.in,https://www.shriramclothings.in,https://seller.shriramclothings.in
 
       # Auth & Admin
       - key: JWT_SECRET
@@ -85,9 +86,9 @@ services:
       - key: PAYTM_CHANNEL_ID
         value: WEB
       - key: PAYTM_CALLBACK_URL
-        value: https://shri-ram-clothings.onrender.com/api/orders/paytm/callback
+        value: https://shri-ram-clothing-2-0-1.onrender.com/api/orders/paytm/callback
       - key: PAYTM_FRONTEND_URL
-        value: https://www.shriramclothings.in
+        value: https://shriramclothings.in
       - key: PAYTM_ENV
         value: production
 
@@ -138,3 +139,48 @@ services:
         value: Shri Ram Clothings
       - key: WA_SUPPORT_PHONE
         value: "+917984626447"
+
+  # ── FRONTEND (Static Site) ───────────────────────────────────────────────────
+  - type: web
+    name: shri-ram-clothing-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install --legacy-peer-deps && npm run build:production
+    staticPublishPath: dist
+    autoDeploy: true
+    headers:
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /sitemap.xml
+        name: Content-Type
+        value: application/xml; charset=utf-8
+      - path: /sitemap-images.xml
+        name: Content-Type
+        value: application/xml; charset=utf-8
+      - path: /sitemap_index.xml
+        name: Content-Type
+        value: application/xml; charset=utf-8
+      - path: /robots.txt
+        name: Content-Type
+        value: text/plain; charset=utf-8
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        value: https://shri-ram-clothing-2-0-1.onrender.com/api
+      - key: VITE_BACKEND_URL
+        value: https://shri-ram-clothing-2-0-1.onrender.com
+      - key: VITE_SITE_URL
+        value: https://shriramclothings.in
+      - key: VITE_GOOGLE_CLIENT_ID
+        sync: false
+      - key: VITE_VAPID_PUBLIC_KEY
+        sync: false
+      - key: NODE_VERSION
+        value: "20"
