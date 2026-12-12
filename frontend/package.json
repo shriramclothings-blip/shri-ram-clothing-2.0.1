@@ -8,8 +8,10 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/generate-sitemap.mjs",
-    "preview": "vite preview"
+    "build": "node scripts/validate-config.js && vite build && node scripts/generate-sitemap.mjs",
+    "build:production": "node scripts/validate-config.js && vite build --mode production && node scripts/generate-sitemap.mjs",
+    "preview": "vite preview",
+    "validate": "node scripts/validate-config.js"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.8",

@@ -1,7 +1,7 @@
 ﻿// Shri Ram Clothings E-commerce - Main App Component
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { AuthProvider } from './context/AuthContext';
 import { SiteSettingsProvider } from './context/SiteSettingsContext';
 import Navbar from './components/Navbar';
@@ -11,6 +11,7 @@ import ScrollToTop from './components/ScrollToTop';
 import PushPrompt from './components/PushPrompt';
 import SeoManager from './components/SeoManager';
 import ChatBot from './components/ChatBotDark';
+import { validateProductionConfig } from './config/apiConfig';
 
 const Home          = lazy(() => import('./pages/Home'));
 const Shop          = lazy(() => import('./pages/Shop'));
@@ -68,6 +69,17 @@ function Layout({ children, hideFooter }) {
 }
 
 export default function App() {
+  // Validate production configuration on app start
+  useEffect(() => {
+    if (import.meta.env.MODE === 'production') {
+      try {
+        validateProductionConfig();
+      } catch (error) {
+        console.error('Configuration validation failed:', error);
+      }
+    }
+  }, []);
+
   return (
     <AuthProvider>
       <SiteSettingsProvider>

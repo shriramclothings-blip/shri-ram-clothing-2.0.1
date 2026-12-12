@@ -5,6 +5,11 @@ import cesium from 'vite-plugin-cesium';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
 
+  // LOCKED PRODUCTION BACKEND URL - DO NOT MODIFY
+  const PRODUCTION_API_URL = 'https://shri-ram-clothing-2-0-1.onrender.com/api';
+  const PRODUCTION_BACKEND_URL = 'https://shri-ram-clothing-2-0-1.onrender.com';
+  const PRODUCTION_SITE_URL = 'https://www.shriramclothings.in';
+
   return {
     plugins: [react(), cesium()],
     define: {
@@ -14,18 +19,13 @@ export default defineConfig(({ mode }) => {
           '637562510102-bg275jftoknqm5b5omsnde69su88r6h3.apps.googleusercontent.com'
       ),
       'import.meta.env.VITE_API_URL': JSON.stringify(
-        env.VITE_API_URL ||
-          process.env.VITE_API_URL ||
-          (mode === 'production'
-            ? 'https://shri-ram-clothing-2-0-1.onrender.com/api'
-            : '/api')
+        mode === 'production' ? PRODUCTION_API_URL : '/api'
+      ),
+      'import.meta.env.VITE_BACKEND_URL': JSON.stringify(
+        mode === 'production' ? PRODUCTION_BACKEND_URL : 'http://localhost:5000'
       ),
       'import.meta.env.VITE_SITE_URL': JSON.stringify(
-        env.VITE_SITE_URL ||
-          process.env.VITE_SITE_URL ||
-          (mode === 'production'
-            ? 'https://www.shriramclothings.in'
-            : 'http://localhost:5173')
+        mode === 'production' ? PRODUCTION_SITE_URL : 'http://localhost:5173'
       ),
     },
     optimizeDeps: {

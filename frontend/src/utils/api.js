@@ -2,13 +2,23 @@ import axios from 'axios';
 
 const TOKEN_KEY = 'noren_token';
 
-const baseURL = import.meta.env.VITE_API_URL || '/api';
+// LOCKED PRODUCTION BACKEND URL - DO NOT MODIFY
+const PRODUCTION_API_URL = 'https://shri-ram-clothing-2-0-1.onrender.com/api';
+
+// Force production URL in production mode, no fallbacks
+const baseURL = import.meta.env.MODE === 'production' 
+  ? PRODUCTION_API_URL 
+  : (import.meta.env.VITE_API_URL || '/api');
 
 const api = axios.create({
   baseURL,
   timeout: 30000,
   headers: { 'Content-Type': 'application/json' },
 });
+
+// Log the API URL on initialization (for debugging)
+console.log('API Base URL:', baseURL);
+console.log('Environment Mode:', import.meta.env.MODE);
 
 // Attach token to every request
 api.interceptors.request.use(config => {
