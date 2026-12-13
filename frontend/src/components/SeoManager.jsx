@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import api from '../utils/api';
 
-const SITE_URL         = import.meta.env.VITE_SITE_URL || 'https://www.shriramclothings.in';
+const SITE_URL         = 'https://shriramclothings.in';  // locked — matches Google Search Console property
 const DEFAULT_OG_IMAGE = `${SITE_URL}/og-image.jpg`;
 const BRAND            = 'Shri Ram Clothings';
 
@@ -70,19 +70,21 @@ function buildImageObjects(products, limit = 24) {
     const img = (p.primary_image || p.image_url || '').replace(/^http:\/\//i, 'https://');
     if (!img) return null;
     const genderLabel = p.gender === 'women' ? "Women's" : p.gender === 'men' ? "Men's" : 'Fashion';
+    // url must be the page that contains the image, not the image file itself
+    // Do NOT include width/height unless we have real dimensions from Cloudinary
+    // representativeOfPage only true for homepage hero
     return {
-      '@type':              'ImageObject',
-      contentUrl:           img,
-      url:                  `${SITE_URL}/product/${p.id}`,
-      name:                 `${p.title} - ${BRAND}`,
-      caption:              `${p.title} | ${genderLabel} ${p.category_name || 'Apparel'} | ${BRAND}`,
-      description:          `${p.title} — ${p.category_name || 'Fashion'} by ${BRAND}.`,
-      creditText:           BRAND,
-      creator:              { '@type': 'Organization', name: BRAND },
-      copyrightHolder:      { '@type': 'Organization', name: BRAND },
-      representativeOfPage: false,
-      width:                800,
-      height:               1000,
+      '@type':     'ImageObject',
+      contentUrl:  img,
+      url:         `${SITE_URL}/product/${p.id}`,
+      name:        `${p.title} - ${BRAND}`,
+      caption:     `${p.title} | ${genderLabel} ${p.category_name || 'Apparel'} | ${BRAND}`,
+      description: `${p.title} — ${p.category_name || 'Fashion'} by ${BRAND}.`,
+      creditText:  BRAND,
+      creator:         { '@type': 'Organization', name: BRAND },
+      copyrightHolder: { '@type': 'Organization', name: BRAND },
+      license:     'https://shriramclothings.in/terms',
+      acquireLicensePage: `${SITE_URL}/contact`,
     };
   }).filter(Boolean);
 }
@@ -268,35 +270,58 @@ function injectProductSchema(p, productUrl) {
     } : {}),
   };
 
-  // Structured ImageObject gallery for Google Images discovery
+  const makeImageObject = (imgUrl, idx) => {
+    // url = the page containing the image (not the image file itself)
+    // Only mark primary image as representativeOfPage
+    // Never set width/height unless we know real Cloudinary dimensions
+    const obj = {
+      '@type':             'ImageObject',
+      contentUrl:          imgUrl,
+      url:                 productUrl,
+      name:                `${p.title}${idx > 0 ? ` - View ${idx + 1}` : ''} - ${BRAND}`,
+      caption:             `${p.title} (${genderLabel} ${p.category_name || 'Fashion'}) by ${BRAND}`,
+      creditText:          BRAND,
+      creator:             { '@type': 'Organization', name: BRAND },
+      copyrightHolder:     { '@type': 'Organization', name: BRAND },
+      license:             'https://shriramclothings.in/terms',
+      acquireLicensePage:  `${SITE_URL}/contact`,
+    };
+    if (idx === 0) obj.representativeOfPage = true;
+    // Extract real dimensions from Cloudinary URL if present (w_NNN,h_NNN or /NNNxNNN/)
+    const dimMatch = imgUrl.match(/\/(\d{3,4})x(\d{3,4})\//);
+    if (dimMatch) {
+      obj.width  = parseInt(dimMatch[1]);
+      obj.height = parseInt(dimMatch[2]);
+    }
+    return obj;
+  };
+
+  const imageSchemaObjects = images.map((imgUrl, idx) => makeImageObject(imgUrl, idx));
+
+  // WebPage schema embeds the full image gallery — this is what Google Images reads
   const productImagePage = {
     '@context': 'https://schema.org',
     '@type':    'WebPage',
     '@id':      `${productUrl}#webpage`,
     url:        productUrl,
     name:       `${p.title} | ${BRAND}`,
-    primaryImageOfPage: {
-      '@type':         'ImageObject',
-      contentUrl:      images[0],
-      url:             productUrl,
-      name:            `${p.title} - ${BRAND}`,
-      caption:         `${p.title} (${genderLabel} ${p.category_name || 'Fashion'}) by ${BRAND}`,
-      creditText:      BRAND,
-      creator:         { '@type': 'Organization', name: BRAND },
-      copyrightHolder: { '@type': 'Organization', name: BRAND },
-      width:           800,
-      height:          1000,
+    description: schema.description,
+    inLanguage: 'en-IN',
+    primaryImageOfPage: imageSchemaObjects[0],
+    image:              imageSchemaObjects,
+    breadcrumb: {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+        { '@type': 'ListItem', position: 2, name: 'Shop', item: `${SITE_URL}/shop` },
+        ...(p.category_name ? [{ '@type': 'ListItem', position: 3, name: p.category_name, item: `${SITE_URL}/shop?category=${p.category_slug || ''}` }] : []),
+        { '@type': 'ListItem', position: p.category_name ? 4 : 3, name: p.title, item: productUrl },
+      ],
     },
-    image: images.map((imgUrl, idx) => ({
-      '@type':         'ImageObject',
-      contentUrl:      imgUrl,
-      url:             productUrl,
-      name:            `${p.title}${idx > 0 ? ` View ${idx + 1}` : ''} - ${BRAND}`,
-      caption:         `${p.title} by ${BRAND}`,
-      creditText:      BRAND,
-      creator:         { '@type': 'Organization', name: BRAND },
-    })),
   };
+
+  // Attach image list to the Product schema too
+  schema.image = imageSchemaObjects;
 
   injectSchema('src-product-schema', JSON.parse(JSON.stringify(schema)));
   injectSchema('src-product-images', JSON.parse(JSON.stringify(productImagePage)));
@@ -411,6 +436,18 @@ export default function SeoManager() {
           `${SITE_URL}/shop`,
           24
         );
+        const homeHeroImage = {
+          '@type':             'ImageObject',
+          contentUrl:          `${SITE_URL}/og-image.jpg`,
+          url:                 `${SITE_URL}/`,
+          name:                `${BRAND} - Premium Fashion for Men & Women`,
+          caption:             `${BRAND} flagship fashion store for Men & Women in India`,
+          creditText:          BRAND,
+          creator:             { '@type': 'Organization', name: BRAND },
+          copyrightHolder:     { '@type': 'Organization', name: BRAND },
+          representativeOfPage: true,
+          license:             'https://shriramclothings.in/terms',
+        };
         const webPage = {
           '@context':         'https://schema.org',
           '@type':            'WebPage',
@@ -419,8 +456,8 @@ export default function SeoManager() {
           url:                `${SITE_URL}/`,
           description:        SEO_CONFIG['/'].description,
           inLanguage:         'en-IN',
-          image:              imageObjects,
-          primaryImageOfPage: imageObjects[0] || undefined,
+          image:              [homeHeroImage, ...imageObjects],
+          primaryImageOfPage: homeHeroImage,
           about:              { '@type': 'ClothingStore', name: BRAND, url: `${SITE_URL}/` },
         };
 

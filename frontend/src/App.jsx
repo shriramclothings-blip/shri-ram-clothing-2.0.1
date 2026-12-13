@@ -78,6 +78,79 @@ export default function App() {
         console.error('Configuration validation failed:', error);
       }
     }
+
+    // Inject site-wide Organization + ClothingStore schema once on mount
+    const SITE = 'https://shriramclothings.in';
+    const orgSchema = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type':       ['Organization', 'ClothingStore'],
+          '@id':         `${SITE}/#organization`,
+          name:          'Shri Ram Clothings',
+          url:           `${SITE}/`,
+          logo: {
+            '@type':     'ImageObject',
+            contentUrl:  `${SITE}/logo.png`,
+            url:         `${SITE}/`,
+            caption:     'Shri Ram Clothings Official Logo',
+          },
+          image:         `${SITE}/og-image.jpg`,
+          description:   'Shri Ram Clothings — premium Indian & western fashion for men & women. Wear the Elegance.',
+          address: {
+            '@type':           'PostalAddress',
+            streetAddress:     'Silver Square Link, Near Sravan Choukdi',
+            addressLocality:   'Bharuch',
+            addressRegion:     'Gujarat',
+            postalCode:        '392001',
+            addressCountry:    'IN',
+          },
+          contactPoint: {
+            '@type':            'ContactPoint',
+            telephone:          '+91-79846-26447',
+            contactType:        'customer service',
+            areaServed:         'IN',
+            availableLanguage:  ['en', 'hi', 'gu'],
+          },
+          sameAs: [
+            'https://www.instagram.com/shriramclothings',
+            'https://www.facebook.com/shriramclothings',
+            'https://www.youtube.com/@shriramclothings',
+            'https://in.pinterest.com/shriramclothings',
+          ],
+          email:         'support@shriramclothings.in',
+          priceRange:    '₹₹',
+          currenciesAccepted: 'INR',
+          paymentAccepted:    'Cash, Credit Card, Debit Card, UPI',
+          openingHours:       'Mo-Sa 10:00-19:00',
+        },
+        {
+          '@type':       'WebSite',
+          '@id':         `${SITE}/#website`,
+          url:           `${SITE}/`,
+          name:          'Shri Ram Clothings',
+          description:   'Premium fashion for men & women — Wear the Elegance',
+          publisher:     { '@id': `${SITE}/#organization` },
+          inLanguage:    'en-IN',
+          potentialAction: {
+            '@type':     'SearchAction',
+            target: {
+              '@type':   'EntryPoint',
+              urlTemplate: `${SITE}/shop?search={search_term_string}`,
+            },
+            'query-input': 'required name=search_term_string',
+          },
+        },
+      ],
+    };
+    let el = document.head.querySelector('#src-org-schema');
+    if (!el) {
+      el = document.createElement('script');
+      el.type = 'application/ld+json';
+      el.id   = 'src-org-schema';
+      document.head.appendChild(el);
+    }
+    el.textContent = JSON.stringify(orgSchema);
   }, []);
 
   return (
