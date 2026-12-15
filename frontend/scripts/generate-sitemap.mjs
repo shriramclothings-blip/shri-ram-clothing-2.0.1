@@ -47,39 +47,25 @@ const STATIC_PAGES = [
   // Core
   { path: '/',                        changefreq: 'daily',   priority: '1.0',  lastmod: today },
   { path: '/shop',                    changefreq: 'daily',   priority: '0.9',  lastmod: today },
-  // Gender filters
-  { path: '/shop?gender=women',       changefreq: 'daily',   priority: '0.85', lastmod: today },
+  // Active storefront segment & filters
   { path: '/shop?gender=men',         changefreq: 'daily',   priority: '0.85', lastmod: today },
   { path: '/shop?featured=true',      changefreq: 'daily',   priority: '0.85', lastmod: today },
   { path: '/shop?sort=popular',       changefreq: 'daily',   priority: '0.85', lastmod: today },
-  // Women's categories
-  { path: '/shop?category=kurtis',            changefreq: 'weekly', priority: '0.8' },
-  { path: '/shop?category=anarkali-suits',    changefreq: 'weekly', priority: '0.8' },
-  { path: '/shop?category=salwar-suits',      changefreq: 'weekly', priority: '0.8' },
-  { path: '/shop?category=lehenga-choli',     changefreq: 'weekly', priority: '0.8' },
-  { path: '/shop?category=sarees',            changefreq: 'weekly', priority: '0.8' },
-  { path: '/shop?category=tunics',            changefreq: 'weekly', priority: '0.8' },
-  { path: '/shop?category=ethnic-wear',       changefreq: 'weekly', priority: '0.8' },
-  { path: '/shop?category=western-wear',      changefreq: 'weekly', priority: '0.75' },
-  { path: '/shop?category=dresses',           changefreq: 'weekly', priority: '0.75' },
-  { path: '/shop?category=tops',              changefreq: 'weekly', priority: '0.75' },
-  { path: '/shop?category=women-jeans',       changefreq: 'weekly', priority: '0.75' },
-  { path: '/shop?category=women-trousers',    changefreq: 'weekly', priority: '0.75' },
-  { path: '/shop?category=women-jackets',     changefreq: 'weekly', priority: '0.75' },
-  { path: '/shop?category=women-accessories', changefreq: 'weekly', priority: '0.7'  },
   // Men's categories
   { path: '/shop?category=t-shirts',          changefreq: 'weekly', priority: '0.8' },
   { path: '/shop?category=shirts',            changefreq: 'weekly', priority: '0.8' },
+  { path: '/shop?category=polo',              changefreq: 'weekly', priority: '0.8' },
   { path: '/shop?category=jeans',             changefreq: 'weekly', priority: '0.8' },
   { path: '/shop?category=trousers',          changefreq: 'weekly', priority: '0.75' },
   { path: '/shop?category=chinos',            changefreq: 'weekly', priority: '0.75' },
   { path: '/shop?category=cargo-pants',       changefreq: 'weekly', priority: '0.75' },
   { path: '/shop?category=jackets',           changefreq: 'weekly', priority: '0.75' },
-  { path: '/shop?category=sweaters',          changefreq: 'weekly', priority: '0.75' },
-  { path: '/shop?category=kurta',             changefreq: 'weekly', priority: '0.75' },
+  { path: '/shop?category=blazers',           changefreq: 'weekly', priority: '0.75' },
+  { path: '/shop?category=hoodies',           changefreq: 'weekly', priority: '0.75' },
+  { path: '/shop?category=sweatshirts',       changefreq: 'weekly', priority: '0.75' },
+  { path: '/shop?category=men-kurta-sets',    changefreq: 'weekly', priority: '0.75' },
   { path: '/shop?category=men-ethnic-wear',   changefreq: 'weekly', priority: '0.75' },
   { path: '/shop?category=activewear',        changefreq: 'weekly', priority: '0.7'  },
-  { path: '/shop?category=footwear',          changefreq: 'weekly', priority: '0.7'  },
   // Info pages
   { path: '/contact',          changefreq: 'monthly', priority: '0.6' },
   { path: '/track-order',      changefreq: 'monthly', priority: '0.6' },
@@ -134,9 +120,9 @@ function wrapUrlset(entries) {
 // ── Static-only sitemaps (fallback) ──────────────────────────────────────────
 function buildStaticMain() {
   const homeImages = [
-    { url: `${SITE}/og-image.jpg`,    title: 'Shri Ram Clothings - Wear the Elegance', caption: 'Premium ethnic & western fashion for Men and Women in India' },
-    { url: `${SITE}/hero-banner.jpg`, title: 'Shri Ram Clothings Collection',           caption: 'Latest fashion collection by Shri Ram Clothings' },
-    { url: `${SITE}/logo.png`,        title: 'Shri Ram Clothings Logo',                 caption: 'Official logo of Shri Ram Clothings' },
+    { url: `${SITE}/og-image.jpg`,   title: 'Shri Ram Clothings - Wear the Elegance', caption: 'Official Shri Ram Clothings store for Men and Women in India' },
+    { url: `${SITE}/logo-light.png`, title: 'Shri Ram Clothings Official Logo',       caption: 'Official emblem of Shri Ram Clothings' },
+    { url: `${SITE}/logo.png`,       title: 'Shri Ram Clothings Logo',                 caption: 'Official logo of Shri Ram Clothings' },
   ];
   return wrapUrlset(
     STATIC_PAGES.map(r => urlEntry({
@@ -154,9 +140,9 @@ function buildStaticImages() {
     urlEntry({
       loc: `${SITE}/`,
       images: [
-        { url: `${SITE}/og-image.jpg`,    title: 'Shri Ram Clothings',            caption: 'Flagship fashion store for Men & Women' },
-        { url: `${SITE}/hero-banner.jpg`, title: 'Shri Ram Clothings Collection', caption: 'Premium fashion by Shri Ram Clothings' },
-        { url: `${SITE}/logo.png`,        title: 'Shri Ram Clothings Logo',       caption: 'Official brand logo' },
+        { url: `${SITE}/og-image.jpg`,   title: 'Shri Ram Clothings',            caption: 'Flagship fashion store for Men & Women' },
+        { url: `${SITE}/logo-light.png`, title: 'Shri Ram Clothings Official Logo', caption: 'Official brand logo' },
+        { url: `${SITE}/logo.png`,       title: 'Shri Ram Clothings Badge Logo',   caption: 'Official badge logo' },
       ],
     }),
   ]);
@@ -241,9 +227,9 @@ function buildImageEntries(products) {
   const homeEntry = urlEntry({
     loc: `${SITE}/`,
     images: [
-      { url: `${SITE}/og-image.jpg`,    title: 'Shri Ram Clothings',            caption: 'Premium fashion store for Men & Women in India' },
-      { url: `${SITE}/hero-banner.jpg`, title: 'Shri Ram Clothings Collection', caption: 'Latest collection by Shri Ram Clothings' },
-      { url: `${SITE}/logo.png`,        title: 'Shri Ram Clothings Logo',       caption: 'Official brand logo' },
+      { url: `${SITE}/og-image.jpg`,   title: 'Shri Ram Clothings',               caption: 'Premium fashion store for Men & Women in India' },
+      { url: `${SITE}/logo-light.png`, title: 'Shri Ram Clothings Official Logo', caption: 'Official brand emblem' },
+      { url: `${SITE}/logo.png`,       title: 'Shri Ram Clothings Logo',          caption: 'Official brand logo' },
     ],
   });
 
@@ -330,8 +316,8 @@ async function run() {
           changefreq: r.changefreq,
           priority:   r.priority,
           images:     r.path === '/' ? [
-            { url: `${SITE}/og-image.jpg`,    title: 'Shri Ram Clothings - Wear the Elegance' },
-            { url: `${SITE}/hero-banner.jpg`, title: 'Shri Ram Clothings Collection' },
+            { url: `${SITE}/og-image.jpg`,   title: 'Shri Ram Clothings - Wear the Elegance' },
+            { url: `${SITE}/logo-light.png`, title: 'Shri Ram Clothings Official Logo' },
           ] : [],
         }));
         const productEntries = buildProductEntries(products);

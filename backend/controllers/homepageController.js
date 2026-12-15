@@ -1,4 +1,6 @@
 const { pool } = require('../config/db');
+const { invalidate } = require('../services/cacheService');
+const HomepageContentService = require('../services/HomepageContentService');
 
 // ── BANNERS ───────────────────────────────────────────────────────────────────
 
@@ -42,16 +44,18 @@ const getActiveMidBanners = async (req, res) => {
 };
 
 const createBanner = async (req, res) => {
-  const { heading, subheading, cta_text, cta_link, sort_order, is_active, starts_at, ends_at, banner_slot } = req.body;
+  const { heading, subheading, description, cta_text, cta_link, sort_order, is_active, starts_at, ends_at, banner_slot, aspect_ratio, focal_point, style_config } = req.body;
   const desktop_image = req.files?.desktop?.[0]?.path || req.body.desktop_image || null;
   const mobile_image  = req.files?.mobile?.[0]?.path  || req.body.mobile_image  || null;
   const video_url     = req.files?.video?.[0]?.path   || req.body.video_url     || null;
   try {
     const result = await pool.query(
-      `INSERT INTO src_banners (heading, subheading, cta_text, cta_link, desktop_image, mobile_image, video_url, banner_slot, sort_order, is_active, starts_at, ends_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-      [heading || null, subheading || null, cta_text || null, cta_link || null,
+      `INSERT INTO src_banners (heading, subheading, description, cta_text, cta_link, desktop_image, mobile_image, video_url, banner_slot, aspect_ratio, focal_point, style_config, sort_order, is_active, starts_at, ends_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16) RETURNING *`,
+      [heading || null, subheading || null, description || null, cta_text || null, cta_link || null,
        desktop_image, mobile_image, video_url, banner_slot || 'hero',
+       aspect_ratio || '16:6.5', focal_point || '50% 50%',
+       typeof style_config === 'string' ? style_config : JSON.stringify(style_config || {}),
        sort_order || 0, is_active !== 'false',
        starts_at || null, ends_at || null]
     );
@@ -60,7 +64,7 @@ const createBanner = async (req, res) => {
 };
 
 const updateBanner = async (req, res) => {
-  const { heading, subheading, cta_text, cta_link, sort_order, is_active, starts_at, ends_at, banner_slot } = req.body;
+  const { heading, subheading, description, cta_text, cta_link, sort_order, is_active, starts_at, ends_at, banner_slot, aspect_ratio, focal_point, style_config } = req.body;
   const desktop_image = req.files?.desktop?.[0]?.path || req.body.desktop_image;
   const mobile_image  = req.files?.mobile?.[0]?.path  || req.body.mobile_image;
   const video_url     = req.files?.video?.[0]?.path   || req.body.video_url;
@@ -70,17 +74,26 @@ const updateBanner = async (req, res) => {
     const set = (col, val) => { if (val !== undefined) { fields.push(`${col}=$${idx++}`); values.push(val); } };
     set('heading', heading);
     set('subheading', subheading);
+    set('description', description);
     set('cta_text', cta_text);
     set('cta_link', cta_link);
     set('sort_order', sort_order);
     set('banner_slot', banner_slot);
+    set('aspect_ratio', aspect_ratio);
+    set('focal_point', focal_point);
+    if (style_config !== undefined) {
+      fields.push(`style_config=$${idx++}::jsonb`);
+      values.push(typeof style_config === 'string' ? style_config : JSON.stringify(style_config || {}));
+    }
     set('is_active', is_active !== undefined ? is_active !== 'false' && is_active !== false : undefined);
     set('starts_at', starts_at || null);
     set('ends_at', ends_at || null);
-    if (desktop_image) { fields.push(`desktop_image=$${idx++}`); values.push(desktop_image); }
-    if (mobile_image)  { fields.push(`mobile_image=$${idx++}`);  values.push(mobile_image); }
-    if (video_url)     { fields.push(`video_url=$${idx++}`);     values.push(video_url); }
-    if (req.body.remove_video === 'true') { fields.push(`video_url=$${idx++}`); values.push(null); }
+    if (desktop_image !== undefined && desktop_image !== '') { fields.push(`desktop_image=$${idx++}`); values.push(desktop_image); }
+    if (mobile_image !== undefined && mobile_image !== '')  { fields.push(`mobile_image=$${idx++}`);  values.push(mobile_image); }
+    if (video_url !== undefined && video_url !== '')     { fields.push(`video_url=$${idx++}`);     values.push(video_url); }
+    if (req.body.remove_desktop === 'true') { fields.push(`desktop_image=$${idx++}`); values.push(null); }
+    if (req.body.remove_mobile === 'true')  { fields.push(`mobile_image=$${idx++}`);  values.push(null); }
+    if (req.body.remove_video === 'true')   { fields.push(`video_url=$${idx++}`);     values.push(null); }
     if (!fields.length) return res.status(400).json({ message: 'Nothing to update' });
     values.push(req.params.id);
     const result = await pool.query(`UPDATE src_banners SET ${fields.join(',')} WHERE id=$${idx} RETURNING *`, values);
@@ -117,8 +130,25 @@ const getSections = async (req, res) => {
 
 const getActiveSections = async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM src_homepage_sections WHERE is_active=TRUE ORDER BY sort_order ASC');
-    res.json(result.rows);
+    const isAdmin = req.user && ['admin', 'super_admin'].includes(req.user.role);
+    const previewDraft = req.query.preview === 'draft' && isAdmin;
+    const catSettings = await getResolvedCategorySettings(getScopedBusinessId(req));
+
+    let rawRows = [];
+    if (previewDraft) {
+      const builderState = await HomepageContentService.getBuilderState(getScopedBusinessId(req) || 1);
+      rawRows = (builderState.draft_sections || []).filter(s => s.is_active !== false);
+    } else {
+      const result = await pool.query('SELECT * FROM src_homepage_sections WHERE is_active=TRUE ORDER BY sort_order ASC, id ASC');
+      rawRows = result.rows || [];
+    }
+
+    const rows = rawRows.filter(sec => {
+      if (!catSettings.women_enabled && String(sec.type || '').startsWith('women_')) return false;
+      if (!catSettings.men_enabled && (String(sec.type || '').startsWith('men_') || sec.type === 'trending_products' || sec.type === 'best_sellers')) return false;
+      return true;
+    });
+    res.json(rows);
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
@@ -299,19 +329,114 @@ const updateSettings = async (req, res) => {
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
-// ── CATEGORY SETTINGS ─────────────────────────────────────────────────────────
-// Controls which gender segments are enabled site-wide, plus custom categories.
-// Stored in src_homepage_settings using keys: category_settings (JSON blob).
+// ── CATEGORY & SEGMENT SETTINGS ───────────────────────────────────────────────
+// Controls which gender / storefront segments are enabled site-wide, plus custom segments.
+// Stored in src_homepage_settings using key: category_settings (JSON blob).
+
+const DEFAULT_SEGMENTS = [
+  {
+    key: 'men',
+    label: 'Men',
+    slug: 'men',
+    tagline: 'Refined Everyday Tailoring, Ethnic & Casual Wear',
+    description: 'Shirts, polos, tees, denim, blazers, kurta sets & accessories for men.',
+    image_url: '/og-image.jpg',
+    enabled: true,
+    is_core: true,
+    show_in_nav: true,
+    show_on_home: true,
+    sort_order: 1,
+  },
+  {
+    key: 'women',
+    label: 'Women',
+    slug: 'women',
+    tagline: 'Timeless Indian Elegance & Contemporary Western Wear',
+    description: 'Kurtis, kurta sets, anarkali suits, dresses, tops & accessories for women.',
+    image_url: '/og-image.jpg',
+    enabled: false,
+    is_core: true,
+    show_in_nav: true,
+    show_on_home: true,
+    sort_order: 2,
+  },
+];
 
 const DEFAULT_CATEGORY_SETTINGS = {
   men_enabled: true,
-  women_enabled: true,
+  women_enabled: false,
+  segments: DEFAULT_SEGMENTS,
   custom_categories: [],
 };
 
-const getCategorySettings = async (req, res) => {
+const toSegmentSlug = (s = '') =>
+  String(s).toLowerCase().trim().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 64);
+
+function normalizeCategorySettings(raw = {}, bodyOverrides = {}) {
+  const incoming = { ...(raw || {}), ...(bodyOverrides || {}) };
+  const rawSegments = Array.isArray(incoming.segments) && incoming.segments.length
+    ? incoming.segments
+    : DEFAULT_SEGMENTS;
+
+  const segMap = new Map();
+  // Seed defaults first to preserve core metadata if missing
+  for (const def of DEFAULT_SEGMENTS) {
+    segMap.set(def.key, { ...def });
+  }
+  for (const seg of rawSegments) {
+    if (!seg || (!seg.key && !seg.slug && !seg.label)) continue;
+    const slug = toSegmentSlug(seg.slug || seg.key || seg.label);
+    if (!slug) continue;
+    const isCore = slug === 'men' || slug === 'women';
+    const base = isCore ? segMap.get(slug) : {};
+    segMap.set(slug, {
+      ...base,
+      key: slug,
+      slug,
+      label: String(seg.label || base.label || slug).trim(),
+      tagline: String(seg.tagline ?? base.tagline ?? '').trim(),
+      description: String(seg.description ?? base.description ?? '').trim(),
+      image_url: (seg.image_url && !String(seg.image_url).includes('/images/cat-')) ? seg.image_url : (base.image_url || '/og-image.jpg'),
+      enabled: seg.enabled !== undefined ? !!seg.enabled : (base.enabled ?? true),
+      is_core: isCore,
+      show_in_nav: seg.show_in_nav !== undefined ? !!seg.show_in_nav : true,
+      show_on_home: seg.show_on_home !== undefined ? !!seg.show_on_home : true,
+      sort_order: Number.isFinite(Number(seg.sort_order)) ? Number(seg.sort_order) : (base.sort_order ?? 10),
+    });
+  }
+
+  // Bidirectional sync between top-level men_enabled/women_enabled and core segments
+  const menSeg = segMap.get('men');
+  const womenSeg = segMap.get('women');
+  const menEnabled = bodyOverrides.men_enabled !== undefined
+    ? !!bodyOverrides.men_enabled
+    : (incoming.men_enabled !== undefined ? !!incoming.men_enabled : !!menSeg.enabled);
+  const womenEnabled = bodyOverrides.women_enabled !== undefined
+    ? !!bodyOverrides.women_enabled
+    : (incoming.women_enabled !== undefined ? !!incoming.women_enabled : !!womenSeg.enabled);
+
+  segMap.set('men', { ...menSeg, enabled: menEnabled });
+  segMap.set('women', { ...womenSeg, enabled: womenEnabled });
+
+  const segments = [...segMap.values()].sort((a, b) => (a.sort_order ?? 99) - (b.sort_order ?? 99));
+  const customCategories = Array.isArray(incoming.custom_categories) ? incoming.custom_categories : [];
+
+  return {
+    men_enabled: menEnabled,
+    women_enabled: womenEnabled,
+    segments,
+    custom_categories: customCategories,
+  };
+}
+
+let _catSettingsCache = { data: null, businessId: undefined, fetchedAt: 0 };
+
+async function getResolvedCategorySettings(businessId = null) {
+  const now = Date.now();
+  if (_catSettingsCache.data && _catSettingsCache.businessId === businessId && (now - _catSettingsCache.fetchedAt) < 10000) {
+    return _catSettingsCache.data;
+  }
   try {
-    const businessId = getScopedBusinessId(req);
     let row;
     if (businessId) {
       const result = await pool.query(
@@ -321,29 +446,33 @@ const getCategorySettings = async (req, res) => {
       row = result.rows[0];
     } else {
       const result = await pool.query(
-        `SELECT value FROM src_homepage_settings WHERE key='category_settings' AND business_id IS NULL LIMIT 1`
+        `SELECT value FROM src_homepage_settings WHERE key='category_settings' ORDER BY business_id ASC NULLS LAST LIMIT 1`
       );
       row = result.rows[0];
     }
-    if (!row) return res.json(DEFAULT_CATEGORY_SETTINGS);
-    try { return res.json({ ...DEFAULT_CATEGORY_SETTINGS, ...JSON.parse(row.value) }); }
-    catch { return res.json(DEFAULT_CATEGORY_SETTINGS); }
+    const parsed = row ? JSON.parse(row.value) : {};
+    const resolved = normalizeCategorySettings(parsed);
+    _catSettingsCache = { data: resolved, businessId, fetchedAt: now };
+    return resolved;
+  } catch {
+    return normalizeCategorySettings(DEFAULT_CATEGORY_SETTINGS);
+  }
+}
+
+const getCategorySettings = async (req, res) => {
+  try {
+    const businessId = getScopedBusinessId(req);
+    const data = await getResolvedCategorySettings(businessId);
+    return res.json(data);
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
 const updateCategorySettings = async (req, res) => {
   const businessId = getScopedBusinessId(req);
-  // NOTE: businessId may be null for global admin — that is valid (global setting).
-  // We removed the guard that was incorrectly blocking null-scoped saves.
-  const { men_enabled, women_enabled, custom_categories } = req.body;
-  const merged = {
-    men_enabled:        men_enabled   !== undefined ? !!men_enabled   : DEFAULT_CATEGORY_SETTINGS.men_enabled,
-    women_enabled:      women_enabled !== undefined ? !!women_enabled : DEFAULT_CATEGORY_SETTINGS.women_enabled,
-    custom_categories:  Array.isArray(custom_categories) ? custom_categories : DEFAULT_CATEGORY_SETTINGS.custom_categories,
-  };
+  const current = await getResolvedCategorySettings(businessId);
+  const merged = normalizeCategorySettings(current, req.body || {});
   try {
     if (businessId) {
-      // Tenant-scoped upsert — standard ON CONFLICT works for non-null keys
       await pool.query(
         `INSERT INTO src_homepage_settings (business_id, key, value, updated_at)
          VALUES ($1, 'category_settings', $2, NOW())
@@ -351,24 +480,75 @@ const updateCategorySettings = async (req, res) => {
         [businessId, JSON.stringify(merged)]
       );
     } else {
-      // Global (business_id IS NULL) — ON CONFLICT doesn't match NULLs, use DELETE+INSERT
-      await pool.query(
-        `DELETE FROM src_homepage_settings WHERE key='category_settings' AND business_id IS NULL`
-      );
+      await pool.query(`DELETE FROM src_homepage_settings WHERE key='category_settings' AND business_id IS NULL`);
       await pool.query(
         `INSERT INTO src_homepage_settings (business_id, key, value, updated_at)
          VALUES (NULL, 'category_settings', $1, NOW())`,
         [JSON.stringify(merged)]
       );
     }
-    res.json({ message: 'Category settings saved', data: merged });
+    _catSettingsCache = { data: merged, businessId: undefined, fetchedAt: 0 };
+    await Promise.all([
+      invalidate('products:*').catch(() => {}),
+      invalidate('categories:*').catch(() => {}),
+    ]);
+    req.app?.locals?.clearSitemapCache?.();
+    res.json({ message: 'Category & segment settings saved', data: merged });
   } catch (err) { res.status(500).json({ message: err.message }); }
+};
+
+const getBuilderStateCtrl = async (req, res) => {
+  try {
+    const state = await HomepageContentService.getBuilderState(getScopedBusinessId(req) || 1);
+    res.json(state);
+  } catch (err) { res.status(500).json({ message: err.message }); }
+};
+
+const saveBuilderDraftCtrl = async (req, res) => {
+  try {
+    const state = await HomepageContentService.saveDraftSections(
+      getScopedBusinessId(req) || 1,
+      req.body?.sections || [],
+      req.user?.id
+    );
+    res.json({ message: 'Draft saved', ...state });
+  } catch (err) { res.status(err.status || 500).json({ message: err.message }); }
+};
+
+const publishBuilderDraftCtrl = async (req, res) => {
+  try {
+    if (Array.isArray(req.body?.sections)) {
+      await HomepageContentService.saveDraftSections(
+        getScopedBusinessId(req) || 1,
+        req.body.sections,
+        req.user?.id
+      );
+    }
+    const result = await HomepageContentService.publishDraft(getScopedBusinessId(req) || 1, req.user?.id);
+    res.json({ message: 'Homepage published live', ...result });
+  } catch (err) { res.status(err.status || 500).json({ message: err.message }); }
+};
+
+const discardBuilderDraftCtrl = async (req, res) => {
+  try {
+    const state = await HomepageContentService.discardDraft(getScopedBusinessId(req) || 1);
+    res.json({ message: 'Draft reset to live layout', ...state });
+  } catch (err) { res.status(500).json({ message: err.message }); }
+};
+
+const duplicateSectionCtrl = async (req, res) => {
+  try {
+    const duplicated = await HomepageContentService.duplicatePublishedSection(req.params.id, getScopedBusinessId(req) || 1);
+    res.status(201).json(duplicated);
+  } catch (err) { res.status(err.status || 500).json({ message: err.message }); }
 };
 
 module.exports = {
   getBanners, getActiveBanners, getActiveMidBanners, createBanner, updateBanner, deleteBanner, reorderBanners,
-  getSections, getActiveSections, createSection, updateSection, deleteSection, reorderSections,
+  getSections, getActiveSections, createSection, updateSection, deleteSection, reorderSections, duplicateSectionCtrl,
+  getBuilderStateCtrl, saveBuilderDraftCtrl, publishBuilderDraftCtrl, discardBuilderDraftCtrl,
   getReels, getActiveReels, createReel, updateReel, deleteReel,
   getSettings, updateSettings,
   getCategorySettings, updateCategorySettings,
+  getResolvedCategorySettings,
 };

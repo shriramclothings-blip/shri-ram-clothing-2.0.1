@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import api from '../utils/api';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 
 const SITE_URL         = 'https://shriramclothings.in';  // locked — matches Google Search Console property
 const DEFAULT_OG_IMAGE = `${SITE_URL}/og-image.jpg`;
@@ -343,6 +344,7 @@ function injectBreadcrumbSchema(p, productUrl) {
 
 export default function SeoManager() {
   const location = useLocation();
+  const { menEnabled, womenEnabled, activeSegments } = useSiteSettings();
 
   useEffect(() => {
     const cleanPath = location.pathname;
@@ -351,7 +353,8 @@ export default function SeoManager() {
     const gender    = params.get('gender')   || '';
     const category  = params.get('category') || '';
     const isTokenPrivateRoute = /^(\/order-track\/|\/invoice\/|\/my-billing\/invoice\/|\/track-order\/)/.test(cleanPath);
-    const isNoindex = NOINDEX_PATHS.has(cleanPath) || isTokenPrivateRoute;
+    const isRequestedGenderOff = (gender === 'men' && !menEnabled) || (gender === 'women' && !womenEnabled);
+    const isNoindex = NOINDEX_PATHS.has(cleanPath) || isTokenPrivateRoute || isRequestedGenderOff;
 
     const productMatch = cleanPath.match(/^\/product\/(\d+)$/);
     if (productMatch) {
@@ -407,32 +410,39 @@ export default function SeoManager() {
     removeSchema('src-breadcrumb-schema');
 
     if (cleanPath === '/') {
+      const onlyMen = menEnabled && !womenEnabled;
+      const onlyWomen = womenEnabled && !menEnabled;
+      const homeTitle = onlyMen
+        ? `${BRAND} - Premium Menswear & Fashion | Wear the Elegance`
+        : onlyWomen
+          ? `${BRAND} - Premium Women's Indian & Western Fashion | Wear the Elegance`
+          : SEO_CONFIG['/'].title;
+      const homeDesc = onlyMen
+        ? `Shop premium menswear at ${BRAND}. Shirts, Polos, T-Shirts, Jeans, Blazers & Kurta Sets for Men. Style, Comfort & Confidence.`
+        : onlyWomen
+          ? `Shop premium women's Indian & western fashion at ${BRAND}. Kurtis, Kurta Sets, Anarkali Suits, Dresses, Tops & more.`
+          : SEO_CONFIG['/'].description;
+
       applyFullSeo({
-        title:       SEO_CONFIG['/'].title,
-        description: SEO_CONFIG['/'].description,
+        title:       homeTitle,
+        description: homeDesc,
         url:         `${SITE_URL}/`,
       });
 
-      Promise.all([
-        api.get('/products?limit=12&sort=newest&gender=men').catch(() => ({ data: { products: [] } })),
-        api.get('/products?limit=12&sort=newest&gender=women').catch(() => ({ data: { products: [] } })),
-      ]).then(([menRes, womenRes]) => {
-        const men   = menRes.data.products   || [];
-        const women = womenRes.data.products || [];
-        const mixed = [];
-        const max   = Math.max(men.length, women.length);
-        for (let i = 0; i < max; i++) {
-          if (men[i])   mixed.push(men[i]);
-          if (women[i]) mixed.push(women[i]);
-        }
-        const products = mixed.slice(0, 24);
+      const homeFetches = [];
+      if (menEnabled) homeFetches.push(api.get('/products?limit=12&sort=newest&gender=men').catch(() => ({ data: { products: [] } })));
+      if (womenEnabled) homeFetches.push(api.get('/products?limit=12&sort=newest&gender=women').catch(() => ({ data: { products: [] } })));
+      if (!homeFetches.length) homeFetches.push(api.get('/products?limit=24&sort=newest').catch(() => ({ data: { products: [] } })));
+
+      Promise.all(homeFetches).then((responses) => {
+        const products = responses.flatMap(r => r.data.products || []).slice(0, 24);
         if (!products.length) return;
 
         const imageObjects = buildImageObjects(products, 24);
         const itemList = buildItemList(
           products,
-          `${BRAND} - Featured Collection for Men & Women`,
-          `Shop premium fashion for men & women at ${BRAND} — Kurtis, Kurta Sets, Shirts, T-Shirts, Jeans, Jackets & more`,
+          `${BRAND} - Featured Collection`,
+          homeDesc,
           `${SITE_URL}/shop`,
           24
         );
@@ -440,8 +450,8 @@ export default function SeoManager() {
           '@type':             'ImageObject',
           contentUrl:          `${SITE_URL}/og-image.jpg`,
           url:                 `${SITE_URL}/`,
-          name:                `${BRAND} - Premium Fashion for Men & Women`,
-          caption:             `${BRAND} flagship fashion store for Men & Women in India`,
+          name:                homeTitle,
+          caption:             homeDesc,
           creditText:          BRAND,
           creator:             { '@type': 'Organization', name: BRAND },
           copyrightHolder:     { '@type': 'Organization', name: BRAND },
@@ -452,9 +462,9 @@ export default function SeoManager() {
           '@context':         'https://schema.org',
           '@type':            'WebPage',
           '@id':              `${SITE_URL}/#webpage`,
-          name:               SEO_CONFIG['/'].title,
+          name:               homeTitle,
           url:                `${SITE_URL}/`,
-          description:        SEO_CONFIG['/'].description,
+          description:        homeDesc,
           inLanguage:         'en-IN',
           image:              [homeHeroImage, ...imageObjects],
           primaryImageOfPage: homeHeroImage,
@@ -469,7 +479,11 @@ export default function SeoManager() {
 
     if (cleanPath === '/shop') {
       let title, description;
-      if (gender === 'women' && category) {
+      const segMatch = (activeSegments || []).find(s => s.slug === gender);
+      if (isRequestedGenderOff) {
+        title = `Shop ${BRAND} - Active Collections`;
+        description = `Browse active fashion collections at ${BRAND}.`;
+      } else if (gender === 'women' && category) {
         const lbl = category.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
         title       = `${lbl} for Women - ${BRAND} | Buy Online India`;
         description = `Buy ${lbl} for women online at ${BRAND}. Premium Indian & western wear. Free shipping on orders above ₹999.`;
@@ -481,19 +495,24 @@ export default function SeoManager() {
         title       = `${lbl} for Men - ${BRAND} | Buy Online India`;
         description = `Buy premium ${lbl} for men at ${BRAND}. Free shipping on orders above ₹999.`;
       } else if (gender === 'men') {
-        title       = `Men's Fashion Online - ${BRAND} | Shirts, T-Shirts, Jeans, Jackets`;
-        description = `Shop men's fashion at ${BRAND}. Shirts, T-Shirts, Polo, Jeans, Jackets, Hoodies & Ethnic Wear.`;
+        title       = `Men's Fashion Online - ${BRAND} | Shirts, Polos, Jeans, Kurtas & Blazers`;
+        description = `Shop men's fashion at ${BRAND}. Casual & Formal Shirts, Polos, Jeans, Chinos, Jackets & Kurta Sets.`;
+      } else if (segMatch) {
+        title       = `${segMatch.label} Collection - ${BRAND}`;
+        description = segMatch.description || `Explore ${segMatch.label} fashion at ${BRAND}. Free shipping above ₹999.`;
       } else if (category) {
         const lbl = category.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
         title       = `${lbl} - ${BRAND} | Premium Fashion India`;
-        description = `Shop ${lbl} at ${BRAND} — premium fashion for men & women. Free shipping above ₹999.`;
+        description = `Shop ${lbl} at ${BRAND} — premium fashion. Free shipping above ₹999.`;
       } else {
-        title       = `Shop ${BRAND} - Premium Fashion for Men & Women India`;
-        description = `Shop premium Indian & western fashion at ${BRAND}. Kurtis, Kurta Sets, Shirts, T-Shirts, Jeans & more.`;
+        title       = `Shop ${BRAND} - Premium Fashion Online India`;
+        description = `Shop premium fashion at ${BRAND}. Discover signature collections. Free shipping above ₹999.`;
       }
       if (description.length > 155) description = description.slice(0, 152) + '...';
       const pageUrl = `${SITE_URL}/shop${search}`;
-      applyFullSeo({ title, description, url: pageUrl });
+      applyFullSeo({ title, description, url: pageUrl, noindex: isRequestedGenderOff });
+
+      if (isRequestedGenderOff) return;
 
       const q = new URLSearchParams({ limit: '24' });
       if (gender) q.set('gender', gender);
@@ -545,7 +564,7 @@ export default function SeoManager() {
       url:         `${SITE_URL}${cleanPath === '/' ? '' : cleanPath}`,
       noindex:     isNoindex,
     });
-  }, [location.pathname, location.search]);
+  }, [location.pathname, location.search, menEnabled, womenEnabled, activeSegments]);
 
   return null;
 }

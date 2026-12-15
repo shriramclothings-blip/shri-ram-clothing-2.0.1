@@ -1203,9 +1203,9 @@ const sendReceiptEmail = async (req, res) => {
     <tr><td align="center">
       <table width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,.08)">
         <!-- Header -->
-        <tr><td style="background:#1e1b18;padding:28px 32px;text-align:center;border-bottom:2px solid #c9a96e">
-          <div style="font-family:'Georgia',serif;font-size:22px;font-weight:700;letter-spacing:.2em;color:#faf7f2;text-transform:uppercase">Shri Ram Clothings</div>
-          <div style="color:#c9a96e;font-size:11px;letter-spacing:.18em;margin-top:6px">DIGITAL INVOICE</div>
+        <tr><td style="background:#1e1b18;padding:24px 32px;text-align:center;border-bottom:2px solid #c9a96e">
+          <img src="https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png" alt="Shri Ram Clothings" style="height:50px;width:auto;max-width:210px;display:block;margin:0 auto 8px" />
+          <div style="color:#c9a96e;font-size:11px;letter-spacing:.18em">DIGITAL INVOICE</div>
         </td></tr>
         <!-- Greeting -->
         <tr><td style="padding:28px 32px 0">

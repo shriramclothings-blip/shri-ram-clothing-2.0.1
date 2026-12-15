@@ -8,13 +8,12 @@ const YEAR = new Date().getFullYear();
 const SITE = (process.env.SITE_URL || process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].trim().replace(/\/$/, '');
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'support@shriramclothings.in';
 
+const LOGO_LIGHT_URL = 'https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png';
+
 const header = () => `
-<div style="background:#1e1b18;padding:28px 32px;text-align:center;border-bottom:2px solid #c9a96e">
-  <div style="display:inline-block;margin-bottom:8px">
-    <span style="display:inline-block;font-family:Georgia,serif;font-weight:700;font-size:20px;color:#c9a96e;border:1px solid #c9a96e;padding:4px 10px;letter-spacing:0.12em">SR</span>
-  </div>
-  <div style="font-family:Georgia,serif;font-weight:600;font-size:22px;letter-spacing:0.22em;color:#faf7f2;text-transform:uppercase">Shri Ram Clothings</div>
-  <div style="font-size:9px;letter-spacing:0.28em;color:#c9a96e;margin-top:6px;text-transform:uppercase">Style &nbsp;|&nbsp; Comfort &nbsp;|&nbsp; Confidence</div>
+<div style="background:#1e1b18;padding:26px 32px;text-align:center;border-bottom:2px solid #c9a96e">
+  <img src="${LOGO_LIGHT_URL}" alt="Shri Ram Clothings" style="height:54px;width:auto;max-width:220px;display:block;margin:0 auto 10px" />
+  <div style="font-size:9px;letter-spacing:0.28em;color:#c9a96e;text-transform:uppercase">Style &nbsp;|&nbsp; Comfort &nbsp;|&nbsp; Confidence</div>
 </div>`;
 
 const footer = (unsubscribeNote = '') => `
@@ -201,9 +200,9 @@ module.exports = {
 <table width="100%" style="max-width:560px;" cellpadding="0" cellspacing="0">
 
   <!-- ── HEADER ── -->
-  <tr><td style="background:#1e1b18;padding:36px 40px;text-align:center;">
-    <div style="font-family:Georgia,serif;font-size:24px;font-weight:600;letter-spacing:0.24em;color:#faf7f2;text-transform:uppercase;line-height:1.1;">Shri Ram Clothings</div>
-    <div style="width:40px;height:1px;background:#c9a96e;margin:12px auto 8px;"></div>
+  <tr><td style="background:#1e1b18;padding:28px 40px;text-align:center;">
+    <img src="${LOGO_LIGHT_URL}" alt="Shri Ram Clothings" style="height:56px;width:auto;max-width:230px;display:block;margin:0 auto 10px;" />
+    <div style="width:40px;height:1px;background:#c9a96e;margin:10px auto 8px;"></div>
     <div style="font-size:9px;letter-spacing:0.28em;color:#c9a96e;text-transform:uppercase;">Style | Comfort | Confidence</div>
   </td></tr>
 

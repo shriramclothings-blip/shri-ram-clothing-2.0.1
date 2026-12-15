@@ -27,16 +27,25 @@ const WhatsAppIcon = () => (
   </svg>
 );
 
-const COLLECTIONS = [
-  ['Shop All Products', '/shop'],
-  ['Men\'s Collection', '/shop?gender=men'],
-  ['Women\'s Collection', '/shop?gender=women'],
-  ['Kurti & Kurta', '/shop?gender=women&category=kurtis'],
-  ['Shirts & Tops', '/shop?category=shirts'],
-  ['Anarkali & Salwar Suits', '/shop?gender=women&category=anarkali-suits'],
-  ['Jeans & Trousers', '/shop?category=jeans'],
-  ['Jackets & Outerwear', '/shop?category=jackets'],
+const GENERAL_OFFERS = [
   ['Best Offers', '/shop?sort=popular'],
+  ['New Arrivals', '/shop?featured=true'],
+];
+
+const MEN_COLLECTION_LINKS = [
+  ["Men's Collection", '/shop?gender=men'],
+  ['Men Shirts & Polos', '/shop?gender=men&category=shirts'],
+  ['Men T-Shirts', '/shop?gender=men&category=t-shirts'],
+  ['Jeans & Chinos', '/shop?gender=men&category=jeans'],
+  ['Men Kurta Sets & Ethnic', '/shop?gender=men&category=men-kurta-sets'],
+  ['Blazers & Jackets', '/shop?gender=men&category=blazers'],
+];
+
+const WOMEN_COLLECTION_LINKS = [
+  ["Women's Collection", '/shop?gender=women'],
+  ['Kurti & Kurta', '/shop?gender=women&category=kurtis'],
+  ['Anarkali & Salwar Suits', '/shop?gender=women&category=anarkali-suits'],
+  ['Dresses & Tops', '/shop?gender=women&category=dresses'],
 ];
 
 const QUICK_LINKS = [
@@ -116,15 +125,33 @@ export function FloatingWhatsApp({ phone }) {
 }
 
 export default function Footer() {
-  const { settings } = useSiteSettings();
+  const { settings, activeSegments, menEnabled, womenEnabled } = useSiteSettings();
   const [email, setEmail] = useState('');
   const [subscribing, setSubscribing] = useState(false);
+
+  const customSegments = (activeSegments || []).filter(s => !s.is_core && s.enabled !== false);
+  const COLLECTIONS = [
+    ['Shop All Products', '/shop'],
+    ...(menEnabled ? MEN_COLLECTION_LINKS : []),
+    ...(womenEnabled ? WOMEN_COLLECTION_LINKS : []),
+    ...customSegments.map(seg => [seg.label, `/shop?gender=${seg.slug}`]),
+    ...GENERAL_OFFERS,
+  ];
+
+  const defaultDesc = menEnabled && !womenEnabled
+    ? 'Shri Ram Clothings brings together timeless tailoring and contemporary fashion for men. Wear the elegance with style, comfort, and confidence.'
+    : !menEnabled && womenEnabled
+      ? 'Shri Ram Clothings brings together timeless Indian elegance and contemporary fashion for women. Wear the elegance with style, comfort, and confidence.'
+      : 'Shri Ram Clothings brings together timeless Indian elegance and contemporary fashion for men & women. Wear the elegance with style, comfort, and confidence.';
 
   const phone       = settings.footer_phone    || '+91 79846 26447';
   const emailAddr   = settings.footer_email    || 'support@shriramclothings.in';
   const whatsapp    = (settings.footer_whatsapp || '917984626447').replace(/\D/g, '');
   const address     = settings.footer_address  || 'Silver Square Link, Near Sravan Choukdi, Bharuch, Gujarat - 392001, India';
-  const description = settings.footer_description || 'Shri Ram Clothings brings together timeless Indian elegance and contemporary fashion for men & women. Wear the elegance with style, comfort, and confidence.';
+  const rawDesc     = settings.footer_description || '';
+  const description = (!rawDesc || (rawDesc.includes('men & women') && (!menEnabled || !womenEnabled)))
+    ? defaultDesc
+    : rawDesc;
 
   const handleSubscribe = async (e) => {
     e.preventDefault();

@@ -1,9 +1,10 @@
 ﻿import { useState, useEffect } from 'react';
-import { Plus, Pencil, Trash2, X, Upload, ToggleLeft, ToggleRight, GripVertical } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Upload, ToggleLeft, ToggleRight, GripVertical, Image as ImageIcon, Video } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
+import MediaPickerModal from '../../components/admin/MediaPickerModal';
 
-const blank = { heading: '', subheading: '', cta_text: '', cta_link: '', sort_order: 0, is_active: true, starts_at: '', ends_at: '', banner_slot: 'hero' };
+const blank = { heading: '', subheading: '', description: '', cta_text: '', cta_link: '', sort_order: 0, is_active: true, starts_at: '', ends_at: '', banner_slot: 'hero', aspect_ratio: '16:6.5', focal_point: '50% 50%', desktop_image: '', mobile_image: '', video_url: '' };
 const inp = { width: '100%', padding: '9px 12px', fontSize: 13, border: '1.5px solid #e5e7eb', borderRadius: 8, outline: 'none', fontFamily: 'inherit', color: '#111827', background: '#fff' };
 
 export default function AdminBanners() {
@@ -19,6 +20,7 @@ export default function AdminBanners() {
   const [mobilePreview, setMobilePreview] = useState('');
   const [videoPreview, setVideoPreview] = useState('');
   const [saving, setSaving] = useState(false);
+  const [picker, setPicker] = useState({ open: false, field: 'desktop_image', mediaType: 'image' });
 
   const load = async () => {
     try {
@@ -40,12 +42,17 @@ export default function AdminBanners() {
   const openEdit = (b) => {
     setEditing(b);
     setForm({
-      heading: b.heading || '', subheading: b.subheading || '',
+      heading: b.heading || '', subheading: b.subheading || '', description: b.description || '',
       cta_text: b.cta_text || '', cta_link: b.cta_link || '',
       sort_order: b.sort_order || 0, is_active: b.is_active,
       starts_at: b.starts_at ? b.starts_at.slice(0, 16) : '',
       ends_at: b.ends_at ? b.ends_at.slice(0, 16) : '',
       banner_slot: b.banner_slot || 'hero',
+      aspect_ratio: b.aspect_ratio || '16:6.5',
+      focal_point: b.focal_point || '50% 50%',
+      desktop_image: b.desktop_image || '',
+      mobile_image: b.mobile_image || '',
+      video_url: b.video_url || '',
     });
     setDesktopFile(null); setMobileFile(null); setVideoFile(null);
     setDesktopPreview(b.desktop_image || '');
@@ -67,7 +74,7 @@ export default function AdminBanners() {
     if (f.size > 200 * 1024 * 1024) { toast.error('Video must be under 200MB'); return; }
     setVideoFile(f); setVideoPreview(URL.createObjectURL(f));
   };
-  const removeVideo = () => { setVideoFile(null); setVideoPreview(''); };
+  const removeVideo = () => { setVideoFile(null); setVideoPreview(''); setForm(p => ({ ...p, video_url: '' })); };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -78,6 +85,7 @@ export default function AdminBanners() {
       if (desktopFile) fd.append('desktop', desktopFile);
       if (mobileFile)  fd.append('mobile',  mobileFile);
       if (videoFile)   fd.append('video',   videoFile);
+      if (!videoPreview && !videoFile && editing?.video_url) fd.append('remove_video', 'true');
       if (editing) {
         await api.put(`/homepage/admin/banners/${editing.id}`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
         toast.success('Banner updated!');
@@ -136,11 +144,17 @@ export default function AdminBanners() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             {/* Desktop image */}
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#6b7280', marginBottom: 6 }}>Desktop Image</div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                <span style={{ fontSize: 12, fontWeight: 600, color: '#6b7280' }}>Desktop Image</span>
+                <button type="button" onClick={() => setPicker({ open: true, field: 'desktop_image', mediaType: 'image' })}
+                  style={{ fontSize: 11, fontWeight: 600, color: '#8c6d46', background: 'none', border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <ImageIcon size={12} /> Select from Media Library
+                </button>
+              </div>
               <label style={{ display: 'block', cursor: 'pointer' }}>
                 {desktopPreview ? (
                   <div style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', height: 100 }}>
-                    <img src={desktopPreview} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={desktopPreview} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: form.focal_point || '50% 50%' }} />
                     <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0, transition: '0.2s' }}
                       onMouseEnter={e => e.currentTarget.style.opacity = 1}
                       onMouseLeave={e => e.currentTarget.style.opacity = 0}>
@@ -159,11 +173,17 @@ export default function AdminBanners() {
 
             {/* Mobile image */}
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#6b7280', marginBottom: 6 }}>Mobile Image</div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                <span style={{ fontSize: 12, fontWeight: 600, color: '#6b7280' }}>Mobile Image</span>
+                <button type="button" onClick={() => setPicker({ open: true, field: 'mobile_image', mediaType: 'image' })}
+                  style={{ fontSize: 11, fontWeight: 600, color: '#8c6d46', background: 'none', border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <ImageIcon size={12} /> Select from Media Library
+                </button>
+              </div>
               <label style={{ display: 'block', cursor: 'pointer' }}>
                 {mobilePreview ? (
                   <div style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', height: 100 }}>
-                    <img src={mobilePreview} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={mobilePreview} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: form.focal_point || '50% 50%' }} />
                     <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0, transition: '0.2s' }}
                       onMouseEnter={e => e.currentTarget.style.opacity = 1}
                       onMouseLeave={e => e.currentTarget.style.opacity = 0}>
@@ -178,6 +198,32 @@ export default function AdminBanners() {
                 )}
                 <input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleMobile} />
               </label>
+            </div>
+          </div>
+
+          {/* Aspect Ratio, Focal Point & Media Library Video Option */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 600, color: '#6b7280', display: 'block', marginBottom: 4 }}>Aspect Ratio</label>
+              <select value={form.aspect_ratio} onChange={e => setForm(p => ({ ...p, aspect_ratio: e.target.value }))} style={inp}>
+                {['16:6.5', '16:9', '21:9', '4:3'].map(r => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: 12, fontWeight: 600, color: '#6b7280', display: 'block', marginBottom: 4 }}>Focal Crop Position</label>
+              <select value={form.focal_point} onChange={e => setForm(p => ({ ...p, focal_point: e.target.value }))} style={inp}>
+                <option value="50% 50%">Center (50% 50%)</option>
+                <option value="50% 20%">Top Focus (50% 20%)</option>
+                <option value="50% 80%">Bottom Focus (50% 80%)</option>
+                <option value="20% 50%">Left Focus (20% 50%)</option>
+                <option value="80% 50%">Right Focus (80% 50%)</option>
+              </select>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+              <button type="button" onClick={() => setPicker({ open: true, field: 'video_url', mediaType: 'video' })}
+                style={{ width: '100%', padding: '9px 12px', borderRadius: 8, border: '1px solid #1a1a18', background: '#faf9f6', color: '#1a1a18', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                <Video size={13} /> Pick Video from Library
+              </button>
             </div>
           </div>
 
@@ -375,6 +421,18 @@ export default function AdminBanners() {
           ))}
         </div>
       )}
+
+      <MediaPickerModal
+        open={picker.open}
+        mediaType={picker.mediaType}
+        onClose={() => setPicker(p => ({ ...p, open: false }))}
+        onSelect={(url) => {
+          setForm(p => ({ ...p, [picker.field]: url }));
+          if (picker.field === 'desktop_image') { setDesktopFile(null); setDesktopPreview(url); }
+          if (picker.field === 'mobile_image')  { setMobileFile(null); setMobilePreview(url); }
+          if (picker.field === 'video_url')     { setVideoFile(null); setVideoPreview(url); }
+        }}
+      />
     </div>
   );
 }

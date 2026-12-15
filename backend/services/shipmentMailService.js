@@ -373,8 +373,8 @@ const masterWrap = ({
               <table width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td valign="middle">
-                    <span style="font-size:18px;font-weight:800;letter-spacing:-0.02em;color:#1e1b18;">SHRI RAM CLOTHINGS</span>
-                    <span style="display:inline-block;margin-left:8px;padding:2px 8px;border-radius:6px;background:#f5f0e8;color:#6d665c;font-size:10px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;vertical-align:middle;">Logistics</span>
+                    <img src="https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-dark-official.png" alt="Shri Ram Clothings" style="height:36px;width:auto;max-width:160px;display:inline-block;vertical-align:middle;" />
+                    <span style="display:inline-block;margin-left:10px;padding:2px 8px;border-radius:6px;background:#f5f0e8;color:#6d665c;font-size:10px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;vertical-align:middle;">Logistics</span>
                   </td>
                   <td align="right" valign="middle" style="font-size:11px;color:#6b7280;line-height:1.35;">
                     <span style="color:#9ca3af;">Need Help?</span><br />

@@ -6,6 +6,8 @@
  *  - Renders INR amounts as "Rs." so built-in Helvetica never shows tofu glyphs
  */
 
+const fs          = require('fs');
+const path        = require('path');
 const PDFDocument = require('pdfkit');
 const QRCode      = require('qrcode');
 const bwipjs      = require('bwip-js');
@@ -13,6 +15,12 @@ const crypto      = require('crypto');
 const https       = require('https');
 const http        = require('http');
 const { pool }    = require('../config/db');
+
+let OFFICIAL_LOGO_LIGHT_BUF = null;
+try {
+  const logoPath = path.join(__dirname, '../public/logo-light.png');
+  if (fs.existsSync(logoPath)) OFFICIAL_LOGO_LIGHT_BUF = fs.readFileSync(logoPath);
+} catch { /* ignore */ }
 
 // ─── A4 geometry constants (pt) ───────────────────────────────────────────────
 const W   = 595;          // A4 width
@@ -234,10 +242,11 @@ const generateInvoicePDF = async (orderId) => {
         'quantity',  oi.quantity,
         'price',     oi.price,
         'image_url', oi.image_url,
-        'sku',       p.product_code
+        'sku',       COALESCE(NULLIF(v.sku, ''), p.product_code)
       ) ORDER BY oi.id)
        FROM src_order_items oi
        LEFT JOIN src_products p ON p.id = oi.product_id
+       LEFT JOIN src_product_variants v ON v.id = oi.variant_id
        WHERE oi.order_id = o.id) AS items,
       u.name  AS user_name,
       u.email AS user_email,
@@ -327,25 +336,31 @@ const generateInvoicePDF = async (orderId) => {
     11 +            // Email | Phone
     11 +            // Website
     (coGstin ? 11 : 0);
-  const leftContentH = 66;
+  const leftContentH = OFFICIAL_LOGO_LIGHT_BUF ? 72 : 66;
   const bannerH = Math.max(106, topPad + Math.max(leftContentH, rightContentH) + 14);
 
   fillRect(doc, 0, 0, W, bannerH, '#1E1B18');
   fillRect(doc, 0, bannerH, W, 2.5, '#C9A96E');
 
   // Left brand identity (x = 36 .. 268)
-  doc.save().strokeColor('#C9A96E').lineWidth(1.2).rect(PAD, topPad, 34, 34).stroke().restore();
-  doc.font('Helvetica-Bold').fontSize(13.5).fillColor('#C9A96E');
-  put(doc, 'SR', PAD + 7.5, topPad + 10.5);
+  if (OFFICIAL_LOGO_LIGHT_BUF) {
+    doc.image(OFFICIAL_LOGO_LIGHT_BUF, PAD, topPad - 2, { fit: [200, 56] });
+    doc.font('Helvetica').fontSize(6.6).fillColor('#C9A96E');
+    put(doc, 'STYLE  |  COMFORT  |  CONFIDENCE  -  OFFICIAL INVOICE', PAD, topPad + 58, { width: 230 });
+  } else {
+    doc.save().strokeColor('#C9A96E').lineWidth(1.2).rect(PAD, topPad, 34, 34).stroke().restore();
+    doc.font('Helvetica-Bold').fontSize(13.5).fillColor('#C9A96E');
+    put(doc, 'SR', PAD + 7.5, topPad + 10.5);
 
-  doc.font('Helvetica-Bold').fontSize(15).fillColor('#FAF7F2');
-  put(doc, 'SHRI RAM CLOTHINGS', PAD + 44, topPad + 3, { width: 192 });
+    doc.font('Helvetica-Bold').fontSize(15).fillColor('#FAF7F2');
+    put(doc, 'SHRI RAM CLOTHINGS', PAD + 44, topPad + 3, { width: 192 });
 
-  doc.font('Helvetica').fontSize(6.6).fillColor('#C9A96E');
-  put(doc, 'STYLE  |  COMFORT  |  CONFIDENCE', PAD + 44, topPad + 22, { width: 192 });
+    doc.font('Helvetica').fontSize(6.6).fillColor('#C9A96E');
+    put(doc, 'STYLE  |  COMFORT  |  CONFIDENCE', PAD + 44, topPad + 22, { width: 192 });
 
-  doc.font('Helvetica').fontSize(7).fillColor('#B8A898');
-  put(doc, 'Premium Ethnic & Contemporary Apparel', PAD, topPad + 46, { width: 230 });
+    doc.font('Helvetica').fontSize(7).fillColor('#B8A898');
+    put(doc, 'Premium Ethnic & Contemporary Apparel', PAD, topPad + 46, { width: 230 });
+  }
 
   // Vertical divider
   doc.save().strokeColor('#3F3A34').lineWidth(0.8)

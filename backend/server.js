@@ -188,6 +188,8 @@ app.use('/api/erp', sanitize);
 app.use('/api/diagnostic', require('./routes/diagnostic'));  // Diagnostic endpoints
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/products', require('./routes/products'));
+app.use('/api/sizes', require('./routes/sizes'));
+app.use('/api/recommendations', require('./routes/recommendations'));
 app.use('/api/cart', require('./routes/cart'));
 app.use('/api/orders', require('./routes/orders'));
 app.use('/api/shipments', require('./routes/shipments'));
@@ -298,41 +300,53 @@ const toLastMod = (value) => {
 
 const today = () => new Date().toISOString().split('T')[0];
 
-const getStaticStoreRoutes = (t) => [
-  { path: '/',                              changefreq: 'daily',   priority: 1.0,  lastmod: t, images: [{ url: `${SITE_URL}/og-image.jpg`, title: 'Shri Ram Clothings - Wear the Elegance', caption: 'Shri Ram Clothings flagship fashion store for Men & Women in India' }, { url: `${SITE_URL}/hero-banner.jpg`, title: 'Shri Ram Clothings Hero Collection', caption: 'Premium ethnic & western fashion for Men and Women' }] },
-  { path: '/shop',                          changefreq: 'daily',   priority: 0.9,  lastmod: t },
-  { path: '/shop?gender=women',             changefreq: 'daily',   priority: 0.85, lastmod: t },
-  { path: '/shop?gender=men',               changefreq: 'daily',   priority: 0.85, lastmod: t },
-  { path: '/shop?featured=true',            changefreq: 'daily',   priority: 0.85, lastmod: t },
-  { path: '/shop?sort=popular',             changefreq: 'daily',   priority: 0.85, lastmod: t },
-  { path: '/shop?category=kurtis',          changefreq: 'weekly',  priority: 0.8 },
-  { path: '/shop?category=anarkali-suits',  changefreq: 'weekly',  priority: 0.8 },
-  { path: '/shop?category=salwar-suits',    changefreq: 'weekly',  priority: 0.8 },
-  { path: '/shop?category=t-shirts',        changefreq: 'weekly',  priority: 0.8 },
-  { path: '/shop?category=shirts',          changefreq: 'weekly',  priority: 0.8 },
-  { path: '/shop?category=jeans',           changefreq: 'weekly',  priority: 0.75 },
-  { path: '/shop?category=jackets',         changefreq: 'weekly',  priority: 0.75 },
-  { path: '/shop?category=ethnic-wear',     changefreq: 'weekly',  priority: 0.75 },
-  { path: '/contact',                       changefreq: 'monthly', priority: 0.6 },
-  { path: '/track-query',                   changefreq: 'monthly', priority: 0.5 },
-  { path: '/my-billing',                    changefreq: 'monthly', priority: 0.5 },
-  { path: '/my-billing/scan',               changefreq: 'monthly', priority: 0.45 },
-  { path: '/my-billing/help',               changefreq: 'monthly', priority: 0.45 },
-  { path: '/login',                         changefreq: 'monthly', priority: 0.45 },
-  { path: '/register',                      changefreq: 'monthly', priority: 0.45 },
-  { path: '/forgot-password',               changefreq: 'monthly', priority: 0.35 },
-  { path: '/reset-password',                changefreq: 'monthly', priority: 0.35 },
-  { path: '/recover-account',               changefreq: 'monthly', priority: 0.35 },
-  { path: '/privacy',                       changefreq: 'yearly',  priority: 0.3 },
-  { path: '/terms',                         changefreq: 'yearly',  priority: 0.3 },
-  { path: '/refund',                        changefreq: 'yearly',  priority: 0.3 },
-  { path: '/return-policy',                 changefreq: 'yearly',  priority: 0.3 },
-  { path: '/shipping',                      changefreq: 'yearly',  priority: 0.3 },
-  { path: '/cancellation',                  changefreq: 'yearly',  priority: 0.3 },
-  { path: '/cookies',                       changefreq: 'yearly',  priority: 0.3 },
-  { path: '/disclaimer',                    changefreq: 'yearly',  priority: 0.3 },
-  { path: '/legal',                         changefreq: 'yearly',  priority: 0.3 },
-];
+const getStaticStoreRoutes = (t, catSettings = { men_enabled: true, women_enabled: false, segments: [] }) => {
+  const menOn = catSettings.men_enabled !== false;
+  const womenOn = catSettings.women_enabled !== false;
+  const routes = [
+    { path: '/',                              changefreq: 'daily',   priority: 1.0,  lastmod: t, images: [{ url: `${SITE_URL}/og-image.jpg`, title: 'Shri Ram Clothings - Official Brand Card', caption: 'Shri Ram Clothings flagship fashion store in India' }, { url: `${SITE_URL}/logo-light.png`, title: 'Shri Ram Clothings Official Logo', caption: 'Official Shri Ram Clothings emblem' }] },
+    { path: '/shop',                          changefreq: 'daily',   priority: 0.9,  lastmod: t },
+    ...(womenOn ? [{ path: '/shop?gender=women', changefreq: 'daily', priority: 0.85, lastmod: t }] : []),
+    ...(menOn   ? [{ path: '/shop?gender=men',   changefreq: 'daily', priority: 0.85, lastmod: t }] : []),
+    ...(catSettings.segments || []).filter(s => !s.is_core && s.enabled).map(s => ({
+      path: `/shop?gender=${s.slug}`, changefreq: 'daily', priority: 0.8, lastmod: t,
+    })),
+    { path: '/shop?featured=true',            changefreq: 'daily',   priority: 0.85, lastmod: t },
+    { path: '/shop?sort=popular',             changefreq: 'daily',   priority: 0.85, lastmod: t },
+    ...(womenOn ? [
+      { path: '/shop?category=kurtis',         changefreq: 'weekly', priority: 0.8 },
+      { path: '/shop?category=anarkali-suits', changefreq: 'weekly', priority: 0.8 },
+      { path: '/shop?category=salwar-suits',   changefreq: 'weekly', priority: 0.8 },
+    ] : []),
+    ...(menOn ? [
+      { path: '/shop?category=t-shirts',       changefreq: 'weekly', priority: 0.8 },
+      { path: '/shop?category=shirts',         changefreq: 'weekly', priority: 0.8 },
+      { path: '/shop?category=jeans',          changefreq: 'weekly', priority: 0.75 },
+      { path: '/shop?category=jackets',        changefreq: 'weekly', priority: 0.75 },
+      { path: '/shop?category=ethnic-wear',    changefreq: 'weekly', priority: 0.75 },
+    ] : []),
+    { path: '/contact',                       changefreq: 'monthly', priority: 0.6 },
+    { path: '/track-query',                   changefreq: 'monthly', priority: 0.5 },
+    { path: '/my-billing',                    changefreq: 'monthly', priority: 0.5 },
+    { path: '/my-billing/scan',               changefreq: 'monthly', priority: 0.45 },
+    { path: '/my-billing/help',               changefreq: 'monthly', priority: 0.45 },
+    { path: '/login',                         changefreq: 'monthly', priority: 0.45 },
+    { path: '/register',                      changefreq: 'monthly', priority: 0.45 },
+    { path: '/forgot-password',               changefreq: 'monthly', priority: 0.35 },
+    { path: '/reset-password',                changefreq: 'monthly', priority: 0.35 },
+    { path: '/recover-account',               changefreq: 'monthly', priority: 0.35 },
+    { path: '/privacy',                       changefreq: 'yearly',  priority: 0.3 },
+    { path: '/terms',                         changefreq: 'yearly',  priority: 0.3 },
+    { path: '/refund',                        changefreq: 'yearly',  priority: 0.3 },
+    { path: '/return-policy',                 changefreq: 'yearly',  priority: 0.3 },
+    { path: '/shipping',                      changefreq: 'yearly',  priority: 0.3 },
+    { path: '/cancellation',                  changefreq: 'yearly',  priority: 0.3 },
+    { path: '/cookies',                       changefreq: 'yearly',  priority: 0.3 },
+    { path: '/disclaimer',                    changefreq: 'yearly',  priority: 0.3 },
+    { path: '/legal',                         changefreq: 'yearly',  priority: 0.3 },
+  ];
+  return routes;
+};
 
 const makeSitemapUrlEntry = ({ loc, lastmod, changefreq, priority, images }) => {
   const parts = ['  <url>', `    <loc>${escapeXml(loc)}</loc>`];
@@ -355,6 +369,16 @@ const makeSitemapUrlEntry = ({ loc, lastmod, changefreq, priority, images }) => 
 
 async function fetchProductsForSitemap() {
   const { pool } = require('./config/db');
+  const { getResolvedCategorySettings } = require('./controllers/homepageController');
+  const cs = await getResolvedCategorySettings(null);
+  const disabled = new Set();
+  if (!cs.men_enabled) disabled.add('men');
+  if (!cs.women_enabled) disabled.add('women');
+  for (const seg of cs.segments || []) {
+    if (seg && seg.enabled === false && seg.slug) disabled.add(String(seg.slug).toLowerCase());
+  }
+  const disabledArr = [...disabled];
+
   const productsRes = await pool.query(`
     SELECT
       p.id, p.title, p.description, p.gender, p.updated_at, p.created_at,
@@ -370,9 +394,10 @@ async function fetchProductsForSitemap() {
     LEFT JOIN src_categories c ON c.id = p.category_id
     LEFT JOIN src_product_images pi ON pi.product_id = p.id
     WHERE p.status = 'approved' AND p.deleted_at IS NULL
+      AND ($1::text[] = '{}'::text[] OR (p.gender IS NULL OR LOWER(p.gender) != ALL($1)))
     GROUP BY p.id, p.title, p.description, p.gender, p.updated_at, p.created_at, c.name
     ORDER BY COALESCE(p.updated_at, p.created_at) DESC
-  `);
+  `, [disabledArr]);
   return productsRes.rows.map(p => {
     const genderLabel = p.gender === 'women' ? "Women's" : p.gender === 'men' ? "Men's" : 'Unisex';
     const imgObjects = (p.images || []).slice(0, 10).map((img, idx) => ({
@@ -390,13 +415,17 @@ async function fetchProductsForSitemap() {
   });
 }
 
+app.locals.clearSitemapCache = () => {
+  _sitemapMainCache   = null;
+  _sitemapImagesCache = null;
+  _sitemapIndexCache  = null;
+};
+
 // ── Sitemap cache flush (admin use: GET /sitemap-refresh?secret=YOUR_SECRET) ─
 app.get('/sitemap-refresh', (req, res) => {
   const secret = process.env.SITEMAP_REFRESH_SECRET || 'shriram-sitemap-refresh';
   if (req.query.secret !== secret) return res.status(403).json({ error: 'Forbidden' });
-  _sitemapMainCache   = null;
-  _sitemapImagesCache = null;
-  _sitemapIndexCache  = null;
+  app.locals.clearSitemapCache();
   console.log('[sitemap] Cache manually flushed');
   res.json({ ok: true, message: 'Sitemap cache cleared. Next request will regenerate from DB.' });
 });
@@ -440,10 +469,15 @@ app.get('/sitemap.xml', async (req, res) => {
   }
 
   const t = today();
-  const staticRoutes = getStaticStoreRoutes(t);
+  let staticRoutes = getStaticStoreRoutes(t);
 
   try {
-    const productEntries = await fetchProductsForSitemap();
+    const { getResolvedCategorySettings } = require('./controllers/homepageController');
+    const [cs, productEntries] = await Promise.all([
+      getResolvedCategorySettings(null),
+      fetchProductsForSitemap(),
+    ]);
+    staticRoutes = getStaticStoreRoutes(t, cs);
     const staticEntries = staticRoutes.map(r => ({
       loc: `${SITE_URL}${r.path}`,
       lastmod: r.lastmod,
@@ -494,8 +528,8 @@ app.get('/sitemap-images.xml', async (req, res) => {
       loc: `${SITE_URL}/`,
       images: [
         { url: `${SITE_URL}/og-image.jpg`, title: 'Shri Ram Clothings - Premium Fashion Store', caption: 'Shri Ram Clothings India showcase' },
-        { url: `${SITE_URL}/hero-banner.jpg`, title: 'Shri Ram Clothings Hero Collection', caption: 'Men and Women fashion collection by Shri Ram Clothings' },
-        { url: `${SITE_URL}/logo.png`, title: 'Shri Ram Clothings Logo', caption: 'Official Shri Ram Clothings emblem' },
+        { url: `${SITE_URL}/logo-light.png`, title: 'Shri Ram Clothings Official Logo', caption: 'Official Shri Ram Clothings emblem' },
+        { url: `${SITE_URL}/logo.png`, title: 'Shri Ram Clothings Badge Logo', caption: 'Shri Ram Clothings brand emblem' },
       ],
     };
 
@@ -521,7 +555,7 @@ app.get('/sitemap-images.xml', async (req, res) => {
         loc: `${SITE_URL}/`,
         images: [
           { url: `${SITE_URL}/og-image.jpg`, title: 'Shri Ram Clothings - Premium Fashion Store', caption: 'Shri Ram Clothings showcase' },
-          { url: `${SITE_URL}/hero-banner.jpg`, title: 'Shri Ram Clothings Hero Collection', caption: 'Men & Women collection' },
+          { url: `${SITE_URL}/logo.png`, title: 'Shri Ram Clothings Official Logo', caption: 'Shri Ram Clothings emblem' },
         ],
       }) +
       `\n</urlset>\n`;

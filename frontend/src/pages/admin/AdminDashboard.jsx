@@ -9,7 +9,7 @@ import {
   MapPinned, Menu, MessageCircle, MessageSquare, Package, Phone,
   ReceiptText, ScanLine, Settings, ShieldCheck, ShoppingCart, Sparkles,
   Star, Store, Tag, Truck, Undo2, UsersRound, Video, Wallet, Warehouse,
-  AlertTriangle, ChevronDown, RefreshCw, Link2, X, Megaphone, ShieldAlert,
+  AlertTriangle, ChevronDown, RefreshCw, Link2, X, Megaphone, ShieldAlert, Ruler,
 } from 'lucide-react';
 import api from '../../utils/api';
 import AdminOverview from './AdminOverview';
@@ -82,6 +82,10 @@ const AdminPOSComplete         = lazy(() => import('./erp/AdminPOSComplete'));
 const AdminInvoiceManagement   = lazy(() => import('./InvoiceManagement'));
 const FulfillmentCenter        = lazy(() => import('./erp/FulfillmentCenter'));
 const AdminShipmentPortal     = lazy(() => import('./AdminShipmentPortal'));
+const AdminVisualBuilder       = lazy(() => import('./AdminVisualBuilder'));
+const AdminMediaLibrary        = lazy(() => import('./AdminMediaLibrary'));
+const AdminRecommendationStudio= lazy(() => import('./AdminRecommendationStudio'));
+const AdminSizeTemplates       = lazy(() => import('./AdminSizeTemplates'));
 import { ADMIN_ROUTE_ALIASES, ERP_MODULE_MAP, getVisibleNavGroups, canAccessModule } from './erpConfig';
 
 const iconMap = {
@@ -90,7 +94,7 @@ const iconMap = {
   BriefcaseBusiness, CalendarClock, DollarSign, Wallet, Bell, Settings,
   Building2, Store, ShieldCheck, KeyRound, FileClock, Crown, Layout,
   MapPinned, MessageSquare, MessageCircle, Video, Phone, Star, Tag,
-  Cloud, Eye, Mail, Link2, Sparkles, Megaphone, ShieldAlert,
+  Cloud, Eye, Mail, Link2, Sparkles, Megaphone, ShieldAlert, Ruler,
 };
 
 const MOBILE_TABS = [
@@ -172,6 +176,10 @@ function renderSection(section, user, navigate) {
     case 'voice-calls':       return <AdminVoiceCalls />;
     case 'invoice-designer':  return <InvoiceDesigner />;
     case 'homepage':          return <AdminHomepage />;
+    case 'visual-builder':    return <AdminVisualBuilder />;
+    case 'media-library':     return <AdminMediaLibrary />;
+    case 'recommendations':   return <AdminRecommendationStudio />;
+    case 'size-templates':    return <AdminSizeTemplates />;
     case 'products':          return <AdminProducts />;
     case 'delivery':          return <AdminDelivery />;
     case 'cloud':             return <AdminCloudStorage />;

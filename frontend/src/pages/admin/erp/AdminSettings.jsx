@@ -1,7 +1,8 @@
 ﻿import { useState, useEffect } from 'react';
-import { Save, Building2, Star, Smartphone, Printer as PrinterIcon, RefreshCw } from 'lucide-react';
+import { Save, Building2, Star, Smartphone, Printer as PrinterIcon, Layers } from 'lucide-react';
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
+import AdminCategorySettings from '../AdminCategorySettings';
 
 const inp = {
   width: '100%', padding: '9px 12px', fontSize: 13,
@@ -11,14 +12,15 @@ const inp = {
 const lbl = { fontSize: 11, fontWeight: 600, color: '#6b7280', display: 'block', marginBottom: 4 };
 
 const TABS = [
-  { key: 'profile',  label: 'Business Profile',  icon: Building2 },
-  { key: 'loyalty',  label: 'Loyalty Settings',  icon: Star },
-  { key: 'upi',      label: 'UPI IDs',            icon: Smartphone },
-  { key: 'printers', label: 'Printer Profiles',   icon: PrinterIcon },
+  { key: 'categories', label: 'Categories & Segments', icon: Layers },
+  { key: 'profile',    label: 'Business Profile',      icon: Building2 },
+  { key: 'loyalty',    label: 'Loyalty Settings',      icon: Star },
+  { key: 'upi',        label: 'UPI IDs',               icon: Smartphone },
+  { key: 'printers',   label: 'Printer Profiles',      icon: PrinterIcon },
 ];
 
 export default function AdminSettings() {
-  const [tab, setTab]       = useState('profile');
+  const [tab, setTab]       = useState('categories');
   const [settings, setSettings] = useState(null);
   const [loading, setLoading]   = useState(true);
   const [saving, setSaving]     = useState(false);
@@ -124,7 +126,10 @@ export default function AdminSettings() {
       </div>
 
       {/* Tab content */}
-      <div style={{ flex: 1, background: '#fff', borderRadius: 14, border: '1px solid #f3f4f6', padding: 22 }}>
+      <div style={{ flex: 1, background: tab === 'categories' ? 'transparent' : '#fff', borderRadius: 14, border: tab === 'categories' ? 'none' : '1px solid #f3f4f6', padding: tab === 'categories' ? 0 : 22 }}>
+
+        {/* Storefront Categories & Segments */}
+        {tab === 'categories' && <AdminCategorySettings />}
 
         {/* Business Profile */}
         {tab === 'profile' && (

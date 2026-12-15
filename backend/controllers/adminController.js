@@ -830,13 +830,17 @@ const createCategory = async (req, res) => {
   const { name, slug, sort_order, gender } = req.body;
   if (!name || !slug) return res.status(400).json({ message: 'Name and slug required' });
   try {
+    const { invalidate } = require('../services/cacheService');
     const image_url = req.file?.path || null;
+    const cleanGender = gender ? String(gender).trim().toLowerCase() : null;
     const result = await pool.query(
       'INSERT INTO src_categories (name, slug, image_url, sort_order, gender) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-      [name, slug, image_url, sort_order || 0, gender || null]
+      [name.trim(), slug.trim().toLowerCase(), image_url, sort_order || 0, cleanGender]
     );
+    await Promise.all([invalidate('categories:*'), invalidate('products:*')]).catch(() => {});
     res.status(201).json(result.rows[0]);
   } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ message: 'Category slug already exists' });
     res.status(500).json({ message: err.message });
   }
 };
@@ -844,19 +848,21 @@ const createCategory = async (req, res) => {
 const updateCategory = async (req, res) => {
   const { name, slug, is_active, sort_order, gender } = req.body;
   try {
+    const { invalidate } = require('../services/cacheService');
     const image_url = req.file?.path;
     const fields = [], values = [];
     let idx = 1;
-    if (name !== undefined)       { fields.push(`name=$${idx++}`);       values.push(name); }
-    if (slug !== undefined)       { fields.push(`slug=$${idx++}`);       values.push(slug); }
+    if (name !== undefined)       { fields.push(`name=$${idx++}`);       values.push(name.trim()); }
+    if (slug !== undefined)       { fields.push(`slug=$${idx++}`);       values.push(slug.trim().toLowerCase()); }
     if (is_active !== undefined)  { fields.push(`is_active=$${idx++}`);  values.push(is_active === 'true' || is_active === true); }
     if (sort_order !== undefined) { fields.push(`sort_order=$${idx++}`); values.push(sort_order); }
     if (image_url)                { fields.push(`image_url=$${idx++}`);  values.push(image_url); }
-    if (gender !== undefined)     { fields.push(`gender=$${idx++}`);     values.push(gender || null); }
+    if (gender !== undefined)     { fields.push(`gender=$${idx++}`);     values.push(gender ? String(gender).trim().toLowerCase() : null); }
     if (!fields.length) return res.status(400).json({ message: 'Nothing to update' });
     values.push(req.params.id);
     const result = await pool.query(`UPDATE src_categories SET ${fields.join(',')} WHERE id=$${idx} RETURNING *`, values);
     if (!result.rows.length) return res.status(404).json({ message: 'Category not found' });
+    await Promise.all([invalidate('categories:*'), invalidate('products:*')]).catch(() => {});
     res.json(result.rows[0]);
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ message: 'Slug already exists' });

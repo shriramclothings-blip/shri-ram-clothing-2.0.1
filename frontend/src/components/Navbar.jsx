@@ -80,10 +80,8 @@ function NotifDropdown({ onClose }) {
 /* ─── Main Navbar (Reference UI layout) ────────────────── */
 export default function Navbar() {
   const { user, logout, cartCount, wishlistCount, notifCount } = useAuth();
-  const { settings, categorySettings } = useSiteSettings();
-  const menEnabled    = categorySettings?.men_enabled    !== false;
-  const womenEnabled  = categorySettings?.women_enabled  !== false;
-  const customCats    = (categorySettings?.custom_categories || []).filter(c => c.enabled);
+  const { settings, activeSegments, menEnabled, womenEnabled } = useSiteSettings();
+  const customSegments = (activeSegments || []).filter(s => !s.is_core && s.show_in_nav !== false);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
 
@@ -135,17 +133,47 @@ export default function Navbar() {
     setSearchOpen(false);
   };
 
-  const MEN_CATS = [
-    { label: 'All Men',     slug: null },
-    { label: 'T-Shirts',    slug: 't-shirts' },
-    { label: 'Shirts',      slug: 'shirts' },
-    { label: 'Polo',        slug: 'polo' },
-    { label: 'Jeans',       slug: 'jeans' },
-    { label: 'Cargo',       slug: 'cargo' },
-    { label: 'Jackets',     slug: 'jackets' },
-    { label: 'Hoodies',     slug: 'hoodies' },
-    { label: 'Ethnic Wear', slug: 'ethnic-wear' },
-    { label: 'Accessories', slug: 'accessories' },
+  const MEN_TOPWEAR = [
+    { label: 'All Men',              slug: null },
+    { label: 'T-Shirts',             slug: 't-shirts' },
+    { label: 'Oversized T-Shirts',   slug: 'oversized-t-shirts' },
+    { label: 'Polo',                 slug: 'polo' },
+    { label: 'Full Sleeve Tees',     slug: 'full-sleeve-tees' },
+    { label: 'Henley & Graphic Tees',slug: 'henley-tees' },
+    { label: 'Shirts',               slug: 'shirts' },
+    { label: 'Casual Shirts',        slug: 'casual-shirts' },
+    { label: 'Formal Shirts',        slug: 'formal-shirts' },
+    { label: 'Linen Shirts',         slug: 'linen-shirts' },
+    { label: 'Printed Shirts',       slug: 'printed-shirts' },
+  ];
+  const MEN_BOTTOMS_OUTER = [
+    { label: 'Jeans',                slug: 'jeans' },
+    { label: 'Chinos',               slug: 'chinos' },
+    { label: 'Cargo Pants',          slug: 'cargo' },
+    { label: 'Trousers',             slug: 'trousers' },
+    { label: 'Formal Trousers',      slug: 'formal-trousers' },
+    { label: 'Joggers',              slug: 'joggers' },
+    { label: 'Track Pants',          slug: 'track-pants' },
+    { label: 'Shorts',               slug: 'shorts' },
+    { label: 'Jackets',              slug: 'jackets' },
+    { label: 'Denim & Bomber',       slug: 'bomber-jackets' },
+    { label: 'Hoodies',              slug: 'hoodies' },
+    { label: 'Sweatshirts',          slug: 'sweatshirts' },
+    { label: 'Sweaters & Cardigans', slug: 'sweaters' },
+  ];
+  const MEN_ETHNIC_FORMAL_ACC = [
+    { label: 'Kurta Sets',           slug: 'men-kurta-sets' },
+    { label: 'Ethnic Wear',          slug: 'men-ethnic-wear' },
+    { label: 'Nehru Jackets',        slug: 'nehru-jackets' },
+    { label: 'Sherwani & Indo-West', slug: 'sherwani' },
+    { label: 'Pathani Suits',        slug: 'pathani-suits' },
+    { label: 'Blazers',              slug: 'blazers' },
+    { label: 'Suits & Tuxedos',      slug: 'suits-tuxedos' },
+    { label: 'Activewear',           slug: 'activewear' },
+    { label: 'Innerwear',            slug: 'innerwear' },
+    { label: 'Men Footwear',         slug: 'men-footwear' },
+    { label: 'Watches & Belts',      slug: 'men-belts-watches' },
+    { label: 'Accessories',          slug: 'accessories' },
   ];
   const WOMEN_ETHNIC = [
     { label: 'Kurtis', slug: 'kurtis' }, { label: 'Kurtas', slug: 'kurtas' },
@@ -246,7 +274,7 @@ export default function Navbar() {
           <div className="hide-mobile" style={{ alignItems: 'center', gap: 26, justifyContent: 'center' }}>
             <Link to="/" style={navLinkStyle(isHomeActive)}>Home</Link>
 
-            {/* Men dropdown */}
+            {/* Men 3-column mega dropdown */}
             {menEnabled && (
             <div ref={menRef} style={{ position: 'relative' }}
               onMouseEnter={() => { setMenOpen(true); setWomenOpen(false); }}
@@ -256,14 +284,41 @@ export default function Navbar() {
                 Men <ChevronDown size={12} style={{ opacity: 0.65, transform: menOpen ? 'rotate(180deg)' : 'rotate(0)', transition: 'transform 0.2s' }} />
               </Link>
               {menOpen && (
-                <div className="fade-in" style={{ position: 'absolute', top: 'calc(100% + 10px)', left: 0, background: '#faf9f6', border: '1px solid #e6e0d8', borderRadius: 8, boxShadow: '0 16px 48px rgba(26,26,24,0.12)', minWidth: 200, zIndex: 400, padding: '8px 0' }}>
+                <div className="fade-in" style={{ position: 'absolute', top: 'calc(100% + 10px)', left: '-80px', background: '#faf9f6', border: '1px solid #e6e0d8', borderRadius: 8, boxShadow: '0 16px 48px rgba(26,26,24,0.12)', width: 640, maxWidth: 'calc(100vw - 32px)', zIndex: 400, padding: '20px 22px', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0 20px' }}>
                   <div style={{ position: 'absolute', top: -12, left: 0, right: 0, height: 12 }} />
-                  {MEN_CATS.map(c => (
-                    <Link key={c.label} to={c.slug ? `/shop?gender=men&category=${c.slug}` : '/shop?gender=men'} onClick={() => setMenOpen(false)}
-                      style={{ display: 'block', padding: '9px 18px', fontSize: 13, color: '#2c2c29', textDecoration: 'none', borderBottom: '1px solid #f2ede6' }}
-                      onMouseEnter={e => e.currentTarget.style.background = '#f5f0e8'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>{c.label}</Link>
-                  ))}
+                  <div>
+                    <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.16em', textTransform: 'uppercase', color: '#8c6d46', marginBottom: 10 }}>Shirts &amp; T-Shirts</p>
+                    {MEN_TOPWEAR.map(c => (
+                      <Link key={c.label} to={c.slug ? `/shop?gender=men&category=${c.slug}` : '/shop?gender=men'} onClick={() => setMenOpen(false)}
+                        style={{ display: 'block', padding: '5px 0', fontSize: 13, color: '#2c2c29', textDecoration: 'none' }}
+                        onMouseEnter={e => e.currentTarget.style.color = '#8c6d46'}
+                        onMouseLeave={e => e.currentTarget.style.color = '#2c2c29'}>{c.label}</Link>
+                    ))}
+                  </div>
+                  <div>
+                    <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.16em', textTransform: 'uppercase', color: '#8c6d46', marginBottom: 10 }}>Bottoms &amp; Outerwear</p>
+                    {MEN_BOTTOMS_OUTER.map(c => (
+                      <Link key={c.slug} to={`/shop?gender=men&category=${c.slug}`} onClick={() => setMenOpen(false)}
+                        style={{ display: 'block', padding: '5px 0', fontSize: 13, color: '#2c2c29', textDecoration: 'none' }}
+                        onMouseEnter={e => e.currentTarget.style.color = '#8c6d46'}
+                        onMouseLeave={e => e.currentTarget.style.color = '#2c2c29'}>{c.label}</Link>
+                    ))}
+                  </div>
+                  <div>
+                    <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.16em', textTransform: 'uppercase', color: '#8c6d46', marginBottom: 10 }}>Ethnic, Formal &amp; Acc</p>
+                    {MEN_ETHNIC_FORMAL_ACC.map(c => (
+                      <Link key={c.slug} to={`/shop?gender=men&category=${c.slug}`} onClick={() => setMenOpen(false)}
+                        style={{ display: 'block', padding: '5px 0', fontSize: 13, color: '#2c2c29', textDecoration: 'none' }}
+                        onMouseEnter={e => e.currentTarget.style.color = '#8c6d46'}
+                        onMouseLeave={e => e.currentTarget.style.color = '#2c2c29'}>{c.label}</Link>
+                    ))}
+                    <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid #f2ede6' }}>
+                      {[{ label: 'New Arrivals', to: '/shop?gender=men&featured=true' }, { label: 'Best Sellers', to: '/shop?gender=men&sort=popular' }].map(i => (
+                        <Link key={i.label} to={i.to} onClick={() => setMenOpen(false)}
+                          style={{ display: 'block', padding: '4px 0', fontSize: 13, color: '#8c6d46', textDecoration: 'none', fontWeight: 600 }}>{i.label}</Link>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -319,14 +374,14 @@ export default function Navbar() {
             </div>
             )}
 
-            {/* Custom categories (from admin category settings) */}
-            {customCats.map(cat => (
+            {/* Custom segments (from admin category & segment settings) */}
+            {customSegments.map(seg => (
               <Link
-                key={cat.slug}
-                to={`/shop?${cat.gender !== 'unisex' ? `gender=${cat.gender}&` : ''}category=${cat.slug}`}
-                style={navLinkStyle(pathname === '/shop' && search.includes(`category=${cat.slug}`))}
+                key={seg.slug}
+                to={`/shop?gender=${seg.slug}`}
+                style={navLinkStyle(pathname === '/shop' && search.includes(`gender=${seg.slug}`))}
               >
-                {cat.label}
+                {seg.label}
               </Link>
             ))}
 
@@ -494,9 +549,9 @@ export default function Navbar() {
                   { to: '/shop?gender=women',                   label: "Women's Collection" },
                   { to: '/shop?gender=women&category=kurtis',   label: 'Kurti & Kurta' },
                 ] : []),
-                ...customCats.map(cat => ({
-                  to: `/shop?${cat.gender !== 'unisex' ? `gender=${cat.gender}&` : ''}category=${cat.slug}`,
-                  label: cat.label,
+                ...customSegments.map(seg => ({
+                  to: `/shop?gender=${seg.slug}`,
+                  label: seg.label,
                 })),
                 { to: '/shop?sort=popular', label: 'Best Offers' },
                 { to: '/orders',            label: 'Track Order' },

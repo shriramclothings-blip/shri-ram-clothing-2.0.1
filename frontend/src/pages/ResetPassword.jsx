@@ -37,7 +37,7 @@ export default function ResetPassword() {
       <div style={{ minHeight: '100vh', background: '#f5f0e8', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 16px' }}>
         <div style={{ textAlign: 'center', maxWidth: 380 }}>
           <Link to="/" style={{ display: 'inline-block', marginBottom: 24 }}>
-            <img src="/logo.png" alt="Shri Ram Clothings" style={{ height: 56, objectFit: 'contain', borderRadius: 10 }} />
+            <img src="/logo-dark.png" alt="Shri Ram Clothings" style={{ height: 52, width: 'auto', objectFit: 'contain' }} />
           </Link>
           <h2 style={{ fontFamily: 'Georgia, serif', fontSize: 20, color: '#1a1a18', marginBottom: 12 }}>Reset Link Invalid</h2>
           <p style={{ fontSize: 14, color: '#5a5750', marginBottom: 24, lineHeight: 1.7 }}>
@@ -72,7 +72,7 @@ export default function ResetPassword() {
 
         <div style={{ textAlign: 'center', marginBottom: 32 }}>
           <Link to="/" style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', textDecoration: 'none' }}>
-            <img src="/logo.png" alt="Shri Ram Clothings" style={{ height: 64, objectFit: 'contain', borderRadius: 10 }} />
+            <img src="/logo-dark.png" alt="Shri Ram Clothings" style={{ height: 56, width: 'auto', objectFit: 'contain' }} />
           </Link>
           <div style={{ width: 32, height: 1, background: '#c9a96e', margin: '16px auto 0' }} />
         </div>

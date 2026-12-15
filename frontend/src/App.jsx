@@ -96,7 +96,7 @@ export default function App() {
             caption:     'Shri Ram Clothings Official Logo',
           },
           image:         `${SITE}/og-image.jpg`,
-          description:   'Shri Ram Clothings — premium Indian & western fashion for men & women. Wear the Elegance.',
+          description:   'Shri Ram Clothings — premium tailored menswear, shirts, t-shirts, denim & ethnic wear.',
           address: {
             '@type':           'PostalAddress',
             streetAddress:     'Silver Square Link, Near Sravan Choukdi',
@@ -129,7 +129,7 @@ export default function App() {
           '@id':         `${SITE}/#website`,
           url:           `${SITE}/`,
           name:          'Shri Ram Clothings',
-          description:   'Premium fashion for men & women — Wear the Elegance',
+          description:   'Premium Menswear & Tailoring — Wear the Elegance',
           publisher:     { '@id': `${SITE}/#organization` },
           inLanguage:    'en-IN',
           potentialAction: {

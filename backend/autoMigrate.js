@@ -97,10 +97,14 @@ async function autoMigrate() {
     // ── Ordered list of all migrations ────────────────────────────────────
     const MIGRATIONS = [
       'fix_sequence_sync.sql',          // must run first — resets all PK sequences
+      'expand_segment_gender_columns.sql',
       '007_create_email_portal_tables.sql',
       '009_create_pos_integration_tables.sql',
       'add_influencer_withdrawals.sql',
       'add_withdrawal_processed_at.sql',
+      'upgrade_fashion_commerce_engine.sql',
+      'upgrade_size_management_system.sql',
+      'relax_variant_size_constraint.sql',
     ];
 
     for (const m of MIGRATIONS) {

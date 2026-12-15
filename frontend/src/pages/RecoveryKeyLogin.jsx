@@ -34,7 +34,7 @@ function PasswordStrength({ password }) {
 function BrandWordmark() {
   return (
     <Link to="/" style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 4, textDecoration: 'none' }}>
-      <img src="/logo.png" alt="Shri Ram Clothings" style={{ height: 56, width: 'auto', objectFit: 'contain', display: 'block', borderRadius: 10 }} />
+      <img src="/logo-dark.png" alt="Shri Ram Clothings" style={{ height: 54, width: 'auto', objectFit: 'contain', display: 'block' }} />
     </Link>
   );
 }

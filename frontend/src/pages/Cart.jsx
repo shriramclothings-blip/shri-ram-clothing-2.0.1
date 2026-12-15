@@ -39,11 +39,18 @@ export default function Cart() {
     finally { setCouponLoading(false); }
   };
 
-  const subtotal = items.reduce((sum, item) => {
-    const price = item.discount_percent > 0 ? Math.round(item.price * (1 - item.discount_percent / 100)) : item.price;
-    return sum + price * item.quantity;
+  const getUnitPrice = (item) => {
+    const base = item.discount_percent > 0 ? Math.round(item.price * (1 - item.discount_percent / 100)) : Number(item.price || 0);
+    return base + Math.round(Number(item.extra_price || 0));
+  };
+
+  const subtotal = items.reduce((sum, item) => sum + getUnitPrice(item) * item.quantity, 0);
+  const comboDiscount = items.reduce((sum, item) => {
+    if (!item.combo_group_id || !(Number(item.combo_discount_percent) > 0)) return sum;
+    return sum + Math.round((getUnitPrice(item) * item.quantity) * (Number(item.combo_discount_percent) / 100));
   }, 0);
-  const discount = coupon?.discount || 0;
+  const couponDiscount = coupon?.discount || 0;
+  const discount = couponDiscount + comboDiscount;
   const total = Math.max(0, subtotal - discount);
   const shipping = total >= 999 ? 0 : 99;
   const finalTotal = total + shipping;
@@ -83,7 +90,8 @@ export default function Cart() {
           {/* Items - spans 2 cols on desktop */}
           <div className="checkout-main" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {items.map(item => {
-              const price = item.discount_percent > 0 ? Math.round(item.price * (1 - item.discount_percent / 100)) : item.price;
+              const price = getUnitPrice(item);
+              const originalPrice = Number(item.price || 0) + Math.round(Number(item.extra_price || 0));
               return (
                 <div key={item.id} style={{ background: '#fff', borderRadius: 16, padding: 16, display: 'flex', gap: 14, border: '1px solid #f3f4f6' }}>
                   <Link to={`/product/${item.product_id}`} style={{ flexShrink: 0, textDecoration: 'none' }}>
@@ -97,7 +105,15 @@ export default function Cart() {
                         <X size={15} />
                       </button>
                     </div>
-                    <p style={{ fontSize: 12, color: '#9ca3af', marginTop: 4 }}>Size: <strong style={{ color: '#374151' }}>{item.size}</strong></p>
+                    <p style={{ fontSize: 12, color: '#9ca3af', marginTop: 4 }}>
+                      Size: <strong style={{ color: '#374151' }}>{item.size}</strong>
+                      {item.selected_colour && <> &middot; Colour: <strong style={{ color: '#374151' }}>{item.selected_colour}</strong></>}
+                    </p>
+                    {item.combo_group_id && Number(item.combo_discount_percent) > 0 && (
+                      <span style={{ display: 'inline-block', marginTop: 4, fontSize: 10.5, fontWeight: 700, color: '#15803d', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 6, padding: '2px 7px' }}>
+                        Complete Look Savings: -{item.combo_discount_percent}%
+                      </span>
+                    )}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
                       <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden' }}>
                         <button onClick={() => updateQty(item.id, item.quantity - 1)} style={{ width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'none', border: 'none', cursor: 'pointer', borderRight: '1px solid #e5e7eb' }}><Minus size={13} /></button>
@@ -106,7 +122,7 @@ export default function Cart() {
                       </div>
                       <div style={{ textAlign: 'right' }}>
                         <div style={{ fontSize: 14, fontWeight: 700, color: '#111827' }}>{price * item.quantity}</div>
-                        {item.discount_percent > 0 && <div style={{ fontSize: 11, color: '#9ca3af', textDecoration: 'line-through' }}>{item.price * item.quantity}</div>}
+                        {item.discount_percent > 0 && <div style={{ fontSize: 11, color: '#9ca3af', textDecoration: 'line-through' }}>{originalPrice * item.quantity}</div>}
                       </div>
                     </div>
                   </div>
@@ -146,7 +162,8 @@ export default function Cart() {
               <p style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginBottom: 16 }}>Order Summary</p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#6b7280' }}><span>Subtotal</span><span style={{ fontWeight: 600, color: '#111827' }}>{subtotal}</span></div>
-                {discount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', color: '#16a34a' }}><span>Coupon Discount</span><span style={{ fontWeight: 600 }}>-{discount}</span></div>}
+                {comboDiscount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d' }}><span>Complete Look Savings</span><span style={{ fontWeight: 600 }}>-{comboDiscount}</span></div>}
+                {couponDiscount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', color: '#16a34a' }}><span>Coupon Discount</span><span style={{ fontWeight: 600 }}>-{couponDiscount}</span></div>}
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#6b7280' }}>
                   <span>Shipping</span>
                   <span style={{ fontWeight: 600, color: shipping === 0 ? '#16a34a' : '#111827' }}>{shipping === 0 ? 'FREE' : `${shipping}`}</span>

@@ -1,12 +1,29 @@
-﻿import { useState, useEffect, useCallback } from 'react';
-import { Search, Trash2, Plus, X, Upload, Pencil, Star as StarIcon, CheckSquare, Square, Zap, Filter, TrendingUp, Award, Eye, EyeOff } from 'lucide-react';
+﻿import { useState, useEffect, useCallback, Fragment } from 'react';
+import { Search, Trash2, Plus, X, Upload, Pencil, Star as StarIcon, CheckSquare, Square, Zap, Filter, TrendingUp, Award, Eye, EyeOff, Ruler, Copy, History, Sparkles } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
+import { useSiteSettings } from '../../context/SiteSettingsContext';
 
-const SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
+const LETTER_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'XXXXL'];
+const NUMERICAL_WAIST_SIZES = ['26', '28', '30', '32', '34', '36', '38', '40', '42', '44', '46'];
+const CUSTOM_SIZES = ['Free Size', 'One Size', 'Custom Waist', 'Custom Length'];
+const FIT_TYPES = ['Regular Fit', 'Slim Fit', 'Relaxed Fit', 'Oversized Fit', 'Tailored Fit'];
 const MAX_IMAGES = 10;
 const MAX_SIZE_MB = 5;
-const blank = { title: '', description: '', price: '', discount_percent: '', category_id: '', gender: 'men' };
+const blank = {
+  title: '', description: '', price: '', discount_percent: '', category_id: '', gender: 'men',
+  size_system: 'letter', size_template_id: '', size_guide_id: '', fit_type: 'Regular Fit',
+};
+const defaultVariant = (size = 'M', stock = 10) => ({
+  size,
+  stock,
+  sku: '',
+  barcode: '',
+  extra_price: 0,
+  weight_grams: '',
+  is_available: true,
+  measurements: {},
+});
 const inp = { width: '100%', padding: '9px 12px', fontSize: 13, border: '1.5px solid #e5e7eb', borderRadius: 8, outline: 'none', fontFamily: 'inherit', color: '#111827', background: '#fff' };
 
 // Compute which homepage sections a product currently appears in
@@ -23,6 +40,7 @@ function getProductSections(p) {
 }
 
 export default function AdminProducts() {
+  const { segments } = useSiteSettings();
   const [products, setProducts] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -36,7 +54,15 @@ export default function AdminProducts() {
   const [previews, setPreviews] = useState([]); // Preview URLs for new images
   const [existingImages, setExistingImages] = useState([]); // Existing images from DB (when editing)
   const [primaryIdx, setPrimaryIdx] = useState(0); // Which image is primary (0-based)
-  const [sizes, setSizes] = useState([{ size: 'M', stock: 10 }]);
+  const [sizes, setSizes] = useState([defaultVariant('M', 10)]);
+  const [sizeTemplates, setSizeTemplates] = useState([]);
+  const [sizeGuides, setSizeGuides] = useState([]);
+  const [sizeSystemOverridden, setSizeSystemOverridden] = useState(false);
+  const [detectedHint, setDetectedHint] = useState(null);
+  const [customNewSize, setCustomNewSize] = useState('');
+  const [expandedMeasureIdx, setExpandedMeasureIdx] = useState(null);
+  const [showInventoryHistory, setShowInventoryHistory] = useState(false);
+  const [inventoryHistory, setInventoryHistory] = useState([]);
   const [categories, setCategories] = useState([]);
   const [saving, setSaving] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -65,7 +91,11 @@ export default function AdminProducts() {
 
   useEffect(() => { fetchProducts(); }, [fetchProducts]);
   useEffect(() => { setPage(1); }, [search, genderFilter, statusFilter, flagFilter]);
-  useEffect(() => { api.get('/products/categories').then(r => setCategories(r.data)).catch(() => {}); }, []);
+  useEffect(() => {
+    api.get('/products/categories').then(r => setCategories(r.data)).catch(() => {});
+    api.get('/sizes/admin/templates').then(r => setSizeTemplates(r.data || [])).catch(() => {});
+    api.get('/sizes/admin/guides').then(r => setSizeGuides(r.data || [])).catch(() => {});
+  }, []);
 
   const toggleSelect = (id) => {
     setSelected(prev => {
@@ -107,16 +137,68 @@ export default function AdminProducts() {
     } catch { toast.error('Bulk delete failed'); }
     finally { setBulkLoading(false); }
   };
+  const presetSizesForSystem = (sys) => {
+    if (sys === 'numerical_waist') return NUMERICAL_WAIST_SIZES;
+    if (sys === 'custom') return CUSTOM_SIZES;
+    return LETTER_SIZES;
+  };
+
+  const runAutoDetect = async (catId, titleText, force = false) => {
+    if (!force && (editProduct || sizeSystemOverridden)) return;
+    if (!catId && !titleText) return;
+    try {
+      const res = await api.get('/sizes/detect', { params: { category_id: catId || undefined, title: titleText || undefined } });
+      const { detected, suggested_template, suggested_guide } = res.data || {};
+      if (!detected) return;
+      setDetectedHint(detected);
+      setForm(prev => ({
+        ...prev,
+        size_system: detected.size_system,
+        size_template_id: suggested_template?.id ? String(suggested_template.id) : '',
+        size_guide_id: suggested_guide?.id ? String(suggested_guide.id) : '',
+      }));
+      const suggestedList = (suggested_template?.sizes?.length ? suggested_template.sizes : detected.suggested_sizes) || [];
+      if (suggestedList.length) {
+        setSizes(prev => {
+          const existingMap = new Map(prev.map(s => [String(s.size).toUpperCase(), s]));
+          return suggestedList.map(sz => existingMap.get(String(sz).toUpperCase()) || defaultVariant(sz, 10));
+        });
+      }
+    } catch { /* silent */ }
+  };
+
   const openAdd = () => {
-    setEditProduct(null); setForm(blank);
+    setEditProduct(null);
+    setForm(blank);
+    setSizeSystemOverridden(false);
+    setDetectedHint(null);
+    setExpandedMeasureIdx(null);
+    setShowInventoryHistory(false);
+    setInventoryHistory([]);
     setImages([]); setPreviews([]); setExistingImages([]); setPrimaryIdx(0);
-    setSizes([{ size: 'M', stock: 10 }]);
+    setSizes(['S', 'M', 'L', 'XL', 'XXL'].map(s => defaultVariant(s, 10)));
     setShowForm(true);
   };
 
   const openEdit = async (product) => {
     setEditProduct(product);
-    setForm({ title: product.title, description: product.description || '', price: product.price, discount_percent: product.discount_percent || '', category_id: product.category_id || '', gender: product.gender || 'men' });
+    setSizeSystemOverridden(true);
+    setDetectedHint(null);
+    setExpandedMeasureIdx(null);
+    setShowInventoryHistory(false);
+    setInventoryHistory([]);
+    setForm({
+      title: product.title,
+      description: product.description || '',
+      price: product.price,
+      discount_percent: product.discount_percent || '',
+      category_id: product.category_id || '',
+      gender: product.gender || 'men',
+      size_system: product.size_system || 'letter',
+      size_template_id: product.size_template_id ? String(product.size_template_id) : '',
+      size_guide_id: product.size_guide_id ? String(product.size_guide_id) : '',
+      fit_type: product.fit_type || 'Regular Fit',
+    });
     setImages([]); setPreviews([]);
     try {
       const res = await api.get(`/products/${product.id}`);
@@ -124,8 +206,28 @@ export default function AdminProducts() {
       const primaryIndex = (res.data.images || []).findIndex(img => img.is_primary);
       setPrimaryIdx(primaryIndex >= 0 ? primaryIndex : 0);
       const variants = res.data.variants || [];
-      setSizes(variants.length ? variants.map(v => ({ size: v.size, stock: v.stock })) : [{ size: 'M', stock: 10 }]);
-    } catch { setSizes([{ size: 'M', stock: 10 }]); setExistingImages([]); }
+      setForm(prev => ({
+        ...prev,
+        size_system: res.data.size_system || prev.size_system || 'letter',
+        size_template_id: res.data.size_template_id ? String(res.data.size_template_id) : '',
+        size_guide_id: res.data.size_guide_id ? String(res.data.size_guide_id) : '',
+        fit_type: res.data.fit_type || 'Regular Fit',
+      }));
+      setSizes(variants.length
+        ? variants.map(v => ({
+            id: v.id,
+            size: v.size,
+            stock: v.stock ?? 0,
+            sku: v.sku || '',
+            barcode: v.barcode || '',
+            extra_price: v.extra_price ?? 0,
+            weight_grams: v.weight_grams ?? '',
+            is_available: v.is_available !== false,
+            measurements: v.measurements || {},
+          }))
+        : [defaultVariant('M', 10)]
+      );
+    } catch { setSizes([defaultVariant('M', 10)]); setExistingImages([]); }
     setShowForm(true);
   };
 
@@ -185,11 +287,86 @@ export default function AdminProducts() {
     } catch { toast.error('Failed'); }
   };
 
-  const addSize = () => {
-    const used = sizes.map(s => s.size);
-    const next = SIZES.find(s => !used.includes(s));
-    if (!next) return toast.error('All sizes already added');
-    setSizes(prev => [...prev, { size: next, stock: 10 }]);
+  const addSize = (explicitSize) => {
+    const candidate = explicitSize ? String(explicitSize).trim() : customNewSize.trim();
+    const poolSizes = presetSizesForSystem(form.size_system);
+    const used = new Set(sizes.map(s => String(s.size).toUpperCase()));
+    const next = candidate || poolSizes.find(s => !used.has(s.toUpperCase()));
+    if (!next) return toast.error('All preset sizes added — type a custom size to add more');
+    if (used.has(next.toUpperCase())) return toast.error(`Size ${next} is already in the list`);
+    setSizes(prev => [...prev, defaultVariant(next, 10)]);
+    if (candidate) setCustomNewSize('');
+  };
+
+  const applyTemplateConfig = (templateId) => {
+    const tpl = sizeTemplates.find(t => String(t.id) === String(templateId));
+    if (!tpl) return;
+    setSizeSystemOverridden(true);
+    setForm(prev => ({
+      ...prev,
+      size_system: tpl.size_system || prev.size_system,
+      size_template_id: String(tpl.id),
+      size_guide_id: tpl.default_guide_id ? String(tpl.default_guide_id) : prev.size_guide_id,
+    }));
+    const existingMap = new Map(sizes.map(s => [String(s.size).toUpperCase(), s]));
+    const nextSizes = (tpl.sizes || []).map(sz => existingMap.get(String(sz).toUpperCase()) || defaultVariant(sz, 10));
+    setSizes(nextSizes.length ? nextSizes : [defaultVariant('M', 10)]);
+    toast.success(`Applied template: ${tpl.name}`);
+  };
+
+  const duplicateRowConfig = (rowIdx) => {
+    const src = sizes[rowIdx];
+    if (!src) return;
+    const suffix = prompt(`Enter new size label to duplicate ${src.size}'s stock, price & specs into:`, '');
+    if (!suffix || !suffix.trim()) return;
+    const clean = suffix.trim();
+    if (sizes.some(s => String(s.size).toUpperCase() === clean.toUpperCase())) {
+      return toast.error(`Size ${clean} already exists`);
+    }
+    setSizes(prev => [
+      ...prev,
+      {
+        ...defaultVariant(clean, src.stock),
+        extra_price: src.extra_price || 0,
+        weight_grams: src.weight_grams || '',
+        is_available: src.is_available !== false,
+        measurements: { ...(src.measurements || {}) },
+      },
+    ]);
+    toast.success(`Duplicated size configuration into ${clean}`);
+  };
+
+  const saveCurrentAsTemplate = async () => {
+    const name = prompt('Save current size list as reusable Size Template (enter template name):', `${form.title || 'Custom'} Sizes`);
+    if (!name || !name.trim()) return;
+    try {
+      const res = await api.post('/sizes/admin/templates', {
+        name: name.trim(),
+        size_system: form.size_system,
+        sizes: sizes.map(s => s.size),
+        default_guide_id: form.size_guide_id ? Number(form.size_guide_id) : null,
+      });
+      setSizeTemplates(prev => [...prev, res.data]);
+      setForm(prev => ({ ...prev, size_template_id: String(res.data.id) }));
+      toast.success(`Saved template "${res.data.name}"`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to save template');
+    }
+  };
+
+  const loadProductHistory = async () => {
+    if (!editProduct) return;
+    if (showInventoryHistory) {
+      setShowInventoryHistory(false);
+      return;
+    }
+    try {
+      const res = await api.get(`/sizes/admin/product/${editProduct.id}/history`);
+      setInventoryHistory(res.data || []);
+      setShowInventoryHistory(true);
+    } catch {
+      toast.error('Failed to load variant inventory history');
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -201,9 +378,23 @@ export default function AdminProducts() {
     setSaving(true);
     try {
       const fd = new FormData();
-      Object.entries(form).forEach(([k, v]) => { if (v !== '') fd.append(k, v); });
+      Object.entries(form).forEach(([k, v]) => {
+        if (v !== '' && v !== null && v !== undefined) fd.append(k, v);
+      });
       images.forEach(img => fd.append('images', img));
-      fd.append('sizes', JSON.stringify(sizes));
+      const cleanSizes = sizes.map((s, idx) => ({
+        id: s.id || undefined,
+        size: String(s.size).trim(),
+        stock: Math.max(0, Number(s.stock || 0)),
+        sku: s.sku ? String(s.sku).trim() : undefined,
+        barcode: s.barcode ? String(s.barcode).trim() : undefined,
+        extra_price: Number(s.extra_price || 0),
+        weight_grams: s.weight_grams !== '' && s.weight_grams !== null ? Number(s.weight_grams) : undefined,
+        is_available: s.is_available !== false,
+        sort_order: idx,
+        measurements: s.measurements || {},
+      }));
+      fd.append('sizes', JSON.stringify(cleanSizes));
 
       if (editProduct) {
         await api.put(`/admin/products/${editProduct.id}`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
@@ -250,10 +441,11 @@ export default function AdminProducts() {
               <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search products..."
                 style={{ ...inp, paddingLeft: 32, width: 200 }} />
             </div>
-            <select value={genderFilter} onChange={e => setGenderFilter(e.target.value)} style={{ ...inp, width: 120 }}>
-              <option value="">All Genders</option>
-              <option value="men">Men</option>
-              <option value="women">Women</option>
+            <select value={genderFilter} onChange={e => setGenderFilter(e.target.value)} style={{ ...inp, width: 140 }}>
+              <option value="">All Segments</option>
+              {(segments || []).map(seg => (
+                <option key={seg.slug} value={seg.slug}>{seg.label}</option>
+              ))}
               <option value="unisex">Unisex</option>
             </select>
             <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ ...inp, width: 130 }}>
@@ -340,7 +532,7 @@ export default function AdminProducts() {
                 <p style={{ fontSize: 13, color: dragOver ? '#c9a96e' : '#6b7280', fontWeight: 600, marginBottom: 4 }}>
                   {dragOver ? 'Drop images here' : 'Drag & drop images here'}
                 </p>
-                <p style={{ fontSize: 11, color: '#9ca3af' }}>or click "Upload" button above ?? Max {MAX_IMAGES} images ?? JPG, PNG, WEBP ?? {MAX_SIZE_MB}MB each</p>
+                <p style={{ fontSize: 11, color: '#9ca3af' }}>or click &quot;Upload&quot; button above &middot; Max {MAX_IMAGES} images &middot; JPG, PNG, WEBP &middot; {MAX_SIZE_MB}MB each</p>
               </div>
             )}
 
@@ -397,47 +589,363 @@ export default function AdminProducts() {
           {/* Fields */}
           <div className="form-grid-2">
             <div className="col-span-2">
-              <input required value={form.title} onChange={e => setForm(p => ({ ...p, title: e.target.value }))} placeholder="Product Title *" style={inp} />
+              <input
+                required
+                value={form.title}
+                onChange={e => setForm(p => ({ ...p, title: e.target.value }))}
+                onBlur={() => runAutoDetect(form.category_id, form.title)}
+                placeholder="Product Title *"
+                style={inp}
+              />
             </div>
             <div className="col-span-2">
               <textarea value={form.description} onChange={e => setForm(p => ({ ...p, description: e.target.value }))} placeholder="Description (optional)" rows={3} style={{ ...inp, resize: 'none' }} />
             </div>
-            <input required type="number" min="1" value={form.price} onChange={e => setForm(p => ({ ...p, price: e.target.value }))} placeholder="Price () *" style={inp} />
+            <input required type="number" min="1" value={form.price} onChange={e => setForm(p => ({ ...p, price: e.target.value }))} placeholder="Price (₹) *" style={inp} />
             <input type="number" min="0" max="90" value={form.discount_percent} onChange={e => setForm(p => ({ ...p, discount_percent: e.target.value }))} placeholder="Discount %" style={inp} />
             <div className="col-span-2">
-              <select value={form.category_id} onChange={e => setForm(p => ({ ...p, category_id: e.target.value }))} style={inp}>
+              <select
+                value={form.category_id}
+                onChange={e => {
+                  const val = e.target.value;
+                  setForm(p => ({ ...p, category_id: val }));
+                  runAutoDetect(val, form.title);
+                }}
+                style={inp}
+              >
                 <option value="">Select Category</option>
                 {categories.map(c => <option key={c.id} value={c.id}>{c.name}{c.gender ? ` (${c.gender})` : ''}</option>)}
               </select>
             </div>
             <div>
               <select value={form.gender} onChange={e => setForm(p => ({ ...p, gender: e.target.value }))} style={inp}>
-                <option value="men">Men</option>
-                <option value="women">Women</option>
+                {(segments || []).map(seg => (
+                  <option key={seg.slug} value={seg.slug}>{seg.label}</option>
+                ))}
                 <option value="unisex">Unisex</option>
               </select>
             </div>
           </div>
 
-          {/* Sizes */}
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: '#6b7280' }}>Sizes & Stock</span>
-              <button type="button" onClick={addSize} style={{ fontSize: 12, color: '#c9a96e', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 3 }}>
-                <Plus size={12} /> Add Size
+          {/* ── PRODUCT SIZE CONFIGURATION (Module 2 & 3) ── */}
+          <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, background: '#fcfbfa' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+              <div>
+                <h4 style={{ fontSize: 13, fontWeight: 700, color: '#111827', display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
+                  <Ruler size={15} color="#b45309" /> Product Size Configuration
+                </h4>
+                <p style={{ fontSize: 11.5, color: '#6b7280', margin: '3px 0 0' }}>
+                  Configure category-appropriate sizes, SKUs, EAN-13 barcodes, stock, weights & measurements.
+                </p>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {detectedHint && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 600, background: '#fef3c7', color: '#92400e', padding: '4px 10px', borderRadius: 999 }}>
+                    <Sparkles size={11} /> Auto: {detectedHint.size_system === 'numerical_waist' ? 'Numerical Waist' : detectedHint.size_system === 'custom' ? 'Custom Size' : 'Letter Sizes'} ({detectedHint.garment_group})
+                  </span>
+                )}
+                {editProduct && (
+                  <button type="button" onClick={loadProductHistory}
+                    style={{ fontSize: 11.5, fontWeight: 600, color: '#374151', background: '#fff', border: '1px solid #d1d5db', borderRadius: 8, padding: '6px 10px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <History size={12} /> {showInventoryHistory ? 'Hide History' : 'Inventory History'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Config Selectors */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 10, marginBottom: 14 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Size System (Overridable)</label>
+                <select
+                  value={form.size_system}
+                  onChange={e => {
+                    const sys = e.target.value;
+                    setSizeSystemOverridden(true);
+                    setForm(p => ({ ...p, size_system: sys }));
+                  }}
+                  style={inp}
+                >
+                  <option value="letter">Letter Sizes (XS – XXXXL)</option>
+                  <option value="numerical_waist">Numerical Waist (26 – 46)</option>
+                  <option value="custom">Custom / Free Size</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Apply Size Template</label>
+                <select
+                  value={form.size_template_id}
+                  onChange={e => applyTemplateConfig(e.target.value)}
+                  style={inp}
+                >
+                  <option value="">-- Choose Reusable Template --</option>
+                  {sizeTemplates.map(t => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.size_system === 'numerical_waist' ? 'Waist' : t.size_system === 'custom' ? 'Custom' : 'Letter'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Assigned Size Guide</label>
+                <select
+                  value={form.size_guide_id}
+                  onChange={e => setForm(p => ({ ...p, size_guide_id: e.target.value }))}
+                  style={inp}
+                >
+                  <option value="">Auto-match by Category</option>
+                  {sizeGuides.map(g => (
+                    <option key={g.id} value={g.id}>{g.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Fit Type</label>
+                <select
+                  value={form.fit_type}
+                  onChange={e => setForm(p => ({ ...p, fit_type: e.target.value }))}
+                  style={inp}
+                >
+                  {FIT_TYPES.map(ft => <option key={ft} value={ft}>{ft}</option>)}
+                </select>
+              </div>
+            </div>
+
+            {/* Quick Actions Bar */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <input
+                  value={customNewSize}
+                  onChange={e => setCustomNewSize(e.target.value)}
+                  placeholder={form.size_system === 'numerical_waist' ? 'Custom waist e.g. 31' : 'Custom size e.g. 3XL'}
+                  style={{ ...inp, width: 170, padding: '6px 10px', fontSize: 12 }}
+                />
+                <button type="button" onClick={() => addSize(customNewSize)}
+                  style={{ fontSize: 12, color: '#fff', background: '#111827', border: 'none', borderRadius: 8, padding: '7px 12px', cursor: 'pointer', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Plus size={12} /> Add Size
+                </button>
+                <button type="button" onClick={() => runAutoDetect(form.category_id, form.title, true)}
+                  style={{ fontSize: 11.5, color: '#92400e', background: '#fef3c7', border: '1px solid #fde68a', borderRadius: 8, padding: '6px 10px', cursor: 'pointer', fontWeight: 600 }}>
+                  Auto-Detect Sizes
+                </button>
+              </div>
+
+              <button type="button" onClick={saveCurrentAsTemplate}
+                style={{ fontSize: 11.5, color: '#374151', background: '#fff', border: '1px solid #d1d5db', borderRadius: 8, padding: '6px 10px', cursor: 'pointer', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <Copy size={12} /> Save Config as Template
               </button>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {sizes.map((s, i) => (
-                <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <select value={s.size} onChange={e => setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, size: e.target.value } : x))} style={{ ...inp, width: 80 }}>
-                    {SIZES.map(sz => <option key={sz} value={sz}>{sz}</option>)}
-                  </select>
-                  <input type="number" min="0" value={s.stock} onChange={e => setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, stock: e.target.value } : x))} placeholder="Stock" style={{ ...inp, flex: 1 }} />
-                  <button type="button" onClick={() => setSizes(prev => prev.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#f87171', display: 'flex', padding: 4 }}><X size={14} /></button>
-                </div>
-              ))}
+
+            {/* Variant Table */}
+            <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10, background: '#fff' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                <thead>
+                  <tr style={{ background: '#f9fafb', borderBottom: '1px solid #e5e7eb', color: '#4b5563', textAlign: 'left' }}>
+                    <th style={{ padding: '8px 10px', minWidth: 92 }}>Size</th>
+                    <th style={{ padding: '8px 8px', width: 76 }}>Stock</th>
+                    <th style={{ padding: '8px 8px', width: 96 }}>Status</th>
+                    <th style={{ padding: '8px 8px', minWidth: 110 }}>SKU (auto)</th>
+                    <th style={{ padding: '8px 8px', minWidth: 120 }}>Barcode (EAN-13)</th>
+                    <th style={{ padding: '8px 8px', width: 76 }}>+Price ₹</th>
+                    <th style={{ padding: '8px 8px', width: 72 }}>Wt (g)</th>
+                    <th style={{ padding: '8px 8px', width: 125 }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sizes.map((s, i) => {
+                    const presetList = presetSizesForSystem(form.size_system);
+                    const inPreset = presetList.includes(s.size);
+                    const measKeys = form.size_system === 'numerical_waist'
+                      ? ['waist', 'hip', 'inseam', 'outseam', 'thigh', 'leg_opening']
+                      : ['chest', 'shoulder', 'length', 'sleeve'];
+                    const isMeasOpen = expandedMeasureIdx === i;
+                    const outOfStock = Number(s.stock) <= 0 || s.is_available === false;
+                    return (
+                      <Fragment key={s.id || `var-${i}`}>
+                        <tr style={{ borderBottom: '1px solid #f3f4f6', opacity: s.is_available === false ? 0.6 : 1 }}>
+                          <td style={{ padding: '7px 8px' }}>
+                            {inPreset && form.size_system !== 'custom' ? (
+                              <select
+                                value={s.size}
+                                onChange={e => setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, size: e.target.value } : x))}
+                                style={{ ...inp, padding: '5px 8px', fontSize: 12, fontWeight: 700 }}
+                              >
+                                {presetList.map(sz => <option key={sz} value={sz}>{sz}</option>)}
+                              </select>
+                            ) : (
+                              <input
+                                value={s.size}
+                                onChange={e => setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, size: e.target.value } : x))}
+                                style={{ ...inp, padding: '5px 8px', fontSize: 12, fontWeight: 700 }}
+                              />
+                            )}
+                          </td>
+                          <td style={{ padding: '7px 6px' }}>
+                            <input
+                              type="number"
+                              min="0"
+                              value={s.stock}
+                              onChange={e => setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, stock: e.target.value } : x))}
+                              style={{ ...inp, padding: '5px 8px', fontSize: 12 }}
+                            />
+                          </td>
+                          <td style={{ padding: '7px 6px' }}>
+                            <button
+                              type="button"
+                              onClick={() => setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, is_available: !(x.is_available !== false) } : x))}
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 600,
+                                borderRadius: 6,
+                                padding: '4px 8px',
+                                border: '1px solid',
+                                cursor: 'pointer',
+                                borderColor: outOfStock ? '#fecaca' : '#bbf7d0',
+                                background: outOfStock ? '#fef2f2' : '#f0fdf4',
+                                color: outOfStock ? '#b91c1c' : '#15803d',
+                              }}
+                            >
+                              {s.is_available === false ? 'Disabled' : Number(s.stock) <= 0 ? 'Out of Stock' : 'Available'}
+                            </button>
+                          </td>
+                          <td style={{ padding: '7px 6px' }}>
+                            <input
+                              value={s.sku || ''}
+                              onChange={e => setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, sku: e.target.value } : x))}
+                              placeholder="Auto SKU"
+                              style={{ ...inp, padding: '5px 8px', fontSize: 11.5, fontFamily: 'monospace' }}
+                            />
+                          </td>
+                          <td style={{ padding: '7px 6px' }}>
+                            <input
+                              value={s.barcode || ''}
+                              onChange={e => setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, barcode: e.target.value } : x))}
+                              placeholder="Auto EAN-13"
+                              style={{ ...inp, padding: '5px 8px', fontSize: 11.5, fontFamily: 'monospace' }}
+                            />
+                          </td>
+                          <td style={{ padding: '7px 6px' }}>
+                            <input
+                              type="number"
+                              value={s.extra_price ?? 0}
+                              onChange={e => setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, extra_price: e.target.value } : x))}
+                              placeholder="0"
+                              style={{ ...inp, padding: '5px 8px', fontSize: 12 }}
+                            />
+                          </td>
+                          <td style={{ padding: '7px 6px' }}>
+                            <input
+                              type="number"
+                              min="0"
+                              value={s.weight_grams ?? ''}
+                              onChange={e => setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, weight_grams: e.target.value } : x))}
+                              placeholder="g"
+                              style={{ ...inp, padding: '5px 8px', fontSize: 12 }}
+                            />
+                          </td>
+                          <td style={{ padding: '7px 8px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <button
+                                type="button"
+                                onClick={() => setExpandedMeasureIdx(isMeasOpen ? null : i)}
+                                title="Size Measurements (inches)"
+                                style={{ fontSize: 10.5, padding: '4px 7px', borderRadius: 6, border: '1px solid #e5e7eb', background: isMeasOpen ? '#111827' : '#fff', color: isMeasOpen ? '#fff' : '#374151', cursor: 'pointer', fontWeight: 600 }}
+                              >
+                                Specs
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => duplicateRowConfig(i)}
+                                title="Duplicate size config"
+                                style={{ padding: 4, borderRadius: 6, border: '1px solid #e5e7eb', background: '#fff', color: '#4b5563', cursor: 'pointer', display: 'flex' }}
+                              >
+                                <Copy size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSizes(prev => prev.filter((_, idx) => idx !== i))}
+                                title="Remove size"
+                                style={{ padding: 4, borderRadius: 6, border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer', display: 'flex' }}
+                              >
+                                <X size={13} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                        {isMeasOpen && (
+                          <tr key={`meas-${i}`} style={{ background: '#fafafa', borderBottom: '1px solid #e5e7eb' }}>
+                            <td colSpan={8} style={{ padding: '10px 12px' }}>
+                              <div style={{ fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 6 }}>
+                                Actual Garment Measurements for Size {s.size} (inches) — optional override over Size Guide:
+                              </div>
+                              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                {measKeys.map(k => (
+                                  <div key={k} style={{ minWidth: 100 }}>
+                                    <label style={{ display: 'block', fontSize: 10, color: '#6b7280', textTransform: 'capitalize', marginBottom: 2 }}>{k.replace('_', ' ')}</label>
+                                    <input
+                                      type="number"
+                                      step="0.1"
+                                      value={s.measurements?.[k] ?? ''}
+                                      onChange={e => {
+                                        const val = e.target.value;
+                                        setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, measurements: { ...(x.measurements || {}), [k]: val === '' ? undefined : Number(val) } } : x));
+                                      }}
+                                      placeholder="in"
+                                      style={{ ...inp, padding: '4px 8px', fontSize: 12, width: 92 }}
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
+
+            {showInventoryHistory && editProduct && (
+              <div style={{ marginTop: 12, border: '1px solid #e5e7eb', borderRadius: 10, background: '#fff', padding: 12 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#111827', marginBottom: 8 }}>Recent Size Inventory Movements</div>
+                {!inventoryHistory.length ? (
+                  <p style={{ fontSize: 11.5, color: '#6b7280', margin: 0 }}>No variant stock changes recorded yet.</p>
+                ) : (
+                  <div style={{ maxHeight: 170, overflowY: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5 }}>
+                      <thead>
+                        <tr style={{ borderBottom: '1px solid #e5e7eb', color: '#6b7280', textAlign: 'left' }}>
+                          <th style={{ padding: '4px 6px' }}>Size</th>
+                          <th style={{ padding: '4px 6px' }}>SKU</th>
+                          <th style={{ padding: '4px 6px' }}>Change</th>
+                          <th style={{ padding: '4px 6px' }}>Stock</th>
+                          <th style={{ padding: '4px 6px' }}>Reason</th>
+                          <th style={{ padding: '4px 6px' }}>Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {inventoryHistory.map(h => (
+                          <tr key={h.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                            <td style={{ padding: '4px 6px', fontWeight: 700 }}>{h.size}</td>
+                            <td style={{ padding: '4px 6px', fontFamily: 'monospace' }}>{h.sku || '—'}</td>
+                            <td style={{ padding: '4px 6px', fontWeight: 700, color: h.change_qty >= 0 ? '#15803d' : '#b91c1c' }}>
+                              {h.change_qty >= 0 ? `+${h.change_qty}` : h.change_qty}
+                            </td>
+                            <td style={{ padding: '4px 6px' }}>{h.stock_before} → {h.stock_after}</td>
+                            <td style={{ padding: '4px 6px' }}>{h.reason}{h.reference_id ? ` (${h.reference_id})` : ''}</td>
+                            <td style={{ padding: '4px 6px', color: '#6b7280' }}>{new Date(h.created_at).toLocaleString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'flex', gap: 10 }}>
@@ -497,8 +1005,8 @@ export default function AdminProducts() {
                   <td style={{ padding: '10px 14px', color: '#6b7280', whiteSpace: 'nowrap', fontSize: 12 }}>{p.category_name || '—'}</td>
                   {/* Gender */}
                   <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
-                    <span style={{ padding: '3px 8px', borderRadius: 100, fontSize: 10, fontWeight: 600, background: p.gender === 'women' ? '#fce7f3' : p.gender === 'unisex' ? '#e0f2fe' : '#f0fdf4', color: p.gender === 'women' ? '#be185d' : p.gender === 'unisex' ? '#0369a1' : '#15803d' }}>
-                      {p.gender === 'women' ? 'Women' : p.gender === 'unisex' ? 'Unisex' : 'Men'}
+                    <span style={{ padding: '3px 8px', borderRadius: 100, fontSize: 10, fontWeight: 600, textTransform: 'capitalize', background: p.gender === 'women' ? '#fce7f3' : p.gender === 'men' ? '#f0fdf4' : '#e0f2fe', color: p.gender === 'women' ? '#be185d' : p.gender === 'men' ? '#15803d' : '#0369a1' }}>
+                      {(segments || []).find(s => s.slug === p.gender)?.label || p.gender || 'Men'}
                     </span>
                   </td>
                   {/* Price */}

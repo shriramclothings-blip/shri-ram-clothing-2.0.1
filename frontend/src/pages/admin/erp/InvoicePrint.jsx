@@ -66,7 +66,14 @@ export default function InvoicePrint({ layout = 'A4', sale, items = [], business
       <div id="invoice-print-root">
         {/* Header */}
         <div className="inv-header">
-          {settings.logo_url && <img src={settings.logo_url} alt="logo" className="inv-logo" />}
+          {(settings.logo_url || '/logo-dark.png') && (
+            <img
+              src={settings.logo_url || '/logo-dark.png'}
+              alt="Shri Ram Clothings"
+              className="inv-logo"
+              style={{ maxWidth: 150, maxHeight: 46, objectFit: 'contain', margin: '0 auto 6px', display: 'block' }}
+            />
+          )}
           <div className="inv-biz-name">{business?.name || 'Shri Ram Clothings'}</div>
           {business?.address && <div className="inv-biz-sub">{business.address}</div>}
           {business?.phone   && <div className="inv-biz-sub"> {business.phone}</div>}

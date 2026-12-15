@@ -4,17 +4,21 @@ import AdminSections from './AdminSections';
 import AdminReels from './AdminReels';
 import AdminHpSettings from './AdminHpSettings';
 import AdminCategorySettings from './AdminCategorySettings';
+import AdminVisualBuilder from './AdminVisualBuilder';
+import AdminMediaLibrary from './AdminMediaLibrary';
 
 const TABS = [
-  { key: 'banners',    label: '🖼️ Banners' },
-  { key: 'sections',   label: '📐 Sections' },
-  { key: 'reels',      label: '🎬 Reels' },
-  { key: 'categories', label: '🗂️ Categories' },
-  { key: 'settings',   label: '⚙️ Settings' },
+  { key: 'builder',    label: 'Visual Builder (Drag & Drop)' },
+  { key: 'banners',    label: 'Banners & Sliders' },
+  { key: 'sections',   label: 'Sections (Live)' },
+  { key: 'reels',      label: 'Reels' },
+  { key: 'media',      label: 'Media Library' },
+  { key: 'categories', label: 'Categories & Segments' },
+  { key: 'settings',   label: 'Settings' },
 ];
 
 export default function AdminHomepage() {
-  const [tab, setTab] = useState('banners');
+  const [tab, setTab] = useState('builder');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -34,9 +38,11 @@ export default function AdminHomepage() {
       </div>
 
       {/* Tab content */}
+      {tab === 'builder'    && <AdminVisualBuilder />}
       {tab === 'banners'    && <AdminBanners />}
       {tab === 'sections'   && <AdminSections />}
       {tab === 'reels'      && <AdminReels />}
+      {tab === 'media'      && <AdminMediaLibrary />}
       {tab === 'categories' && <AdminCategorySettings />}
       {tab === 'settings'   && <AdminHpSettings />}
     </div>

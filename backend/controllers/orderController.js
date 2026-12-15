@@ -9,6 +9,7 @@ const { sellerNewOrder } = require('../services/sellerEmailTemplates');
 const { sendOrderConfirmation, sendOrderShipped, sendOrderDelivered, sendOrderCancelled } = require('../utils/whatsappNotifications');
 const { getOrCreateTrackingLink, getTrackingUrl } = require('../services/orderTrackingService');
 const { sendInvoiceAutomatically } = require('../services/automaticInvoiceDelivery');
+const { adjustVariantStock } = require('../services/SizeManagementService');
 
 // ── Monitor helper ────────────────────────────────────────────────────────────
 const emitOrderEvent = (label, detail, level = 'success', meta = {}) => {
@@ -125,8 +126,20 @@ const createPaytmInitiate = async (req, res) => {
 
     // Update coupon usage only after successful payment to avoid false increments
 
-    // Clear cart
+    // Clear cart & record outfit purchase analytics if applicable
+    const cartComboRes = await client.query(
+      `SELECT DISTINCT product_id, combo_group_id, combo_discount_percent FROM src_cart WHERE user_id=$1 AND combo_group_id IS NOT NULL`,
+      [req.user.id]
+    ).catch(() => ({ rows: [] }));
     await client.query('DELETE FROM src_cart WHERE user_id=$1', [req.user.id]);
+
+    if (cartComboRes.rows.length > 0) {
+      await client.query(
+        `INSERT INTO src_recommendation_events (event_type, source_product_id, section_key, user_id, revenue_amount, metadata)
+         VALUES ('outfit_purchase', $1, 'complete_look', $2, $3, $4::jsonb)`,
+        [cartComboRes.rows[0].product_id, req.user.id, Number(total || 0), JSON.stringify({ order_id: orderId, combos: cartComboRes.rows })]
+      ).catch(() => {});
+    }
 
     await client.query('COMMIT');
 
@@ -220,10 +233,14 @@ const placeOrder = async (req, res) => {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
         [order.id, item.product_id, item.variant_id, item.title, item.size, item.price, item.quantity, item.image_url]
       );
-      await client.query(
-        'UPDATE src_product_variants SET stock=stock-$1 WHERE id=$2 AND stock>=$1',
-        [item.quantity, item.variant_id]
-      );
+      await adjustVariantStock(client, {
+        variantId: item.variant_id,
+        delta: -Number(item.quantity),
+        reason: 'order_placed',
+        referenceType: 'order',
+        referenceId: order.order_id,
+        actorId: req.user?.id || null,
+      });
     }
 
     // Update coupon usage
@@ -231,8 +248,20 @@ const placeOrder = async (req, res) => {
       await client.query('UPDATE src_coupons SET used_count=used_count+1 WHERE code=$1', [coupon_code]);
     }
 
-    // Clear cart
+    // Clear cart & record outfit purchase analytics if applicable
+    const cartComboRes = await client.query(
+      `SELECT DISTINCT product_id, combo_group_id, combo_discount_percent FROM src_cart WHERE user_id=$1 AND combo_group_id IS NOT NULL`,
+      [req.user.id]
+    ).catch(() => ({ rows: [] }));
     await client.query('DELETE FROM src_cart WHERE user_id=$1', [req.user.id]);
+
+    if (cartComboRes.rows.length > 0) {
+      await client.query(
+        `INSERT INTO src_recommendation_events (event_type, source_product_id, section_key, user_id, revenue_amount, metadata)
+         VALUES ('outfit_purchase', $1, 'complete_look', $2, $3, $4::jsonb)`,
+        [cartComboRes.rows[0].product_id, req.user.id, Number(total || 0), JSON.stringify({ order_id: orderId, combos: cartComboRes.rows })]
+      ).catch(() => {});
+    }
 
     // Notification
     await client.query(
@@ -376,7 +405,14 @@ const paytmCallback = async (req, res) => {
         // Reduce stock for order items
         const itemsRes = await client.query('SELECT * FROM src_order_items WHERE order_id=$1', [order.id]);
         for (const item of itemsRes.rows) {
-          await client.query('UPDATE src_product_variants SET stock=stock-$1 WHERE id=$2 AND stock>=$1', [item.quantity, item.variant_id]);
+          await adjustVariantStock(client, {
+            variantId: item.variant_id,
+            delta: -Number(item.quantity),
+            reason: 'paytm_order_paid',
+            referenceType: 'order',
+            referenceId: order.order_id,
+            actorId: order.user_id || null,
+          });
         }
 
         // Update coupon usage

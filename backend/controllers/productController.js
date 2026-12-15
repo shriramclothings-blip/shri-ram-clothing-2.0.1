@@ -1,8 +1,36 @@
 ﻿﻿const { pool } = require('../config/db');
 const { cached, invalidate, CACHE } = require('../services/cacheService');
+const { getResolvedCategorySettings } = require('./homepageController');
+const { inferProductAttributes } = require('../services/ColourCompatibilityService');
+const {
+  sortVariants,
+  resolveProductSizeSystem,
+  detectSizeConfiguration,
+  inferGarmentGroup,
+  getEffectiveSizeGuide,
+  syncProductVariants,
+} = require('../services/SizeManagementService');
+
+async function getDisabledGendersList(req) {
+  if (req.query.include_disabled === 'true') return [];
+  const cs = await getResolvedCategorySettings(req.tenant?.business_id || null);
+  const disabled = new Set();
+  if (!cs.men_enabled) disabled.add('men');
+  if (!cs.women_enabled) disabled.add('women');
+  for (const seg of cs.segments || []) {
+    if (seg && seg.enabled === false && seg.slug) disabled.add(String(seg.slug).toLowerCase());
+  }
+  return [...disabled];
+}
 
 const getProducts = async (req, res) => {
   const { search, category, page = 1, limit = 12, featured, trending, sort = 'newest', seller, gender } = req.query;
+  const disabledGenders = await getDisabledGendersList(req);
+  const normalizedGender = gender ? String(gender).trim().toLowerCase() : '';
+  if (normalizedGender && disabledGenders.includes(normalizedGender)) {
+    return res.json({ products: [], total: 0, page: Number(page), limit: Number(limit), segment_disabled: true });
+  }
+
   const offset = (page - 1) * limit;
   const conditions = [`p.status = 'approved'`, `p.deleted_at IS NULL`];
   const values = [];
@@ -13,12 +41,21 @@ const getProducts = async (req, res) => {
   if (featured === 'true') { conditions.push(`p.is_featured = TRUE`); }
   if (trending === 'true') { conditions.push(`p.is_trending = TRUE`); }
   if (seller) { conditions.push(`p.seller_id = $${idx}`); values.push(seller); idx++; }
-  if (gender) { conditions.push(`p.gender = $${idx}`); values.push(gender); idx++; }
+  if (normalizedGender) { conditions.push(`LOWER(p.gender) = $${idx}`); values.push(normalizedGender); idx++; }
+  if (disabledGenders.length > 0) {
+    conditions.push(`(p.gender IS NULL OR LOWER(p.gender) != ALL($${idx}))`);
+    values.push(disabledGenders);
+    idx++;
+    conditions.push(`(c.gender IS NULL OR LOWER(c.gender) != ALL($${idx}))`);
+    values.push(disabledGenders);
+    idx++;
+  }
 
   const orderMap = { newest: 'p.created_at DESC', oldest: 'p.created_at ASC', price_asc: 'p.price ASC', price_desc: 'p.price DESC', popular: 'p.views DESC' };
   const orderBy = orderMap[sort] || 'p.created_at DESC';
 
-  const where = conditions.join(' AND ');  const _cacheKey = `products:list:${category||''}:${search||''}:${featured||''}:${trending||''}:${seller||''}:${gender||''}:${sort}:${page}:${limit}`;
+  const where = conditions.join(' AND ');
+  const _cacheKey = `products:list:${category||''}:${search||''}:${featured||''}:${trending||''}:${seller||''}:${normalizedGender||''}:${disabledGenders.join(',')}:${sort}:${page}:${limit}`;
   try {
     const data = await cached(_cacheKey, CACHE.SHORT, async () => {
       const countRes = await pool.query(
@@ -64,21 +101,51 @@ const getProduct = async (req, res) => {
     if (!result.rows.length) return res.status(404).json({ message: 'Product not found' });
     const product = result.rows[0];
 
-    const [images, variants, reviews] = await Promise.all([
+    const [images, variantsRes, reviews] = await Promise.all([
       pool.query('SELECT * FROM src_product_images WHERE product_id=$1 ORDER BY is_primary DESC, sort_order ASC', [product.id]),
-      pool.query('SELECT * FROM src_product_variants WHERE product_id=$1 ORDER BY CASE size WHEN \'XS\' THEN 1 WHEN \'S\' THEN 2 WHEN \'M\' THEN 3 WHEN \'L\' THEN 4 WHEN \'XL\' THEN 5 WHEN \'XXL\' THEN 6 ELSE 7 END', [product.id]),
+      pool.query('SELECT * FROM src_product_variants WHERE product_id=$1', [product.id]),
       pool.query(`SELECT r.*, u.name as user_name, u.avatar_url FROM src_reviews r JOIN src_users u ON r.user_id=u.id WHERE r.product_id=$1 AND r.is_hidden=FALSE ORDER BY r.is_pinned DESC, r.created_at DESC LIMIT 20`, [product.id]),
     ]);
 
+    const sortedVariants = sortVariants(variantsRes.rows);
+    const size_system = resolveProductSizeSystem(product, sortedVariants);
+    const garment_group = inferGarmentGroup(product.category_slug, product.category_name, product.title);
+    const size_guide = await getEffectiveSizeGuide(product, sortedVariants);
+
     await pool.query('UPDATE src_products SET views=views+1 WHERE id=$1', [product.id]);
-    res.json({ ...product, images: images.rows, variants: variants.rows, reviews: reviews.rows });
+    const attrs = inferProductAttributes(product);
+    res.json({
+      ...product,
+      size_system,
+      garment_group,
+      fit_type: product.fit_type || 'Regular Fit',
+      size_guide,
+      images: images.rows,
+      variants: sortedVariants,
+      reviews: reviews.rows,
+      available_colours: attrs.available_colours,
+      colour_attributes: {
+        primary_colour: attrs.primary_colour,
+        secondary_colour: attrs.secondary_colour,
+        colour_family: attrs.colour_family,
+        hex_colour: attrs.hex_colour,
+        colour_temperature: attrs.colour_temperature,
+        pattern: attrs.pattern,
+        fabric: attrs.fabric,
+        style: attrs.style,
+        occasion: attrs.occasion,
+      },
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
 };
 
 const createProduct = async (req, res) => {
-  const { title, description, price, discount_percent = 0, category_id, sizes, gender = 'men' } = req.body;
+  const {
+    title, description, price, discount_percent = 0, category_id, sizes, gender = 'men',
+    size_system, size_template_id, size_guide_id, fit_type, custom_size_guide,
+  } = req.body;
   if (!title || !price) return res.status(400).json({ message: 'Title and price are required' });
   if (!req.files?.length) return res.status(400).json({ message: 'At least one image is required' });
 
@@ -88,10 +155,36 @@ const createProduct = async (req, res) => {
 
   try {
     const status = isAdminRole ? 'approved' : 'pending';
+    let resolvedSizeSystem = size_system || null;
+    const parsedSizesPre = sizes ? (typeof sizes === 'string' ? JSON.parse(sizes) : sizes) : [];
+    if (!resolvedSizeSystem) {
+      let catSlug = '', catName = '';
+      if (category_id) {
+        const cr = await pool.query('SELECT slug, name FROM src_categories WHERE id=$1 LIMIT 1', [category_id]);
+        if (cr.rows.length) { catSlug = cr.rows[0].slug; catName = cr.rows[0].name; }
+      }
+      resolvedSizeSystem = detectSizeConfiguration({
+        categorySlug: catSlug,
+        categoryName: catName,
+        title,
+        existingVariants: parsedSizesPre,
+      }).size_system;
+    }
+
+    const parsedCustomGuide = custom_size_guide
+      ? (typeof custom_size_guide === 'string' ? JSON.parse(custom_size_guide) : custom_size_guide)
+      : null;
+
     const result = await pool.query(
-      `INSERT INTO src_products (title, description, price, discount_percent, category_id, seller_id, status, gender)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [title, description, price, discount_percent, category_id || null, req.user.id, status, gender]
+      `INSERT INTO src_products
+         (title, description, price, discount_percent, category_id, seller_id, status, gender,
+          size_system, size_template_id, size_guide_id, fit_type, custom_size_guide)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+      [
+        title, description, price, discount_percent, category_id || null, req.user.id, status, gender,
+        resolvedSizeSystem, size_template_id || null, size_guide_id || null, fit_type || 'Regular Fit',
+        parsedCustomGuide ? JSON.stringify(parsedCustomGuide) : null,
+      ]
     );
     const product = result.rows[0];
 
@@ -103,20 +196,42 @@ const createProduct = async (req, res) => {
       );
     }
 
-    // Insert size variants
-    if (sizes) {
-      const parsedSizes = typeof sizes === 'string' ? JSON.parse(sizes) : sizes;
-      for (const s of parsedSizes) {
-        await pool.query(
-          'INSERT INTO src_product_variants (product_id, size, stock, extra_price) VALUES ($1,$2,$3,$4)',
-          [product.id, s.size, s.stock || 0, s.extra_price || 0]
-        );
+    // Insert size variants cleanly with SKU, barcode, weight, availability & measurements
+    if (parsedSizesPre.length) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await syncProductVariants(client, product, parsedSizesPre, {
+          actorId: req.user?.id || null,
+          reason: 'product_created',
+          businessId: req.user?.business_id || null,
+        });
+        await client.query('COMMIT');
+      } catch (varErr) {
+        await client.query('ROLLBACK');
+        throw varErr;
+      } finally {
+        client.release();
       }
     }
+
+    // Auto-classify structured colour & fashion attributes on creation
+    try {
+      const attrs = inferProductAttributes({ title, description, gender });
+      await pool.query(
+        `UPDATE src_products SET primary_colour=$1, secondary_colour=$2, colour_family=$3, hex_colour=$4,
+           rgb_value=$5::jsonb, hsl_value=$6::jsonb, colour_temperature=$7, pattern=$8, fabric=$9, style=$10, occasion=$11, available_colours=$12::jsonb
+         WHERE id=$13`,
+        [attrs.primary_colour, attrs.secondary_colour, attrs.colour_family, attrs.hex_colour,
+         JSON.stringify(attrs.rgb_value), JSON.stringify(attrs.hsl_value), attrs.colour_temperature,
+         attrs.pattern, attrs.fabric, attrs.style, attrs.occasion, JSON.stringify(attrs.available_colours), product.id]
+      );
+    } catch { /* non-blocking */ }
 
     // Clear product list cache (all pages, filters)
     await invalidate('products:*');
     await invalidate('categories:*');
+    await invalidate('rec:catalog:*');
 
     res.status(201).json({ ...product, message: status === 'pending' ? 'Product submitted for review' : 'Product published' });
   } catch (err) {
@@ -127,7 +242,11 @@ const createProduct = async (req, res) => {
 const ADMIN_ROLES = ['admin', 'super_admin', 'business_owner', 'store_admin', 'store_manager'];
 
 const updateProduct = async (req, res) => {
-  const { title, description, price, discount_percent, category_id, sizes, is_featured, is_trending, status, admin_message, gender } = req.body;
+  const {
+    title, description, price, discount_percent, category_id, sizes,
+    is_featured, is_trending, status, admin_message, gender,
+    size_system, size_template_id, size_guide_id, fit_type, custom_size_guide,
+  } = req.body;
   try {
     const existing = await pool.query('SELECT * FROM src_products WHERE id=$1', [req.params.id]);
     if (!existing.rows.length) return res.status(404).json({ message: 'Product not found' });
@@ -139,12 +258,23 @@ const updateProduct = async (req, res) => {
 
     const fields = [], values = [];
     let idx = 1;
-    if (title)                         { fields.push(`title=$${idx++}`);             values.push(title); }
-    if (description !== undefined)     { fields.push(`description=$${idx++}`);       values.push(description); }
-    if (price)                         { fields.push(`price=$${idx++}`);             values.push(price); }
-    if (discount_percent !== undefined){ fields.push(`discount_percent=$${idx++}`);  values.push(discount_percent); }
-    if (category_id !== undefined)     { fields.push(`category_id=$${idx++}`);       values.push(category_id || null); }
-    if (gender !== undefined)          { fields.push(`gender=$${idx++}`);            values.push(gender); }
+    if (title)                           { fields.push(`title=$${idx++}`);             values.push(title); }
+    if (description !== undefined)       { fields.push(`description=$${idx++}`);       values.push(description); }
+    if (price)                           { fields.push(`price=$${idx++}`);             values.push(price); }
+    if (discount_percent !== undefined)  { fields.push(`discount_percent=$${idx++}`);  values.push(discount_percent); }
+    if (category_id !== undefined)       { fields.push(`category_id=$${idx++}`);       values.push(category_id || null); }
+    if (gender !== undefined)            { fields.push(`gender=$${idx++}`);            values.push(gender); }
+    if (size_system !== undefined)       { fields.push(`size_system=$${idx++}`);       values.push(size_system || null); }
+    if (size_template_id !== undefined)  { fields.push(`size_template_id=$${idx++}`);  values.push(size_template_id || null); }
+    if (size_guide_id !== undefined)     { fields.push(`size_guide_id=$${idx++}`);     values.push(size_guide_id || null); }
+    if (fit_type !== undefined)          { fields.push(`fit_type=$${idx++}`);          values.push(fit_type || 'Regular Fit'); }
+    if (custom_size_guide !== undefined) {
+      const parsedCustom = custom_size_guide
+        ? (typeof custom_size_guide === 'string' ? JSON.parse(custom_size_guide) : custom_size_guide)
+        : null;
+      fields.push(`custom_size_guide=$${idx++}`);
+      values.push(parsedCustom ? JSON.stringify(parsedCustom) : null);
+    }
     // Admin-only fields — available to all admin roles
     if (isAdmin) {
       if (is_featured !== undefined)   { fields.push(`is_featured=$${idx++}`);       values.push(is_featured); }
@@ -163,6 +293,7 @@ const updateProduct = async (req, res) => {
     } else {
       result = await pool.query('SELECT * FROM src_products WHERE id=$1', [req.params.id]);
     }
+    const updatedProduct = result.rows[0];
 
     // Replace images if new ones uploaded
     if (req.files && req.files.length > 0) {
@@ -175,24 +306,35 @@ const updateProduct = async (req, res) => {
       }
     }
 
-    // Replace size variants if provided
-    if (sizes) {
+    // Synchronize size variants safely without destroying existing variant_ids or order references
+    let syncedVariants;
+    if (sizes !== undefined) {
       const parsedSizes = typeof sizes === 'string' ? JSON.parse(sizes) : sizes;
-      if (parsedSizes.length > 0) {
-        await pool.query('DELETE FROM src_product_variants WHERE product_id=$1', [req.params.id]);
-        for (const s of parsedSizes) {
-          await pool.query(
-            'INSERT INTO src_product_variants (product_id, size, stock, extra_price) VALUES ($1,$2,$3,$4)',
-            [req.params.id, s.size, s.stock || 0, s.extra_price || 0]
-          );
+      if (Array.isArray(parsedSizes) && parsedSizes.length > 0) {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          syncedVariants = await syncProductVariants(client, updatedProduct, parsedSizes, {
+            actorId: req.user?.id || null,
+            reason: 'product_updated',
+            businessId: req.user?.business_id || null,
+          });
+          await client.query('COMMIT');
+        } catch (varErr) {
+          await client.query('ROLLBACK');
+          throw varErr;
+        } finally {
+          client.release();
         }
       }
     }
 
     // Clear product list cache
     await invalidate('products:*');
+    await invalidate('categories:*');
+    await invalidate('rec:catalog:*');
 
-    res.json(result.rows[0]);
+    res.json({ ...updatedProduct, ...(syncedVariants ? { variants: syncedVariants } : {}) });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -272,23 +414,38 @@ const getProductReviews = async (req, res) => {
 
 const getCategories = async (req, res) => {
   const { gender } = req.query;
-  const cacheKey = `categories:${gender || 'all'}`;
+  const disabledGenders = await getDisabledGendersList(req);
+  const normalizedGender = gender ? String(gender).trim().toLowerCase() : '';
+  if (normalizedGender && disabledGenders.includes(normalizedGender)) {
+    return res.json([]);
+  }
+  const cacheKey = `categories:${normalizedGender || 'all'}:${disabledGenders.join(',')}`;
   try {
     const data = await cached(cacheKey, CACHE.LONG, async () => {
       const conditions = ['c.is_active=TRUE'];
       const values = [];
       let idx = 1;
-      if (gender) {
-        conditions.push(`(c.gender = $${idx} OR c.gender IS NULL)`);
-        values.push(gender);
+      if (normalizedGender) {
+        conditions.push(`(LOWER(c.gender) = $${idx} OR c.gender IS NULL)`);
+        values.push(normalizedGender);
         idx++;
       }
+      if (disabledGenders.length > 0) {
+        conditions.push(`(c.gender IS NULL OR LOWER(c.gender) != ALL($${idx}))`);
+        values.push(disabledGenders);
+        idx++;
+      }
+      const productJoinExtra = disabledGenders.length > 0
+        ? ` AND (p.gender IS NULL OR LOWER(p.gender) != ALL($${idx}))`
+        : '';
+      if (disabledGenders.length > 0) values.push(disabledGenders);
+
       const where = conditions.join(' AND ');
       const result = await pool.query(
         `SELECT c.*, COUNT(p.id) as product_count
          FROM src_categories c
-         LEFT JOIN src_products p ON p.category_id=c.id AND p.status='approved' AND p.deleted_at IS NULL
-         WHERE ${where} GROUP BY c.id ORDER BY c.sort_order ASC`,
+         LEFT JOIN src_products p ON p.category_id=c.id AND p.status='approved' AND p.deleted_at IS NULL${productJoinExtra}
+         WHERE ${where} GROUP BY c.id ORDER BY c.sort_order ASC, c.id ASC`,
         values
       );
       return result.rows;

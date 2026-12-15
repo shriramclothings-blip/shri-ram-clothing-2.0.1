@@ -208,6 +208,8 @@ router.delete('/cloud/files/:id', ...guard, cloud.trashFile);
 router.put('/cloud/files/:id/restore', ...guard, cloud.restoreFile);
 router.get('/cloud/analytics', ...guard, cloud.getAnalytics);
 router.get('/cloud/upload-signature', ...guard, cloud.getUploadSignature);
+router.get('/cloud/library', ...guard, cloud.getUnifiedLibrary);
+router.delete('/cloud/library/:id', ...guard, cloud.deleteLibraryAsset);
 
 // ── Account Recovery (admin-side) ────────────────────────────────────────────
 const recovery = require('../controllers/adminRecoveryController');

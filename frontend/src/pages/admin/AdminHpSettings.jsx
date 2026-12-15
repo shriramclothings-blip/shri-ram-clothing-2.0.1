@@ -30,10 +30,24 @@ const FOOTER_FIELDS = [
 ];
 
 export default function AdminHpSettings() {
-  const { fetchSettings } = useSiteSettings();
+  const { categorySettings, fetchSettings } = useSiteSettings();
   const [settings, setSettings] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [togglingSeg, setTogglingSeg] = useState(false);
+
+  const toggleVisibility = async (key, nextVal) => {
+    setTogglingSeg(true);
+    try {
+      await api.put('/homepage/admin/category-settings', { ...(categorySettings || {}), [key]: nextVal });
+      await fetchSettings();
+      toast.success(`${key === 'men_enabled' ? "Men's" : "Women's"} collection turned ${nextVal ? 'ON' : 'OFF'} site-wide`);
+    } catch {
+      toast.error('Failed to update segment visibility');
+    } finally {
+      setTogglingSeg(false);
+    }
+  };
 
   useEffect(() => {
     api.get('/homepage/admin/settings')
@@ -63,6 +77,37 @@ export default function AdminHpSettings() {
 
   return (
     <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+
+      {/* Quick Storefront Collection Visibility */}
+      <div style={{ background: '#fff', borderRadius: 14, border: '1px solid #f3f4f6', padding: 20 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: '#111827', marginBottom: 4 }}>Storefront Collection Visibility</div>
+        <div style={{ fontSize: 12, color: '#9ca3af', marginBottom: 14 }}>
+          Enable or disable Men&apos;s and Women&apos;s collections across Navbar, Homepage, Shop &amp; Footer. Manage custom segments under the Categories &amp; Segments tab.
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+          {[
+            { key: 'men_enabled', label: "Men's Category", on: categorySettings?.men_enabled !== false },
+            { key: 'women_enabled', label: "Women's Category", on: categorySettings?.women_enabled !== false },
+          ].map(item => (
+            <button
+              key={item.key}
+              type="button"
+              disabled={togglingSeg}
+              onClick={() => toggleVisibility(item.key, !item.on)}
+              style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px',
+                borderRadius: 10, border: `1.5px solid ${item.on ? '#bbf7d0' : '#e5e7eb'}`,
+                background: item.on ? '#f0fdf4' : '#f9fafb', cursor: togglingSeg ? 'wait' : 'pointer',
+              }}
+            >
+              <span style={{ fontSize: 13, fontWeight: 700, color: '#111827' }}>{item.label}</span>
+              <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 100, background: item.on ? '#16a34a' : '#9ca3af', color: '#fff' }}>
+                {item.on ? 'ON' : 'OFF'}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
 
       {/* Hero Section */}
       <div style={{ background: '#fff', borderRadius: 14, border: '1px solid #f3f4f6', padding: 20 }}>

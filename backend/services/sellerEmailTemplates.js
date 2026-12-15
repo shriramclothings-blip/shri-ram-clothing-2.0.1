@@ -11,10 +11,12 @@ const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL              || 'support@shriram
 
 // ─── Shared primitives ───────────────────────────────────────────────────────
 
+const LOGO_LIGHT_URL = 'https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png';
+
 const header = () => `
-<div style="background:#1e1b18;padding:28px 32px;text-align:center;border-bottom:2px solid #c9a96e">
-  <div style="font-family:Georgia,serif;font-weight:600;font-size:22px;letter-spacing:0.22em;color:#faf7f2;text-transform:uppercase">Shri Ram Clothings</div>
-  <div style="font-size:9px;letter-spacing:0.28em;color:#c9a96e;margin-top:6px;text-transform:uppercase">Seller Portal</div>
+<div style="background:#1e1b18;padding:26px 32px;text-align:center;border-bottom:2px solid #c9a96e">
+  <img src="${LOGO_LIGHT_URL}" alt="Shri Ram Clothings" style="height:54px;width:auto;max-width:220px;display:block;margin:0 auto 10px" />
+  <div style="font-size:9px;letter-spacing:0.28em;color:#c9a96e;text-transform:uppercase">Seller Portal</div>
 </div>`;
 
 const footer = () => `

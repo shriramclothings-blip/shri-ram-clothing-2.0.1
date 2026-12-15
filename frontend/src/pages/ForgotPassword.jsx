@@ -148,8 +148,8 @@ export default function ForgotPassword() {
     <div style={{ minHeight: '100vh', background: '#f5f0e8', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '40px 16px' }}>
 
       {/* Logo */}
-      <Link to="/" style={{ textDecoration: 'none', marginBottom: 28 }}>
-        <img src="/logo.png" alt="Shri Ram Clothings" style={{ height: 60, objectFit: 'contain', display: 'block', borderRadius: 10 }} />
+      <Link to="/" style={{ textDecoration: 'none', marginBottom: 24, display: 'inline-block' }}>
+        <img src="/logo-dark.png" alt="Shri Ram Clothings" style={{ height: 54, width: 'auto', objectFit: 'contain', display: 'block' }} />
       </Link>
 
       {/* Step bar */}

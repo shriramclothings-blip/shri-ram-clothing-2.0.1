@@ -198,8 +198,9 @@ class BroadcastScheduler {
       return `
         <html>
           <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <div style="background: #1e1b18; padding: 30px; text-align: center; border-bottom: 2px solid #c9a96e;">
-              <h1 style="color: #faf7f2; margin: 0; font-family: Georgia, serif; letter-spacing: 0.15em;">${broadcast.company_name || 'Shri Ram Clothings'}</h1>
+            <div style="background: #1e1b18; padding: 26px 30px; text-align: center; border-bottom: 2px solid #c9a96e;">
+              <img src="https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png" alt="Shri Ram Clothings" style="height: 52px; width: auto; max-width: 220px; display: block; margin: 0 auto 8px;" />
+              <div style="color: #c9a96e; font-size: 9px; letter-spacing: 0.25em; text-transform: uppercase;">${broadcast.company_name || 'Shri Ram Clothings'}</div>
             </div>
             <div style="padding: 30px;">
               <h2>Hello {{recipient_name}},</h2>

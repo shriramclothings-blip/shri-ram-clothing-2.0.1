@@ -437,7 +437,7 @@ const adjustStock = async (req, res) => {
       `UPDATE src_erp_inventory_items
           SET current_stock = current_stock + $1, updated_at = NOW()
         WHERE id=$2 AND business_id=$3
-      RETURNING current_stock`,
+      RETURNING current_stock, variant_id, product_id, sku`,
       [quantity_delta, inventory_item_id, businessId]
     );
 
@@ -447,10 +447,26 @@ const adjustStock = async (req, res) => {
     }
 
     const new_stock = Number(stockRes.rows[0].current_stock);
+    const linkedVariantId = stockRes.rows[0].variant_id;
 
     if (new_stock < 0) {
       await client.query('ROLLBACK');
       return res.status(400).json({ message: 'Insufficient stock — adjustment would result in negative stock' });
+    }
+
+    // Keep linked product size variant synchronized with ERP adjustment
+    if (linkedVariantId) {
+      const vPrev = await client.query('SELECT product_id, size, sku, stock FROM src_product_variants WHERE id=$1', [linkedVariantId]);
+      if (vPrev.rows.length) {
+        const pv = vPrev.rows[0];
+        await client.query('UPDATE src_product_variants SET stock = $1, updated_at = NOW() WHERE id = $2', [new_stock, linkedVariantId]);
+        await client.query(
+          `INSERT INTO src_variant_inventory_history
+             (variant_id, product_id, size, sku, change_qty, stock_before, stock_after, reason, reference_type, reference_id, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,'erp_adjustment','inventory_item',$8,$9)`,
+          [linkedVariantId, pv.product_id, pv.size, pv.sku || stockRes.rows[0].sku || null, Number(quantity_delta), Number(pv.stock || 0), new_stock, String(inventory_item_id), req.user?.id || null]
+        ).catch(() => {});
+      }
     }
 
     // Insert adjustment movement

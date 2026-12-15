@@ -100,7 +100,7 @@ export default function PublicOrderTracking() {
 
   if (loading) return (
     <div style={{ minHeight: '100vh', background: '#f5f0e8', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 16 }}>
-      <img src="/logo.png" alt="Shri Ram Clothings" style={{ height: 56, objectFit: 'contain', borderRadius: 10 }} />
+      <img src="/logo-dark.png" alt="Shri Ram Clothings" style={{ height: 54, width: 'auto', objectFit: 'contain' }} />
       <div style={{ width: 36, height: 36, border: '3px solid #e6e0d8', borderTopColor: '#c9a96e', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
       <p style={{ color: '#9e9a94', fontSize: 13 }}>Loading your order…</p>
       <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
@@ -135,8 +135,7 @@ export default function PublicOrderTracking() {
       {/* ── Header ── */}
       <div style={{ background: '#1a1a18', padding: '14px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <a href="https://www.shriramclothings.in" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: '#faf9f6' }}>
-          <img src="/logo.png" alt="Shri Ram Clothings" style={{ height: 36, objectFit: 'contain', borderRadius: 6 }} />
-          <span style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: 16, fontWeight: 700, color: '#faf9f6' }}>Shri Ram Clothings</span>
+          <img src="/logo-light.png" alt="Shri Ram Clothings" style={{ height: 38, width: 'auto', objectFit: 'contain' }} />
         </a>
         <div style={{ display: 'flex', gap: 10 }}>
           <button onClick={() => load(true)} disabled={refreshing}

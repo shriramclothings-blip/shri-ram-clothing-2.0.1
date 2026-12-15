@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { auth, requireRole } = require('../middleware/auth');
+const { auth, optionalAuth, requireRole } = require('../middleware/auth');
 const multer = require('multer');
 const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const cloudinary = require('../config/cloudinary').cloudinary;
@@ -40,7 +40,7 @@ const uploadReel = multer({ storage: reelStorage, limits: { fileSize: 100 * 1024
 // ── Public routes (homepage reads) ───────────────────────────────────────────
 router.get('/banners',      hp.getActiveBanners);
 router.get('/mid-banners',  hp.getActiveMidBanners);
-router.get('/sections',     hp.getActiveSections);
+router.get('/sections',     optionalAuth, hp.getActiveSections);
 router.get('/reels',    hp.getActiveReels);
 router.get('/settings', hp.getSettings);
 
@@ -53,11 +53,18 @@ router.delete('/admin/banners/:id',    ...guard, hp.deleteBanner);
 router.put('/admin/banners/reorder',   ...guard, hp.reorderBanners);
 
 // Sections
-router.get('/admin/sections',          ...guard, hp.getSections);
-router.post('/admin/sections',         ...guard, hp.createSection);
-router.put('/admin/sections/:id',      ...guard, hp.updateSection);
-router.delete('/admin/sections/:id',   ...guard, hp.deleteSection);
-router.put('/admin/sections/reorder',  ...guard, hp.reorderSections);
+router.get('/admin/sections',              ...guard, hp.getSections);
+router.post('/admin/sections',             ...guard, hp.createSection);
+router.post('/admin/sections/:id/duplicate', ...guard, hp.duplicateSectionCtrl);
+router.put('/admin/sections/reorder',      ...guard, hp.reorderSections);
+router.put('/admin/sections/:id',          ...guard, hp.updateSection);
+router.delete('/admin/sections/:id',       ...guard, hp.deleteSection);
+
+// Visual Builder Draft / Publish Workflow
+router.get('/admin/builder',               ...guard, hp.getBuilderStateCtrl);
+router.put('/admin/builder/draft',         ...guard, hp.saveBuilderDraftCtrl);
+router.post('/admin/builder/publish',      ...guard, hp.publishBuilderDraftCtrl);
+router.post('/admin/builder/discard',      ...guard, hp.discardBuilderDraftCtrl);
 
 // Reels
 router.get('/admin/reels',             ...guard, hp.getReels);

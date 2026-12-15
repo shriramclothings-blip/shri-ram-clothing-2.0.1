@@ -15,9 +15,9 @@ const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString()
 
 const otpEmailHtml = (otp) => `
 <div style="font-family:'Inter',Arial,sans-serif;max-width:520px;margin:auto;background:#faf9f7;padding:0">
-  <div style="background:#1e1b18;padding:28px 36px;text-align:center;border-bottom:2px solid #c9a96e">
-    <div style="font-family:Georgia,serif;font-weight:600;font-size:22px;letter-spacing:0.2em;color:#faf7f2;text-transform:uppercase">Shri Ram Clothings</div>
-    <div style="font-size:8px;letter-spacing:0.28em;color:#c9a96e;margin-top:6px;text-transform:uppercase">Seller Portal</div>
+  <div style="background:#1e1b18;padding:24px 36px;text-align:center;border-bottom:2px solid #c9a96e">
+    <img src="https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png" alt="Shri Ram Clothings" style="height:52px;width:auto;max-width:220px;display:block;margin:0 auto 8px" />
+    <div style="font-size:8px;letter-spacing:0.28em;color:#c9a96e;text-transform:uppercase">Seller Portal</div>
   </div>
   <div style="padding:36px 40px 28px;border:1px solid #e6e0d8;border-top:none">
     <p style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#c9a96e;margin:0 0 12px">Email Verification</p>

@@ -90,9 +90,9 @@ const register = async (req, res) => {
     // Welcome email
     sendMail(email, 'Welcome to Shri Ram Clothings – Account Created',
       `<div style="font-family:'Inter',Arial,sans-serif;max-width:520px;margin:auto;background:#faf7f2;padding:0;border:1px solid #e6e0d8">
-        <div style="background:#1e1b18;padding:32px 40px;text-align:center;border-bottom:2px solid #c9a96e">
-          <div style="font-family:Georgia,serif;font-weight:600;font-size:22px;letter-spacing:0.22em;color:#faf7f2;text-transform:uppercase">Shri Ram Clothings</div>
-          <div style="font-size:8px;letter-spacing:0.28em;color:#c9a96e;margin-top:6px;text-transform:uppercase">Style | Comfort | Confidence</div>
+        <div style="background:#1e1b18;padding:26px 40px;text-align:center;border-bottom:2px solid #c9a96e">
+          <img src="https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png" alt="Shri Ram Clothings" style="height:52px;width:auto;max-width:220px;display:block;margin:0 auto 8px" />
+          <div style="font-size:8px;letter-spacing:0.28em;color:#c9a96e;text-transform:uppercase">Style | Comfort | Confidence</div>
         </div>
         <div style="padding:40px 40px 32px">
           <p style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#c9a96e;margin-bottom:12px">Welcome</p>
@@ -157,9 +157,9 @@ const login = async (req, res) => {
       // Detailed Security Email
       sendMail(user.email, 'Security Alert: New Login to Your Shri Ram Clothings Account',
         `<div style="font-family:'Inter',Arial,sans-serif;max-width:560px;margin:auto;background:#1e1b18;color:#ffffff;padding:0;border-radius:16px;overflow:hidden;border:1px solid #35302a">
-          <div style="background:#141210;padding:32px 40px;text-align:center;border-bottom:1px solid #c9a96e">
-            <div style="font-family:Georgia,serif;font-weight:700;font-size:20px;letter-spacing:0.2em;color:#faf7f2;text-transform:uppercase">Shri Ram Clothings</div>
-            <div style="font-size:9px;letter-spacing:0.2em;color:#c9a96e;margin-top:6px;text-transform:uppercase">Account Security Notification</div>
+          <div style="background:#141210;padding:26px 40px;text-align:center;border-bottom:1px solid #c9a96e">
+            <img src="https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png" alt="Shri Ram Clothings" style="height:50px;width:auto;max-width:210px;display:block;margin:0 auto 8px" />
+            <div style="font-size:9px;letter-spacing:0.2em;color:#c9a96e;text-transform:uppercase">Account Security Notification</div>
           </div>
           <div style="padding:32px 36px">
             <div style="display:inline-block;padding:4px 12px;border-radius:20px;background:rgba(239,68,68,0.15);color:#f87171;font-size:11px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;margin-bottom:16px;border:1px solid rgba(239,68,68,0.3)">New Login Attempt</div>
@@ -258,9 +258,9 @@ const changePassword = async (req, res) => {
     const changedTime = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
     sendMail(user.email, 'Your Shri Ram Clothings Password Was Changed',
       `<div style="font-family:'Inter',Arial,sans-serif;max-width:520px;margin:auto;background:#faf7f2;padding:0;border:1px solid #e6e0d8">
-        <div style="background:#1e1b18;padding:32px 40px;text-align:center;border-bottom:2px solid #c9a96e">
-          <div style="font-family:Georgia,serif;font-weight:600;font-size:22px;letter-spacing:0.22em;color:#faf7f2;text-transform:uppercase">Shri Ram Clothings</div>
-          <div style="font-size:8px;letter-spacing:0.28em;color:#c9a96e;margin-top:6px;text-transform:uppercase">Style | Comfort | Confidence</div>
+        <div style="background:#1e1b18;padding:26px 40px;text-align:center;border-bottom:2px solid #c9a96e">
+          <img src="https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png" alt="Shri Ram Clothings" style="height:52px;width:auto;max-width:220px;display:block;margin:0 auto 8px" />
+          <div style="font-size:8px;letter-spacing:0.28em;color:#c9a96e;text-transform:uppercase">Style | Comfort | Confidence</div>
         </div>
         <div style="padding:40px 40px 32px">
           <p style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#c9a96e;margin-bottom:12px">Security Alert</p>
@@ -426,9 +426,9 @@ const googleLogin = async (req, res) => {
       // New Google user — welcome email
       sendMail(safeUser.email, 'Welcome to Shri Ram Clothings – Account Created',
         `<div style="font-family:'Inter',Arial,sans-serif;max-width:520px;margin:auto;background:#faf7f2;padding:0;border:1px solid #e6e0d8">
-          <div style="background:#1e1b18;padding:32px 40px;text-align:center;border-bottom:2px solid #c9a96e">
-            <div style="font-family:Georgia,serif;font-weight:600;font-size:22px;letter-spacing:0.22em;color:#faf7f2;text-transform:uppercase">Shri Ram Clothings</div>
-            <div style="font-size:8px;letter-spacing:0.28em;color:#c9a96e;margin-top:6px;text-transform:uppercase">Style | Comfort | Confidence</div>
+          <div style="background:#1e1b18;padding:26px 40px;text-align:center;border-bottom:2px solid #c9a96e">
+            <img src="https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png" alt="Shri Ram Clothings" style="height:52px;width:auto;max-width:220px;display:block;margin:0 auto 8px" />
+            <div style="font-size:8px;letter-spacing:0.28em;color:#c9a96e;text-transform:uppercase">Style | Comfort | Confidence</div>
           </div>
           <div style="padding:40px 40px 32px">
             <p style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#c9a96e;margin-bottom:12px">Welcome</p>
@@ -450,9 +450,9 @@ const googleLogin = async (req, res) => {
       // Existing Google user — login alert
       sendMail(safeUser.email, 'New Login to Your Shri Ram Clothings Account',
         `<div style="font-family:'Inter',Arial,sans-serif;max-width:520px;margin:auto;background:#faf7f2;padding:0;border:1px solid #e6e0d8">
-          <div style="background:#1e1b18;padding:32px 40px;text-align:center;border-bottom:2px solid #c9a96e">
-            <div style="font-family:Georgia,serif;font-weight:600;font-size:22px;letter-spacing:0.22em;color:#faf7f2;text-transform:uppercase">Shri Ram Clothings</div>
-            <div style="font-size:8px;letter-spacing:0.28em;color:#c9a96e;margin-top:6px;text-transform:uppercase">Style | Comfort | Confidence</div>
+          <div style="background:#1e1b18;padding:26px 40px;text-align:center;border-bottom:2px solid #c9a96e">
+            <img src="https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png" alt="Shri Ram Clothings" style="height:52px;width:auto;max-width:220px;display:block;margin:0 auto 8px" />
+            <div style="font-size:8px;letter-spacing:0.28em;color:#c9a96e;text-transform:uppercase">Style | Comfort | Confidence</div>
           </div>
           <div style="padding:40px 40px 32px">
             <p style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#c9a96e;margin-bottom:12px">Security Alert</p>

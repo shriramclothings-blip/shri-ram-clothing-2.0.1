@@ -1,68 +1,50 @@
 ﻿import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { ShoppingCart, Heart, Star, ChevronLeft, ChevronRight, Minus, Plus, ArrowLeft, Ruler, X, ArrowRight } from 'lucide-react';
+import { ShoppingCart, Heart, Star, ChevronLeft, ChevronRight, Minus, Plus, ArrowLeft, Ruler, X, ArrowRight, Sparkles, Check } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
 import ReviewSection from '../components/ReviewSection';
 import ProductCard from '../components/ProductCard';
 import ShareProductButton from '../components/ShareProductButton';
+import CompleteYourLook from '../components/CompleteYourLook';
+import RecommendationSections from '../components/RecommendationSections';
+import { getGuestSessionId, trackFashionEvent } from '../utils/sessionTracking';
 
-const SIZE_DATA = {
-  'T-Shirts': [
-    { size: 'XS', chest: '3435', waist: '2829', shoulder: '16.5', length: '27' },
-    { size: 'S',  chest: '3637', waist: '3031', shoulder: '17',   length: '28' },
-    { size: 'M',  chest: '3839', waist: '3233', shoulder: '17.5', length: '29' },
-    { size: 'L',  chest: '4041', waist: '3435', shoulder: '18',   length: '30' },
-    { size: 'XL', chest: '4243', waist: '3637', shoulder: '18.5', length: '31' },
-    { size: 'XXL',chest: '4446', waist: '3840', shoulder: '19',   length: '32' },
-  ],
-  'Shirts': [
-    { size: 'XS', chest: '3435', waist: '2829', shoulder: '16.5', length: '28' },
-    { size: 'S',  chest: '3637', waist: '3031', shoulder: '17',   length: '29' },
-    { size: 'M',  chest: '3839', waist: '3233', shoulder: '17.5', length: '30' },
-    { size: 'L',  chest: '4041', waist: '3435', shoulder: '18',   length: '31' },
-    { size: 'XL', chest: '4243', waist: '3637', shoulder: '18.5', length: '32' },
-    { size: 'XXL',chest: '4446', waist: '3840', shoulder: '19',   length: '33' },
-  ],
-  'Jeans': [
-    { size: '28', chest: '', waist: '28', shoulder: '', length: '40 (inseam)' },
-    { size: '30', chest: '', waist: '30', shoulder: '', length: '40 (inseam)' },
-    { size: '32', chest: '', waist: '32', shoulder: '', length: '41 (inseam)' },
-    { size: '34', chest: '', waist: '34', shoulder: '', length: '41 (inseam)' },
-    { size: '36', chest: '', waist: '36', shoulder: '', length: '42 (inseam)' },
-    { size: '38', chest: '', waist: '38', shoulder: '', length: '42 (inseam)' },
-  ],
-  'Jackets': [
-    { size: 'XS', chest: '3536', waist: '2930', shoulder: '17',   length: '26' },
-    { size: 'S',  chest: '3738', waist: '3132', shoulder: '17.5', length: '27' },
-    { size: 'M',  chest: '3940', waist: '3334', shoulder: '18',   length: '28' },
-    { size: 'L',  chest: '4142', waist: '3536', shoulder: '18.5', length: '29' },
-    { size: 'XL', chest: '4344', waist: '3738', shoulder: '19',   length: '30' },
-    { size: 'XXL',chest: '4547', waist: '3941', shoulder: '19.5', length: '31' },
-  ],
-  'Ethnic Wear': [
-    { size: 'S',  chest: '3637', waist: '3031', shoulder: '17',   length: '42' },
-    { size: 'M',  chest: '3839', waist: '3233', shoulder: '17.5', length: '43' },
-    { size: 'L',  chest: '4041', waist: '3435', shoulder: '18',   length: '44' },
-    { size: 'XL', chest: '4243', waist: '3637', shoulder: '18.5', length: '45' },
-    { size: 'XXL',chest: '4446', waist: '3840', shoulder: '19',   length: '46' },
-  ],
-};
-const DEFAULT_CHART = SIZE_DATA['T-Shirts'];
+const FIT_OPTIONS = ['Slim Fit', 'Regular Fit', 'Relaxed Fit', 'Oversized Fit'];
 
-const HOW_TO = [
-  { label: 'Chest', tip: 'Measure around the fullest part of your chest, keeping the tape horizontal.' },
-  { label: 'Waist', tip: 'Measure around your natural waistline, just above the hip bone.' },
-  { label: 'Shoulder', tip: 'Measure from the edge of one shoulder to the other across the back.' },
+const UPPERWEAR_HOW_TO = [
+  { label: 'Chest', tip: 'Measure horizontally around the fullest part of your chest under the arms.' },
+  { label: 'Shoulder', tip: 'Measure straight across the back from the edge of one shoulder seam to the other.' },
+  { label: 'Body Length', tip: 'Measure vertically from the highest shoulder point next to the collar down to the hem.' },
+  { label: 'Sleeve Length', tip: 'Measure from the shoulder seam along the outer arm to the cuff.' },
 ];
 
-function SizeGuideModal({ category, onClose }) {
-  const cats = Object.keys(SIZE_DATA);
-  const matched = cats.find(c => category?.toLowerCase().includes(c.toLowerCase())) || cats[0];
-  const [activeTab, setActiveTab] = useState(matched);
-  const rows = SIZE_DATA[activeTab] || DEFAULT_CHART;
-  const isJeans = activeTab === 'Jeans';
+const BOTTOMWEAR_HOW_TO = [
+  { label: 'Waist', tip: 'Measure horizontally around your natural waistband where trousers normally sit.' },
+  { label: 'Hip', tip: 'Stand with feet together and measure around the fullest part of the seat/hip.' },
+  { label: 'Inseam & Outseam', tip: 'Inseam runs from the crotch seam to the ankle hem; outseam runs from waistband to hem.' },
+  { label: 'Thigh & Leg Opening', tip: 'Thigh is measured 1 inch below crotch seam; leg opening is circumference at the ankle.' },
+];
+
+function formatMeasureVal(val, unit) {
+  if (val === null || val === undefined || val === '') return '—';
+  const num = Number(val);
+  if (Number.isNaN(num)) return String(val);
+  return unit === 'cm' ? `${(num * 2.54).toFixed(1)} cm` : `${num}"`;
+}
+
+function SizeGuideModal({ product, onClose }) {
+  const [unit, setUnit] = useState('in');
+  const guide = product?.size_guide;
+  const isBottom = product?.size_system === 'numerical_waist' || guide?.garment_group === 'bottomwear';
+  const columns = guide?.columns?.length
+    ? guide.columns
+    : isBottom
+      ? [{ key: 'waist', label: 'Waist' }, { key: 'hip', label: 'Hip' }, { key: 'inseam', label: 'Inseam' }]
+      : [{ key: 'chest', label: 'Chest' }, { key: 'shoulder', label: 'Shoulder' }, { key: 'length', label: 'Length' }];
+  const rows = guide?.rows || [];
+  const howTo = isBottom ? BOTTOMWEAR_HOW_TO : UPPERWEAR_HOW_TO;
 
   useEffect(() => {
     const fn = (e) => { if (e.key === 'Escape') onClose(); };
@@ -73,69 +55,230 @@ function SizeGuideModal({ category, onClose }) {
 
   return (
     <div onClick={e => e.target === e.currentTarget && onClose()}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
+      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.52)', zIndex: 1000, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
       className="fade-in">
-      <div style={{ background: '#fff', width: '100%', maxWidth: 640, maxHeight: '90vh', borderRadius: '20px 20px 0 0', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+      <div style={{ background: '#fff', width: '100%', maxWidth: 680, maxHeight: '90vh', borderRadius: '20px 20px 0 0', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
         onClick={e => e.stopPropagation()}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 20px', borderBottom: '1px solid #f3f4f6', flexShrink: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 20px', borderBottom: '1px solid #f3f4f6', flexShrink: 0, gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <Ruler size={18} color="#c9a96e" />
-            <span style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>Size Guide</span>
-            <span style={{ fontSize: 11, color: '#9ca3af', background: '#f3f4f6', padding: '2px 8px', borderRadius: 100 }}>All measurements in inches</span>
+            <span style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>{guide?.name || `${product?.category_name || 'Garment'} Size Guide`}</span>
+            {product?.fit_type && (
+              <span style={{ fontSize: 11, fontWeight: 600, color: '#8c6d46', background: '#faf5eb', border: '1px solid #e6d7bd', padding: '2px 8px', borderRadius: 999 }}>
+                {product.fit_type}
+              </span>
+            )}
           </div>
-          <button onClick={onClose} style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#f3f4f6', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#374151' }}>
-            <X size={16} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'inline-flex', border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden' }}>
+              <button type="button" onClick={() => setUnit('in')} style={{ padding: '5px 10px', fontSize: 11.5, fontWeight: 700, border: 'none', cursor: 'pointer', background: unit === 'in' ? '#111827' : '#fff', color: unit === 'in' ? '#fff' : '#374151' }}>in</button>
+              <button type="button" onClick={() => setUnit('cm')} style={{ padding: '5px 10px', fontSize: 11.5, fontWeight: 700, border: 'none', cursor: 'pointer', background: unit === 'cm' ? '#111827' : '#fff', color: unit === 'cm' ? '#fff' : '#374151' }}>cm</button>
+            </div>
+            <button onClick={onClose} style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#f3f4f6', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#374151' }}>
+              <X size={16} />
+            </button>
+          </div>
         </div>
         <div style={{ overflowY: 'auto', flex: 1, padding: '20px' }}>
-          <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4, marginBottom: 20 }}>
-            {cats.map(cat => (
-              <button key={cat} onClick={() => setActiveTab(cat)}
-                style={{ flexShrink: 0, padding: '7px 14px', borderRadius: 100, fontSize: 12, fontWeight: 600, border: 'none', cursor: 'pointer', transition: 'all 0.15s', background: activeTab === cat ? '#111827' : '#f3f4f6', color: activeTab === cat ? '#fff' : '#6b7280' }}>
-                {cat}
-              </button>
-            ))}
-          </div>
-          <div style={{ overflowX: 'auto', marginBottom: 24 }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ background: '#111827' }}>
-                  {['Size', isJeans ? 'Waist' : 'Chest', isJeans ? 'Length (Inseam)' : 'Waist', isJeans ? null : 'Shoulder', isJeans ? null : 'Length'].filter(Boolean).map(h => (
-                    <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: '#fff', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, i) => (
-                  <tr key={row.size} style={{ background: i % 2 === 0 ? '#fff' : '#f9fafb', borderBottom: '1px solid #f3f4f6' }}>
-                    <td style={{ padding: '10px 14px', fontWeight: 700, color: '#111827', fontSize: 14 }}>{row.size}</td>
-                    {isJeans ? (
-                      <><td style={{ padding: '10px 14px', color: '#374151' }}>{row.waist}"</td><td style={{ padding: '10px 14px', color: '#374151' }}>{row.length}"</td></>
-                    ) : (
-                      <><td style={{ padding: '10px 14px', color: '#374151' }}>{row.chest}"</td><td style={{ padding: '10px 14px', color: '#374151' }}>{row.waist}"</td><td style={{ padding: '10px 14px', color: '#374151' }}>{row.shoulder}"</td><td style={{ padding: '10px 14px', color: '#374151' }}>{row.length}"</td></>
-                    )}
+          {rows.length > 0 ? (
+            <div style={{ overflowX: 'auto', marginBottom: 22 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead>
+                  <tr style={{ background: '#111827' }}>
+                    <th style={{ padding: '10px 14px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: '#fff', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap' }}>
+                      {isBottom ? 'Waist Size' : 'Size'}
+                    </th>
+                    {columns.map(col => (
+                      <th key={col.key} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: '#fff', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap' }}>
+                        {col.label} ({unit})
+                      </th>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div style={{ marginBottom: 20 }}>
-            <p style={{ fontSize: 13, fontWeight: 700, color: '#111827', marginBottom: 12 }}>How to Measure</p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {HOW_TO.map(h => (
-                <div key={h.label} style={{ display: 'flex', gap: 12, background: '#f9fafb', borderRadius: 10, padding: '12px 14px' }}>
-                  <div>
-                    <p style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginBottom: 2 }}>{h.label}</p>
-                    <p style={{ fontSize: 12, color: '#6b7280', lineHeight: 1.5 }}>{h.tip}</p>
-                  </div>
+                </thead>
+                <tbody>
+                  {rows.map((row, i) => (
+                    <tr key={`${row.size}-${i}`} style={{ background: i % 2 === 0 ? '#fff' : '#f9fafb', borderBottom: '1px solid #f3f4f6' }}>
+                      <td style={{ padding: '10px 14px', fontWeight: 700, color: '#111827', fontSize: 14 }}>{row.size}</td>
+                      {columns.map(col => (
+                        <td key={col.key} style={{ padding: '10px 14px', color: '#374151' }}>{formatMeasureVal(row[col.key], unit)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div style={{ padding: 20, borderRadius: 10, background: '#f9fafb', fontSize: 13, color: '#6b7280', marginBottom: 20 }}>
+              Detailed garment measurements for this item follow standard Shri Ram Clothings {product?.fit_type || 'Regular Fit'} specifications.
+            </div>
+          )}
+          <div style={{ marginBottom: 18 }}>
+            <p style={{ fontSize: 13, fontWeight: 700, color: '#111827', marginBottom: 10 }}>How to Measure ({isBottom ? 'Bottomwear' : 'Upperwear'})</p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {howTo.map(h => (
+                <div key={h.label} style={{ background: '#f9fafb', borderRadius: 10, padding: '10px 14px' }}>
+                  <p style={{ fontSize: 12.5, fontWeight: 600, color: '#111827', marginBottom: 2 }}>{h.label}</p>
+                  <p style={{ fontSize: 12, color: '#6b7280', lineHeight: 1.5, margin: 0 }}>{h.tip}</p>
                 </div>
               ))}
             </div>
           </div>
           <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '10px 14px', fontSize: 12, color: '#92400e', lineHeight: 1.6 }}>
-            <strong>Note:</strong> Measurements may vary slightly by ??0.5". If you are between sizes, we recommend sizing up for a comfortable fit.
+            <strong>Garment Note:</strong> {guide?.fit_note || 'Garment measurements may vary slightly by +/- 0.5 inches across fabrics. If you fall between two sizes, sizing up is recommended.'}
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function FindYourSizeModal({ product, variants, onSelectSize, onClose }) {
+  const [unit, setUnit] = useState('in');
+  const [heightCm, setHeightCm] = useState('');
+  const [weightKg, setWeightKg] = useState('');
+  const [chest, setChest] = useState('');
+  const [waist, setWaist] = useState('');
+  const [hip, setHip] = useState('');
+  const [fitPreference, setFitPreference] = useState(product?.fit_type || 'Regular Fit');
+  const [calculating, setCalculating] = useState(false);
+  const [result, setResult] = useState(null);
+
+  useEffect(() => {
+    const fn = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', fn);
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', fn); document.body.style.overflow = ''; };
+  }, [onClose]);
+
+  const handleCalculate = async (e) => {
+    e.preventDefault();
+    if (!heightCm && !weightKg && !chest && !waist && !hip) {
+      return toast.error('Enter at least your waist, chest, or height & weight');
+    }
+    setCalculating(true);
+    try {
+      const res = await api.post('/sizes/recommend', {
+        product_id: product.id,
+        height_cm: heightCm || undefined,
+        weight_kg: weightKg || undefined,
+        chest: chest || undefined,
+        waist: waist || undefined,
+        hip: hip || undefined,
+        unit,
+        fit_preference: fitPreference,
+      });
+      setResult(res.data);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to calculate size');
+    } finally {
+      setCalculating(false);
+    }
+  };
+
+  const applyRecommended = () => {
+    if (!result?.recommended_size) return;
+    const match = (variants || []).find(v => String(v.size).toUpperCase() === String(result.recommended_size).toUpperCase() && v.is_available !== false && v.stock > 0);
+    if (!match) return toast.error(`Size ${result.recommended_size} is currently out of stock`);
+    onSelectSize(match);
+    toast.success(`Selected size ${match.size}`);
+    onClose();
+  };
+
+  const inpStyle = { width: '100%', padding: '9px 11px', borderRadius: 8, border: '1.5px solid #e5e7eb', fontSize: 13, color: '#111827', outline: 'none' };
+
+  return (
+    <div onClick={e => e.target === e.currentTarget && onClose()}
+      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.52)', zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <div style={{ background: '#fff', width: '100%', maxWidth: 500, borderRadius: 18, overflow: 'hidden', boxShadow: '0 24px 60px rgba(0,0,0,0.2)' }}
+        onClick={e => e.stopPropagation()}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', borderBottom: '1px solid #f3f4f6' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Sparkles size={17} color="#c9a96e" />
+            <span style={{ fontSize: 15.5, fontWeight: 700, color: '#111827' }}>Find Your Size</span>
+          </div>
+          <button onClick={onClose} style={{ width: 30, height: 30, borderRadius: '50%', border: 'none', background: '#f3f4f6', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={15} /></button>
+        </div>
+
+        <form onSubmit={handleCalculate} style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ fontSize: 12, color: '#6b7280' }}>Body measurement unit:</span>
+            <div style={{ display: 'inline-flex', border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden' }}>
+              <button type="button" onClick={() => setUnit('in')} style={{ padding: '4px 10px', fontSize: 11.5, fontWeight: 600, border: 'none', cursor: 'pointer', background: unit === 'in' ? '#111827' : '#fff', color: unit === 'in' ? '#fff' : '#374151' }}>Inches (in)</button>
+              <button type="button" onClick={() => setUnit('cm')} style={{ padding: '4px 10px', fontSize: 11.5, fontWeight: 600, border: 'none', cursor: 'pointer', background: unit === 'cm' ? '#111827' : '#fff', color: unit === 'cm' ? '#fff' : '#374151' }}>Centimetres (cm)</button>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Height (cm)</label>
+              <input type="number" value={heightCm} onChange={e => setHeightCm(e.target.value)} placeholder="e.g. 175" style={inpStyle} />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Weight (kg)</label>
+              <input type="number" value={weightKg} onChange={e => setWeightKg(e.target.value)} placeholder="e.g. 72" style={inpStyle} />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Waist ({unit})</label>
+              <input type="number" step="0.1" value={waist} onChange={e => setWaist(e.target.value)} placeholder={unit === 'cm' ? 'e.g. 81' : 'e.g. 32'} style={inpStyle} />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Chest ({unit})</label>
+              <input type="number" step="0.1" value={chest} onChange={e => setChest(e.target.value)} placeholder={unit === 'cm' ? 'e.g. 102' : 'e.g. 40'} style={inpStyle} />
+            </div>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Hip ({unit}) — optional</label>
+              <input type="number" step="0.1" value={hip} onChange={e => setHip(e.target.value)} placeholder={unit === 'cm' ? 'e.g. 99' : 'e.g. 39'} style={inpStyle} />
+            </div>
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 6 }}>Fit Preference</label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+              {FIT_OPTIONS.map(ft => (
+                <button key={ft} type="button" onClick={() => setFitPreference(ft)}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: `1.5px solid ${fitPreference === ft ? '#111827' : '#e5e7eb'}`,
+                    background: fitPreference === ft ? '#111827' : '#fff',
+                    color: fitPreference === ft ? '#fff' : '#374151',
+                  }}>
+                  {ft}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button type="submit" disabled={calculating} className="btn-orange" style={{ padding: '11px 16px', borderRadius: 10, fontSize: 13.5, fontWeight: 700 }}>
+            {calculating ? 'Calculating...' : 'Calculate Recommended Size'}
+          </button>
+
+          {result && (
+            <div style={{ background: '#faf9f6', border: '1px solid #e6d7bd', borderRadius: 12, padding: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <div>
+                  <span style={{ fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.12em', color: '#8c6d46' }}>Recommended Size</span>
+                  <div style={{ fontSize: 26, fontWeight: 900, color: '#111827', marginTop: 2 }}>{result.recommended_size}</div>
+                </div>
+                {result.is_available_now ? (
+                  <button type="button" onClick={applyRecommended}
+                    style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#111827', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <Check size={13} /> Select Size {result.recommended_size}
+                  </button>
+                ) : (
+                  <span style={{ fontSize: 11.5, fontWeight: 600, color: '#b91c1c' }}>Currently out of stock</span>
+                )}
+              </div>
+              <p style={{ fontSize: 12, color: '#374151', lineHeight: 1.5, marginTop: 8, marginBottom: 6 }}>{result.explanation}</p>
+              <p style={{ fontSize: 11, color: '#6b7280', lineHeight: 1.45, margin: 0, borderTop: '1px solid #ece6db', paddingTop: 6 }}>
+                {result.disclaimer}
+              </p>
+            </div>
+          )}
+        </form>
       </div>
     </div>
   );
@@ -239,28 +382,59 @@ export default function ProductDetail() {
   const [wishlisted, setWishlisted] = useState(false);
   const [adding, setAdding] = useState(false);
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
+  const [findSizeOpen, setFindSizeOpen] = useState(false);
+  const [recData, setRecData] = useState(null);
+  const [recLoading, setRecLoading] = useState(true);
+  const [selectedColour, setSelectedColour] = useState('');
 
   const loadProduct = () => {
     api.get(`/products/${id}`)
-      .then(r => { setProduct(r.data); if (r.data.variants?.length) setSelectedVariant(r.data.variants[0]); })
+      .then(r => {
+        setProduct(r.data);
+        const vars = r.data.variants || [];
+        if (vars.length) {
+          const firstAvail = vars.find(v => v.is_available !== false && Number(v.stock) > 0);
+          setSelectedVariant(firstAvail || vars[0]);
+        }
+        setSelectedColour(r.data.colour_attributes?.primary_colour || r.data.available_colours?.[0]?.name || '');
+      })
       .catch(() => navigate('/shop'))
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { setLoading(true); loadProduct(); }, [id]);
+  const loadRecommendations = () => {
+    setRecLoading(true);
+    const sid = getGuestSessionId();
+    api.get(`/recommendations/product/${id}`, { headers: { 'X-Session-Id': sid } })
+      .then(r => setRecData(r.data))
+      .catch(() => setRecData(null))
+      .finally(() => setRecLoading(false));
+  };
 
-  const discountedPrice = product?.discount_percent > 0
+  useEffect(() => {
+    setLoading(true);
+    setActiveImg(0);
+    loadProduct();
+    loadRecommendations();
+    trackFashionEvent({ event_type: 'product_view', product_id: Number(id) });
+  }, [id]);
+
+  const variantExtraPrice = Math.round(Number(selectedVariant?.extra_price || 0));
+  const baseDiscountedPrice = product?.discount_percent > 0
     ? Math.round(product.price * (1 - product.discount_percent / 100))
     : null;
+  const discountedPrice = baseDiscountedPrice !== null ? baseDiscountedPrice + variantExtraPrice : null;
 
   const handleAddToCart = async () => {
     if (!user) return toast.error('Please login to add to cart');
     if (!selectedVariant) return toast.error('Please select a size');
+    if (selectedVariant.is_available === false) return toast.error('Selected size is currently unavailable');
     if (selectedVariant.stock < 1) return toast.error('Out of stock');
     setAdding(true);
     try {
       await api.post('/cart', { product_id: product.id, variant_id: selectedVariant.id, quantity });
       await fetchCart();
+      trackFashionEvent({ event_type: 'cart_add', product_id: product.id });
       toast.success('Added to cart!');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to add to cart');
@@ -274,6 +448,7 @@ export default function ProductDetail() {
     try {
       const res = await api.post('/users/wishlist', { product_id: product.id });
       setWishlisted(res.data.wishlisted);
+      if (res.data.wishlisted) trackFashionEvent({ event_type: 'wishlist_add', product_id: product.id });
       toast.success(res.data.wishlisted ? 'Added to wishlist' : 'Removed from wishlist');
     } catch { toast.error('Failed'); }
   };
@@ -374,40 +549,97 @@ export default function ProductDetail() {
                 </div>
               )}
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 30, fontWeight: 900, color: '#111827' }}>{discountedPrice ?? product.price}</span>
-                {discountedPrice && (
+                <span style={{ fontSize: 30, fontWeight: 900, color: '#111827' }}>
+                  ₹{(discountedPrice ?? (Number(product.price || 0) + variantExtraPrice)).toLocaleString('en-IN')}
+                </span>
+                {discountedPrice !== null && (
                   <>
-                    <span style={{ fontSize: 18, color: '#9ca3af', textDecoration: 'line-through', fontWeight: 400 }}>{product.price}</span>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: '#16a34a', background: '#f0fdf4', padding: '3px 8px', borderRadius: 20 }}>Save {product.price - discountedPrice}</span>
+                    <span style={{ fontSize: 18, color: '#9ca3af', textDecoration: 'line-through', fontWeight: 400 }}>
+                      ₹{(Number(product.price || 0) + variantExtraPrice).toLocaleString('en-IN')}
+                    </span>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: '#16a34a', background: '#f0fdf4', padding: '3px 8px', borderRadius: 20 }}>
+                      Save ₹{(Number(product.price || 0) - baseDiscountedPrice).toLocaleString('en-IN')}
+                    </span>
                   </>
+                )}
+                {variantExtraPrice > 0 && (
+                  <span style={{ fontSize: 11.5, fontWeight: 600, color: '#6b7280' }}>
+                    (+₹{variantExtraPrice} for size {selectedVariant?.size})
+                  </span>
                 )}
               </div>
             </div>
+
+            {product.colour_attributes && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: '10px 12px', background: '#faf9f6', border: '1px solid #ece7df', borderRadius: 10 }}>
+                <span style={{ width: 16, height: 16, borderRadius: '50%', background: product.colour_attributes.hex_colour || '#18181B', border: '1px solid rgba(0,0,0,0.18)', flexShrink: 0 }} />
+                <span style={{ fontSize: 12, fontWeight: 600, color: '#1a1a18' }}>{selectedColour || product.colour_attributes.primary_colour}</span>
+                {product.colour_attributes.pattern && <span style={{ fontSize: 11, color: '#6b665e', background: '#fff', border: '1px solid #e6e0d8', padding: '2px 8px', borderRadius: 6 }}>{product.colour_attributes.pattern}</span>}
+                {product.colour_attributes.fabric && <span style={{ fontSize: 11, color: '#6b665e', background: '#fff', border: '1px solid #e6e0d8', padding: '2px 8px', borderRadius: 6 }}>{product.colour_attributes.fabric}</span>}
+                {product.colour_attributes.style && <span style={{ fontSize: 11, color: '#8c6d46', background: '#fff', border: '1px solid #e6e0d8', padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>{product.colour_attributes.style}</span>}
+              </div>
+            )}
 
             <div style={{ height: 1, background: '#f3f4f6' }} />
 
             {product.variants?.length > 0 && (
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <p style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>Select Size</p>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                    {selectedVariant && <p style={{ fontSize: 12, color: '#9ca3af' }}>{selectedVariant.stock > 0 ? `${selectedVariant.stock} in stock` : 'Out of stock'}</p>}
-                    <button onClick={() => setSizeGuideOpen(true)}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <p style={{ fontSize: 13, fontWeight: 700, color: '#111827', textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0 }}>
+                      {product.size_system === 'numerical_waist' ? 'Select Waist Size' : 'Select Size'}
+                    </p>
+                    {selectedVariant && (
+                      <span style={{ fontSize: 11.5, color: (selectedVariant.is_available !== false && selectedVariant.stock > 0) ? '#15803d' : '#b91c1c', fontWeight: 600 }}>
+                        {selectedVariant.is_available === false ? 'Unavailable' : selectedVariant.stock > 0 ? `${selectedVariant.stock} in stock` : 'Out of stock'}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                    <button type="button" onClick={() => setFindSizeOpen(true)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: '#111827', background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 6, cursor: 'pointer', padding: '4px 9px' }}>
+                      <Sparkles size={12} color="#c9a96e" /> Find Your Size
+                    </button>
+                    <button type="button" onClick={() => setSizeGuideOpen(true)}
                       style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: '#c9a96e', background: 'none', border: 'none', cursor: 'pointer', padding: 0, textDecoration: 'underline', textUnderlineOffset: 3 }}>
                       <Ruler size={13} /> Size Guide
                     </button>
                   </div>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {product.variants.map(v => (
-                    <button key={v.id} onClick={() => v.stock > 0 && setSelectedVariant(v)} disabled={v.stock < 1}
-                      style={{ position: 'relative', width: 52, height: 52, borderRadius: 10, border: `2px solid ${selectedVariant?.id === v.id ? '#111827' : v.stock < 1 ? '#f3f4f6' : '#e5e7eb'}`, background: selectedVariant?.id === v.id ? '#111827' : v.stock < 1 ? '#f9fafb' : '#fff', color: selectedVariant?.id === v.id ? '#fff' : v.stock < 1 ? '#d1d5db' : '#374151', fontSize: 13, fontWeight: 600, cursor: v.stock < 1 ? 'not-allowed' : 'pointer', transition: 'all 0.15s' }}>
-                      {v.size}
-                      {v.stock < 5 && v.stock > 0 && (
-                        <span style={{ position: 'absolute', top: -6, right: -6, width: 16, height: 16, background: '#c9a96e', color: '#fff', fontSize: 8, fontWeight: 700, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{v.stock}</span>
-                      )}
-                    </button>
-                  ))}
+                  {product.variants.map(v => {
+                    const isDisabled = v.is_available === false || Number(v.stock) < 1;
+                    const isSelected = selectedVariant?.id === v.id;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => !isDisabled && setSelectedVariant(v)}
+                        disabled={isDisabled}
+                        title={v.is_available === false ? 'Size temporarily disabled' : Number(v.stock) < 1 ? 'Out of stock' : `${v.size} (${v.stock} left)`}
+                        style={{
+                          position: 'relative',
+                          minWidth: 52,
+                          height: 48,
+                          padding: '0 12px',
+                          borderRadius: 10,
+                          border: `2px solid ${isSelected ? '#111827' : isDisabled ? '#f3f4f6' : '#e5e7eb'}`,
+                          background: isSelected ? '#111827' : isDisabled ? '#f9fafb' : '#fff',
+                          color: isSelected ? '#fff' : isDisabled ? '#9ca3af' : '#374151',
+                          textDecoration: isDisabled ? 'line-through' : 'none',
+                          fontSize: 13,
+                          fontWeight: 600,
+                          cursor: isDisabled ? 'not-allowed' : 'pointer',
+                          transition: 'all 0.15s',
+                        }}
+                      >
+                        {v.size}
+                        {!isDisabled && v.stock < 5 && v.stock > 0 && (
+                          <span style={{ position: 'absolute', top: -6, right: -6, width: 16, height: 16, background: '#c9a96e', color: '#fff', fontSize: 8, fontWeight: 700, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{v.stock}</span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -422,12 +654,12 @@ export default function ProductDetail() {
             </div>
 
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <button onClick={handleAddToCart} disabled={adding || !selectedVariant || selectedVariant?.stock < 1} className="btn-outline"
-                style={{ flex: '1 1 120px', padding: '14px 12px', borderRadius: 12, fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: (adding || !selectedVariant || selectedVariant?.stock < 1) ? 0.4 : 1, minHeight: 48 }}>
+              <button onClick={handleAddToCart} disabled={adding || !selectedVariant || selectedVariant?.is_available === false || selectedVariant?.stock < 1} className="btn-outline"
+                style={{ flex: '1 1 120px', padding: '14px 12px', borderRadius: 12, fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: (adding || !selectedVariant || selectedVariant?.is_available === false || selectedVariant?.stock < 1) ? 0.4 : 1, minHeight: 48 }}>
                 <ShoppingCart size={16} /> {adding ? 'Adding...' : 'Add to Cart'}
               </button>
-              <button onClick={handleBuyNow} disabled={!selectedVariant || selectedVariant?.stock < 1} className="btn-orange"
-                style={{ flex: '1 1 120px', padding: '14px 12px', borderRadius: 12, fontSize: 13, minHeight: 48, opacity: (!selectedVariant || selectedVariant?.stock < 1) ? 0.4 : 1 }}>
+              <button onClick={handleBuyNow} disabled={!selectedVariant || selectedVariant?.is_available === false || selectedVariant?.stock < 1} className="btn-orange"
+                style={{ flex: '1 1 120px', padding: '14px 12px', borderRadius: 12, fontSize: 13, minHeight: 48, opacity: (!selectedVariant || selectedVariant?.is_available === false || selectedVariant?.stock < 1) ? 0.4 : 1 }}>
                 Buy Now
               </button>
               <div style={{ display: 'flex', gap: 10 }}>
@@ -486,6 +718,24 @@ export default function ProductDetail() {
           </div>
         </div>
 
+        {/* Complete Your Look Outfit Builder */}
+        {recData?.complete_look && (
+          <CompleteYourLook
+            product={recData.product || product}
+            completeLookData={recData.complete_look}
+            primaryVariantId={selectedVariant?.id || null}
+            onCartUpdated={fetchCart}
+            user={user}
+          />
+        )}
+
+        {/* Multi-Section Fashion Recommendation Discovery */}
+        <RecommendationSections
+          sections={recData?.sections || []}
+          sourceProductId={id}
+          loading={recLoading}
+        />
+
         <ReviewSection
           productId={id}
           reviews={product.reviews || []}
@@ -494,17 +744,26 @@ export default function ProductDetail() {
           onRefresh={loadProduct}
         />
 
-        {/* Related Products */}
-        <RelatedProducts
-          categoryId={product.category_id}
-          categoryName={product.category_name}
-          currentProductId={id}
-          gender={product.gender}
-        />
+        {!recLoading && !recData?.sections?.length && (
+          <RelatedProducts
+            categoryId={product.category_id}
+            categoryName={product.category_name}
+            currentProductId={id}
+            gender={product.gender}
+          />
+        )}
 
       </div>
 
-      {sizeGuideOpen && <SizeGuideModal category={product.category_name} onClose={() => setSizeGuideOpen(false)} />}
+      {sizeGuideOpen && <SizeGuideModal product={product} onClose={() => setSizeGuideOpen(false)} />}
+      {findSizeOpen && (
+        <FindYourSizeModal
+          product={product}
+          variants={product.variants || []}
+          onSelectSize={(v) => setSelectedVariant(v)}
+          onClose={() => setFindSizeOpen(false)}
+        />
+      )}
     </div>
   );
 }

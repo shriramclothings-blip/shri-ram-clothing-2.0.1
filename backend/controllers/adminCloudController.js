@@ -1,5 +1,6 @@
 const { pool } = require('../config/db');
 const { cloudinary } = require('../config/cloudinary');
+const MediaManagementService = require('../services/MediaManagementService');
 
 const slugify = (value) => value
   .toString()
@@ -384,6 +385,30 @@ const getUploadSignature = async (req, res) => {
   }
 };
 
+const getUnifiedLibrary = async (req, res) => {
+  try {
+    const data = await MediaManagementService.listUnifiedLibrary({
+      folderId: req.query.folder_id || null,
+      search: req.query.search || '',
+      type: req.query.type || 'all',
+      page: req.query.page || 1,
+      limit: req.query.limit || 30,
+    });
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ message: err.message || 'Failed to load media library' });
+  }
+};
+
+const deleteLibraryAsset = async (req, res) => {
+  try {
+    const result = await MediaManagementService.deleteUnusedLibraryFile(req.params.id);
+    res.json(result);
+  } catch (err) {
+    res.status(err.status || 500).json({ message: err.message || 'Delete failed' });
+  }
+};
+
 module.exports = {
   uploadFiles,
   listFiles,
@@ -397,4 +422,6 @@ module.exports = {
   getAnalytics,
   getSecureUrl,
   getUploadSignature,
+  getUnifiedLibrary,
+  deleteLibraryAsset,
 };

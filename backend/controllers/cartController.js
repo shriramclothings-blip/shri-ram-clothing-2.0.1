@@ -4,7 +4,8 @@ const getCart = async (req, res) => {
   try {
     const result = await pool.query(
       `SELECT c.id, c.quantity, c.product_id, c.variant_id,
-        p.title, p.price, p.discount_percent, p.status,
+        c.selected_colour, c.combo_group_id, c.combo_discount_percent,
+        p.title, p.price, p.discount_percent, p.status, p.primary_colour, p.hex_colour, p.available_colours,
         v.size, v.stock, v.extra_price,
         (SELECT image_url FROM src_product_images WHERE product_id=p.id AND is_primary=TRUE LIMIT 1) as image_url
        FROM src_cart c
@@ -23,8 +24,12 @@ const addToCart = async (req, res) => {
   const { product_id, variant_id, quantity = 1 } = req.body;
   if (!product_id || !variant_id) return res.status(400).json({ message: 'Product and size required' });
   try {
-    const variant = await pool.query('SELECT stock FROM src_product_variants WHERE id=$1 AND product_id=$2', [variant_id, product_id]);
+    const variant = await pool.query(
+      'SELECT stock, COALESCE(is_available, TRUE) AS is_available FROM src_product_variants WHERE id=$1 AND product_id=$2',
+      [variant_id, product_id]
+    );
     if (!variant.rows.length) return res.status(404).json({ message: 'Size not found' });
+    if (variant.rows[0].is_available === false) return res.status(400).json({ message: 'Selected size is currently unavailable' });
     if (variant.rows[0].stock < quantity) return res.status(400).json({ message: 'Insufficient stock' });
 
     const result = await pool.query(

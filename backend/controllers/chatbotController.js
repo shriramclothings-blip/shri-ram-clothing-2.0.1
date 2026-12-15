@@ -2,6 +2,7 @@
 
 const { pool } = require('../config/db');
 const { sendMail } = require('../services/mailService');
+const { adjustVariantStock } = require('../services/SizeManagementService');
 const https = require('https');
 const crypto = require('crypto');
 
@@ -895,10 +896,14 @@ async function placeOrderByAI({ userId, userEmail, userName, userPhone, productQ
         );
         // Reduce variant stock
         if (item.variant_id) {
-          await client.query(
-            'UPDATE src_product_variants SET stock=stock-$1 WHERE id=$2 AND stock>=$1',
-            [item.quantity, item.variant_id]
-          );
+          await adjustVariantStock(client, {
+            variantId: item.variant_id,
+            delta: -Number(item.quantity),
+            reason: 'ai_order_placed',
+            referenceType: 'order',
+            referenceId: order.order_id,
+            actorId: userId,
+          });
         }
       }
 
@@ -1013,8 +1018,8 @@ async function sendAIOrderConfirmationEmail(to, name, orderId, total, items, add
   <tr><td style="background:#1e1b18;padding:36px 40px;text-align:center;">
     <div style="position:relative;">
       <div style="height:3px;background:linear-gradient(90deg,transparent,#c9a96e,transparent);margin-bottom:20px;"></div>
-      <div style="font-family:Georgia,serif;font-size:24px;font-weight:600;letter-spacing:0.22em;color:#faf7f2;text-transform:uppercase;">Shri Ram Clothings</div>
-      <div style="font-size:9px;letter-spacing:0.28em;color:#c9a96e;margin-top:6px;text-transform:uppercase;">Style | Comfort | Confidence</div>
+      <img src="https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png" alt="Shri Ram Clothings" style="height:54px;width:auto;max-width:220px;display:block;margin:0 auto 10px;" />
+      <div style="font-size:9px;letter-spacing:0.28em;color:#c9a96e;text-transform:uppercase;">Style | Comfort | Confidence</div>
     </div>
   </td></tr>
 

@@ -1,6 +1,7 @@
 const { pool } = require('../config/db');
 const delhivery = require('../services/delhiveryService');
 const { sendPushToUser } = require('./notificationController');
+const { adjustVariantStock } = require('../services/SizeManagementService');
 
 // ── Helper: notify user about shipment update ─────────────────────────────────
 const notifyUser = async (userId, orderId, message) => {
@@ -169,7 +170,14 @@ const cancelOrder = async (req, res) => {
     const items = await pool.query('SELECT * FROM src_order_items WHERE order_id=$1', [id]);
     for (const item of items.rows) {
       if (item.variant_id) {
-        await pool.query('UPDATE src_product_variants SET stock=stock+$1 WHERE id=$2', [item.quantity, item.variant_id]);
+        await adjustVariantStock(pool, {
+          variantId: item.variant_id,
+          delta: Number(item.quantity),
+          reason: 'order_cancelled',
+          referenceType: 'order',
+          referenceId: order.order_id,
+          actorId: req.user?.id || null,
+        });
       }
     }
 
@@ -206,7 +214,14 @@ const adminCancelOrder = async (req, res) => {
       const items = await pool.query('SELECT * FROM src_order_items WHERE order_id=$1', [id]);
       for (const item of items.rows) {
         if (item.variant_id) {
-          await pool.query('UPDATE src_product_variants SET stock=stock+$1 WHERE id=$2', [item.quantity, item.variant_id]);
+          await adjustVariantStock(pool, {
+            variantId: item.variant_id,
+            delta: Number(item.quantity),
+            reason: 'admin_order_cancelled',
+            referenceType: 'order',
+            referenceId: order.order_id,
+            actorId: req.user?.id || null,
+          });
         }
       }
     }
