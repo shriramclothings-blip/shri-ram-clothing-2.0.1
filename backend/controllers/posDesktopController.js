@@ -289,8 +289,8 @@ const getCatalog = async (req, res) => {
     const lim = Math.min(200, Math.max(1, parseInt(limit, 10) || 60));
     const offset = (Math.max(1, parseInt(page, 10) || 1) - 1) * lim;
 
-    const bizRes = await pool.query('SELECT business_config FROM src_businesses WHERE id=$1 LIMIT 1', [businessId]).catch(() => ({ rows: [] }));
-    const defaultGst = Number(bizRes.rows[0]?.business_config?.tax_rate ?? 5);
+    // POS does not apply GST — always 0
+    const defaultGst = 0;
 
     const conds = ['p.deleted_at IS NULL', "p.status = 'approved'"];
     const params = [];
@@ -567,11 +567,10 @@ const executePosSaleTx = async (client, payload, actorUser) => {
   const invoiceDiscount = Math.max(0, Number(discount_amount || 0));
   const totalDiscount = Math.min(subtotal, itemDiscounts + invoiceDiscount);
   const netPayableBeforeTax = Math.max(0, subtotal - totalDiscount);
-  const gstPct = Math.max(0, Number(gst_rate || 0));
-  const taxAmount = tax_included
-    ? Math.round((netPayableBeforeTax * gstPct) / (100 + gstPct))
-    : Math.round((netPayableBeforeTax * gstPct) / 100);
-  const grandTotal = tax_included ? netPayableBeforeTax : netPayableBeforeTax + taxAmount;
+  // Non-GST POS rule: GST & tax_amount are always strictly 0
+  const gstPct = 0;
+  const taxAmount = 0;
+  const grandTotal = netPayableBeforeTax;
 
   if (Array.isArray(split_payment) && split_payment.length > 0) {
     const splitSum = split_payment.reduce((s, sp) => s + Number(sp.amount || 0), 0);

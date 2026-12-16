@@ -429,7 +429,7 @@ const syncInvoice = async (req, res) => {
         payment_method,
         JSON.stringify(Array.isArray(split_payment) ? split_payment : []),
         Number(discount_amount),
-        Number(tax_amount),
+        0, // Non-GST POS rule: tax_amount is always 0
         Number(round_off),
         Number(total),
         notes || (bill_no && bill_no !== finalBillNo ? `POS Bill: ${bill_no}` : null),
@@ -460,8 +460,8 @@ const syncInvoice = async (req, res) => {
             unit_price, tax_amount, discount_amount, line_total, gst_rate)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [sale.id, inventory_item_id, title, sku || null,
-         Number(quantity), Number(unit_price), Number(item_tax),
-         Number(item_disc), Number(line_total), gst_rate || null]
+         Number(quantity), Number(unit_price), 0,
+         Number(item_disc), Number(line_total), 0]
       );
 
       // Atomic stock deduction

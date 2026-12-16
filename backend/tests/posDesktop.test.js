@@ -113,6 +113,7 @@ async function req(method, path, { token, body, expectJson = true } = {}) {
       items: [{ product_id: targetProduct.id, variant_id: targetVariant.id, qty: 1, unit_price: unitPrice }],
       customer: { id: cust.id, name: cust.name, phone: cust.phone, email: cust.email },
       payment_method: 'split',
+      tax_rate: 18, // Must be ignored by non-GST backend (tax_amount always 0)
       upi_confirmed: true,
       split_payments: [
         { method: 'cash', amount: Math.floor(unitPrice / 2), reference: 'CASH' },
@@ -128,6 +129,8 @@ async function req(method, path, { token, body, expectJson = true } = {}) {
     const orderId = saleRes.data.order.order_id;
     createdOrderIds.push({ orderId, orderDbId: saleRes.data.order.id, saleId: saleRes.data.sale.id });
     assert.strictEqual(saleRes.data.order.sales_channel, 'POS');
+    assert.strictEqual(Number(saleRes.data.sale.tax_amount), 0, 'POS sale tax_amount must always be strictly 0');
+    assert.strictEqual(Number(saleRes.data.order.tax_amount), 0, 'POS order tax_amount must always be strictly 0');
 
     // Verify exact variant stock decreased by 1, sibling unchanged
     const postVarRes = await pool.query('SELECT stock FROM src_product_variants WHERE id=$1', [targetVariant.id]);

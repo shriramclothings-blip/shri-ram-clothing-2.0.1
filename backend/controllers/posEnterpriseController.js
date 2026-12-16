@@ -267,7 +267,7 @@ const createEnterpriseProduct = async (req, res) => {
         body.manufacturer || null,
         Number(body.purchase_price || 0),
         mrp,
-        Number(body.gst_rate ?? 5),
+        Number(body.gst_rate ?? 0),
         body.hsn_code || null,
         prodBarcode,
         JSON.stringify(Array.isArray(tags) ? tags : []),

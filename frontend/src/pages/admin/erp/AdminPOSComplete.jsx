@@ -79,7 +79,7 @@ function BillingTab() {
   const [customers, setCustomers] = useState([]);
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [discount, setDiscount] = useState(0);
-  const [taxRate, setTaxRate] = useState(18);
+  const [taxRate] = useState(0);
   const [amountEntered, setAmountEntered] = useState('');
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
@@ -129,7 +129,7 @@ function BillingTab() {
         title: product.title || product.name,
         price: parseFloat(product.selling_price || product.price || 0),
         qty: 1,
-        tax_rate: product.gst_rate || taxRate,
+        tax_rate: 0,
         sku: product.sku || '',
         barcode: product.barcode || '',
       }];
@@ -148,8 +148,8 @@ function BillingTab() {
   const subtotal = cart.reduce((s, i) => s + (i.price * i.qty), 0);
   const discountAmt = Math.min(discount, subtotal);
   const taxableAmount = subtotal - discountAmt;
-  const tax = taxableAmount * (taxRate / 100);
-  const total = taxableAmount + tax;
+  const tax = 0;
+  const total = taxableAmount;
   const amountPaid = parseFloat(amountEntered) || 0;
   const changeDue = amountPaid - total;
 
@@ -164,13 +164,13 @@ function BillingTab() {
           inventory_item_id: i.id,
           quantity: i.qty,
           unit_price: i.price,
-          tax_amount: i.price * i.qty * (i.tax_rate / 100),
+          tax_amount: 0,
           discount_amount: (discountAmt / cart.length) || 0,
         })),
         customer_id: selectedCustomer?.id || null,
         payment_method: paymentMethod,
         discount_amount: discountAmt,
-        tax_amount: tax,
+        tax_amount: 0,
         total: total,
         notes: notes,
       });
@@ -326,8 +326,8 @@ function BillingTab() {
             <span>-{fmtMoney(discountAmt)}</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#6b7280' }}>
-            <span>Tax ({taxRate}%):</span>
-            <span>{fmtMoney(tax)}</span>
+            <span>GST (0%):</span>
+            <span>{fmtMoney(0)}</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 14, color: '#111827', paddingTop: 8, borderTop: '1px solid #e5e7eb' }}>
             <span>Total:</span>
@@ -674,7 +674,7 @@ function ReportsTab() {
 // ============================================================================
 
 function SettingsTab() {
-  const [taxRate, setTaxRate] = useState(18);
+  const taxRate = 0;
   const [storeName, setStoreName] = useState('Shri Ram Clothings');
   const [storeEmail, setStoreEmail] = useState('');
   const [saving, setSaving] = useState(false);
@@ -683,7 +683,7 @@ function SettingsTab() {
     setSaving(true);
     try {
       await api.post('/erp/pos/settings', {
-        tax_rate: taxRate,
+        tax_rate: 0,
         store_name: storeName,
         store_email: storeEmail,
       }).catch(() => {
@@ -722,14 +722,13 @@ function SettingsTab() {
       </div>
 
       <div style={{ marginBottom: 16 }}>
-        <label style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', display: 'block', marginBottom: 4 }}>Default Tax Rate (%)</label>
+        <label style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', display: 'block', marginBottom: 4 }}>Default GST / Tax Rate (%) — Non-GST Store (Always 0%)</label>
         <input
           type="number"
-          min="0"
-          max="100"
           value={taxRate}
-          onChange={e => setTaxRate(parseFloat(e.target.value) || 0)}
-          style={inp}
+          readOnly
+          disabled
+          style={{ ...inp, background: '#f3f4f6', color: '#6b7280', cursor: 'not-allowed' }}
         />
       </div>
 

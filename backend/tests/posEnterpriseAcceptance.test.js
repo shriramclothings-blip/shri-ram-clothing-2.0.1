@@ -220,6 +220,8 @@ async function apiReq(method, path, { token, deviceHeaders = {}, body, expectJso
     cleanup.orderDbIds.push(winner.order.id);
     cleanup.saleIds.push(winner.sale.id);
     assert(winner.sale.pos_device_id && winner.sale.pos_device_code, 'Winning sale must preserve source device identity');
+    assert.strictEqual(Number(winner.sale.tax_amount), 0, 'POS sale tax_amount must always be 0');
+    assert.strictEqual(Number(winner.order.tax_amount), 0, 'POS order tax_amount must always be 0');
 
     // Confirm central variant M stock = 0 (never negative)
     const mStockCheck = await pool.query('SELECT stock FROM src_product_variants WHERE id=$1', [varM.id]);

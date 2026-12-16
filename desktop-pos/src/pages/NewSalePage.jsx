@@ -45,7 +45,7 @@ export default function NewSalePage({
   const [selectedSizeFilter, setSelectedSizeFilter] = useState('');
   const [cart, setCart] = useState([]);
   const [invoiceDiscount, setInvoiceDiscount] = useState(0);
-  const [gstRate, setGstRate] = useState(Number(settings?.tax_rate ?? 5));
+  const gstRate = 0;
 
   // Customer
   const [customer, setCustomer] = useState({ name: 'Walk-in Customer', phone: '', email: '', id: null, is_walkin: true });
@@ -125,16 +125,15 @@ export default function NewSalePage({
     const invDisc = Math.max(0, Number(invoiceDiscount || 0));
     const totalDiscount = lineDiscountTotal + invDisc;
     const netPayable = Math.max(0, Number((rawSubtotal - totalDiscount).toFixed(2)));
-    // Tax inclusive breakdown (matching central invoiceGenerator.js standard GST calculation)
-    const rate = Number(gstRate || 0);
-    const gstIncluded = rate > 0 ? Number((netPayable - netPayable / (1 + rate / 100)).toFixed(2)) : 0;
+    // Non-GST POS: GST is always strictly 0
+    const gstIncluded = 0;
     return {
       rawSubtotal: Number(rawSubtotal.toFixed(2)),
       totalDiscount: Number(totalDiscount.toFixed(2)),
       gstIncluded,
       netPayable,
     };
-  }, [cart, invoiceDiscount, gstRate]);
+  }, [cart, invoiceDiscount]);
 
   // Keyboard-wedge barcode scanner listener + shortcuts
   useEffect(() => {
@@ -949,8 +948,8 @@ export default function NewSalePage({
                 </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>GST ({gstRate}% Incl.)</span>
-                <span style={{ fontWeight: 700 }}>{formatINR(totals.gstIncluded)}</span>
+                <span style={{ color: 'var(--text-secondary)' }}>GST (0%)</span>
+                <span style={{ fontWeight: 700 }}>{formatINR(0)}</span>
               </div>
             </div>
             <div

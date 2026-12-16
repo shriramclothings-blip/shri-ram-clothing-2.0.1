@@ -73,7 +73,7 @@ export function buildThermalReceiptHtml({ sale, order, items, settings, cashierN
   <table class="tot-row">
     <tr><td>Subtotal</td><td style="text-align:right;">₹${Number(sale?.subtotal || order?.subtotal || 0).toFixed(2)}</td></tr>
     ${Number(sale?.discount || order?.discount || 0) > 0 ? `<tr><td>Discount</td><td style="text-align:right;">-₹${Number(sale?.discount || order?.discount || 0).toFixed(2)}</td></tr>` : ''}
-    <tr><td>GST Included</td><td style="text-align:right;">₹${Number(sale?.tax_amount || order?.tax_amount || 0).toFixed(2)}</td></tr>
+    <tr><td>GST (0%)</td><td style="text-align:right;">₹0.00</td></tr>
     <tr style="font-size:13px;font-weight:800;border-top:1px solid #333;">
       <td style="padding-top:4px;">TOTAL PAYABLE</td>
       <td style="text-align:right;padding-top:4px;">₹${Number(sale?.total || order?.total || 0).toFixed(2)}</td>

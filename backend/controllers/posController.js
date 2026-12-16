@@ -125,7 +125,7 @@ const createSale = async (req, res) => {
         payment_method,
         JSON.stringify(Array.isArray(split_payment) ? split_payment : []),
         Number(discount_amount),
-        Number(tax_amount),
+        0,
         Number(round_off),
         Number(total),
         notes || null,
@@ -159,7 +159,7 @@ const createSale = async (req, res) => {
           sku || null,
           Number(quantity),
           Number(unit_price),
-          Number(item_tax),
+          0,
           Number(item_disc),
           Number(line_total),
         ]
