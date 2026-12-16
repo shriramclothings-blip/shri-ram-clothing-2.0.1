@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Camera, X, AlertCircle, CheckCircle } from 'lucide-react';
+import jsQR from 'jsqr';
+import { Camera, X, AlertCircle, Upload } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export default function ScanQR() {
@@ -9,94 +10,160 @@ export default function ScanQR() {
   const [stream, setStream] = useState(null);
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const scanningRef = useRef(false);
+  const streamRef = useRef(null);
+  const rafRef = useRef(null);
+  const barcodeDetectorRef = useRef(null);
   const navigate = useNavigate();
 
-  const startScanning = async () => {
-    try {
-      setError(null);
-      setScanning(true);
-
-      // Request camera access
-      const mediaStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' } // Use back camera on mobile
-      });
-
-      setStream(mediaStream);
-
-      if (videoRef.current) {
-        videoRef.current.srcObject = mediaStream;
-        videoRef.current.play();
-      }
-
-      // Start scanning loop
-      scanFrame();
-    } catch (err) {
-      console.error('Camera access error:', err);
-      setError('Unable to access camera. Please check permissions.');
-      setScanning(false);
-    }
-  };
-
   const stopScanning = () => {
-    if (stream) {
-      stream.getTracks().forEach(track => track.stop());
-      setStream(null);
+    scanningRef.current = false;
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
     }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    setStream(null);
     setScanning(false);
   };
 
-  const scanFrame = () => {
-    if (!videoRef.current || !canvasRef.current || !scanning) return;
+  const handleQRCodeDetected = (rawData) => {
+    const text = String(rawData || '').trim();
+    if (!text) return;
+    stopScanning();
+    toast.success('QR Code detected!');
+
+    try {
+      const url = new URL(text);
+      const parts = url.pathname.split('/').filter(Boolean);
+      const invIdx = parts.indexOf('invoice');
+      if (invIdx >= 0 && parts[invIdx + 1]) {
+        navigate(`/my-billing/invoice/${encodeURIComponent(parts[invIdx + 1])}`);
+        return;
+      }
+      const qParam = url.searchParams.get('q');
+      if (qParam) {
+        navigate(`/my-billing/lookup?q=${encodeURIComponent(qParam)}`);
+        return;
+      }
+      const last = parts[parts.length - 1];
+      if (last && last.length >= 20) {
+        navigate(`/my-billing/invoice/${encodeURIComponent(last)}`);
+        return;
+      }
+    } catch {
+      // Not a URL — resolve as raw token or invoice/bill/order number
+    }
+
+    if (/^[a-f0-9]{24,}$/i.test(text)) {
+      navigate(`/my-billing/invoice/${encodeURIComponent(text)}`);
+    } else {
+      navigate(`/my-billing/lookup?q=${encodeURIComponent(text)}`);
+    }
+  };
+
+  const scanFrame = async () => {
+    if (!scanningRef.current || !videoRef.current || !canvasRef.current) return;
 
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    const context = canvas.getContext('2d');
+    const context = canvas.getContext('2d', { willReadFrequently: true });
 
-    if (video.readyState === video.HAVE_ENOUGH_DATA) {
+    if (video.readyState === video.HAVE_ENOUGH_DATA && video.videoWidth > 0) {
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-      const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-
-      // Use a QR code library like jsQR if available
-      // For now, we'll provide manual input fallback
       try {
-        // Try to decode QR code from imageData
-        // const code = jsQR(imageData.data, imageData.width, imageData.height);
-        // if (code) {
-        //   handleQRCodeDetected(code.data);
-        //   return;
-        // }
+        if (barcodeDetectorRef.current) {
+          const detected = await barcodeDetectorRef.current.detect(canvas);
+          if (detected?.length && detected[0].rawValue) {
+            handleQRCodeDetected(detected[0].rawValue);
+            return;
+          }
+        }
+      } catch {}
+
+      try {
+        const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: 'attemptBoth' });
+        if (code?.data) {
+          handleQRCodeDetected(code.data);
+          return;
+        }
       } catch (err) {
         console.error('QR decode error:', err);
       }
     }
 
-    // Continue scanning
-    if (scanning) {
-      requestAnimationFrame(scanFrame);
+    if (scanningRef.current) {
+      rafRef.current = requestAnimationFrame(scanFrame);
     }
   };
 
-  const handleQRCodeDetected = (data) => {
-    stopScanning();
-    toast.success('QR Code detected!');
-
-    // Extract token from URL
+  const startScanning = async () => {
     try {
-      const url = new URL(data);
-      const pathParts = url.pathname.split('/');
-      const token = pathParts[pathParts.length - 1];
-
-      if (token && token.length > 20) {
-        navigate(`/my-billing/invoice/${token}`);
-      } else {
-        setError('Invalid QR code. Please try again.');
+      setError(null);
+      if ('BarcodeDetector' in window && !barcodeDetectorRef.current) {
+        try {
+          barcodeDetectorRef.current = new window.BarcodeDetector({ formats: ['qr_code'] });
+        } catch {}
       }
+
+      const mediaStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+      });
+
+      streamRef.current = mediaStream;
+      setStream(mediaStream);
+      scanningRef.current = true;
+      setScanning(true);
+
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = mediaStream;
+          videoRef.current.play().catch(() => {});
+        }
+        rafRef.current = requestAnimationFrame(scanFrame);
+      }, 60);
     } catch (err) {
-      setError('Could not read QR code. Please try again or enter invoice number manually.');
+      console.error('Camera access error:', err);
+      setError('Unable to access camera. You can upload a QR screenshot/photo below or enter your invoice number manually.');
+      scanningRef.current = false;
+      setScanning(false);
     }
+  };
+
+  const handleImageUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    const img = new Image();
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: 'attemptBoth' });
+        if (code?.data) {
+          handleQRCodeDetected(code.data);
+        } else {
+          setError('No valid QR code found in the selected image. Try a sharper image or enter the invoice number.');
+          toast.error('QR code not detected in image');
+        }
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   const handleManualEntry = () => {
@@ -106,12 +173,13 @@ export default function ScanQR() {
 
   useEffect(() => {
     return () => {
-      // Cleanup on unmount
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop());
+      scanningRef.current = false;
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
       }
     };
-  }, [stream]);
+  }, []);
 
   return (
     <div style={{ 
@@ -242,6 +310,36 @@ export default function ScanQR() {
             >
               <Camera size={20} />
               Start Camera
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleImageUpload}
+              style={{ display: 'none' }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              style={{
+                marginTop: 12,
+                padding: '12px 24px',
+                background: 'rgba(201, 169, 110, 0.14)',
+                color: '#faf9f7',
+                border: '1px solid rgba(201, 169, 110, 0.35)',
+                borderRadius: 8,
+                fontSize: 14,
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                transition: 'all 0.2s'
+              }}
+            >
+              <Upload size={16} />
+              Upload QR Image / Screenshot
             </button>
 
             <button

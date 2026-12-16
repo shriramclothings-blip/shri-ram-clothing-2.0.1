@@ -214,6 +214,7 @@ export default function App() {
                   <Route path="/disclaimer" element={<DisclaimerPolicy />} />
                   <Route path="/legal" element={<LegalNotice />} />
                   <Route path="/my-billing" element={<MyBilling />} />
+                  <Route path="/my-billing/lookup" element={<DigitalInvoice />} />
                   <Route path="/my-billing/scan" element={<ScanQR />} />
                   <Route path="/my-billing/invoice/:token" element={<DigitalInvoice />} />
                   <Route path="/my-billing/help" element={<BillingHelp />} />

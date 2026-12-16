@@ -6,7 +6,14 @@ contextBridge.exposeInMainWorld('posDesktop', {
   vaultDelete: (key) => ipcRenderer.invoke('vault:delete', key),
 
   getAppInfo: () => ipcRenderer.invoke('app:info'),
-  checkUpdates: () => ipcRenderer.invoke('app:check-updates'),
+  checkUpdates: (opts) => ipcRenderer.invoke('app:check-updates', opts),
+  downloadUpdate: () => ipcRenderer.invoke('app:download-update'),
+  installUpdate: () => ipcRenderer.invoke('app:install-update'),
+  onUpdateStatus: (callback) => {
+    const handler = (_e, payload) => callback(payload);
+    ipcRenderer.on('update:status', handler);
+    return () => ipcRenderer.removeListener('update:status', handler);
+  },
 
   writeLog: (level, message, meta) => ipcRenderer.invoke('logs:write', { level, message, meta }),
   readLogs: () => ipcRenderer.invoke('logs:read'),

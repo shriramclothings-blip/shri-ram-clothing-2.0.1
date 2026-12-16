@@ -349,14 +349,14 @@ export default function InvoiceViewer() {
             </div>
           </div>
 
-          {/* 3-Column Desktop Grid: Bill To | Ship To | Order Summary */}
+          {/* 3-Column Desktop Grid: Bill To | Ship To / Billing Counter | Order Summary */}
           <div className="inv-desktop-grid" style={{ borderBottom: '1px solid #e6e0d8' }}>
             <div className="inv-desktop-cell" style={{ padding: '22px 28px', borderRight: '1px solid #e6e0d8' }}>
               <div style={{ fontSize: 10, fontWeight: 700, color: '#8c6d46', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: 10 }}>
-                Bill To
+                {invoice.sales_channel === 'POS' ? 'Bill To (Customer)' : 'Bill To'}
               </div>
               <div style={{ fontSize: 15, fontWeight: 700, color: '#1e1b18', marginBottom: 6 }}>{invoice.customer_name || 'Customer'}</div>
-              {addr && (
+              {(invoice.sales_channel !== 'POS' ? addr : (addr && invoice.billing_counter_address && !invoice.billing_counter_address.toLowerCase().includes(String(invoice.address?.line1 || '').trim().toLowerCase()) && !/in-store purchase/i.test(addr) ? addr : '')) && (
                 <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 13, color: '#5a5750', lineHeight: 1.55, marginBottom: 6 }}>
                   <span style={{ color: '#8c6d46', marginTop: 2, flexShrink: 0 }}><IconPin /></span>
                   <span>{addr}</span>
@@ -371,18 +371,41 @@ export default function InvoiceViewer() {
             </div>
 
             <div className="inv-desktop-cell" style={{ padding: '22px 28px', borderRight: '1px solid #e6e0d8' }}>
-              <div style={{ fontSize: 10, fontWeight: 700, color: '#8c6d46', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: 10 }}>
-                Ship To
-              </div>
-              <div style={{ fontSize: 15, fontWeight: 700, color: '#1e1b18', marginBottom: 6 }}>{invoice.customer_name || 'Customer'}</div>
-              {addr && (
-                <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 13, color: '#5a5750', lineHeight: 1.55, marginBottom: 6 }}>
-                  <span style={{ color: '#8c6d46', marginTop: 2, flexShrink: 0 }}><IconPin /></span>
-                  <span>{addr}</span>
-                </div>
-              )}
-              {invoice.customer_phone && (
-                <div style={{ fontSize: 13, color: '#5a5750' }}>Phone: {invoice.customer_phone}</div>
+              {invoice.sales_channel === 'POS' ? (
+                <>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: '#8c6d46', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: 10 }}>
+                    Billing Counter &amp; Store
+                  </div>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: '#1e1b18', marginBottom: 4 }}>{invoice.store_name || 'Shri Ram Clothings'}</div>
+                  {invoice.counter_name && (
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#8c6d46', marginBottom: 6 }}>Counter: {invoice.counter_name}</div>
+                  )}
+                  {(invoice.billing_counter_address || invoice.store_address) && (
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 13, color: '#5a5750', lineHeight: 1.55, marginBottom: 6 }}>
+                      <span style={{ color: '#8c6d46', marginTop: 2, flexShrink: 0 }}><IconPin /></span>
+                      <span>{invoice.billing_counter_address || invoice.store_address}</span>
+                    </div>
+                  )}
+                  {invoice.store_phone && (
+                    <div style={{ fontSize: 13, color: '#5a5750' }}>Phone: {invoice.store_phone}</div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: '#8c6d46', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: 10 }}>
+                    Ship To
+                  </div>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: '#1e1b18', marginBottom: 6 }}>{invoice.customer_name || 'Customer'}</div>
+                  {addr && (
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 13, color: '#5a5750', lineHeight: 1.55, marginBottom: 6 }}>
+                      <span style={{ color: '#8c6d46', marginTop: 2, flexShrink: 0 }}><IconPin /></span>
+                      <span>{addr}</span>
+                    </div>
+                  )}
+                  {invoice.customer_phone && (
+                    <div style={{ fontSize: 13, color: '#5a5750' }}>Phone: {invoice.customer_phone}</div>
+                  )}
+                </>
               )}
             </div>
 

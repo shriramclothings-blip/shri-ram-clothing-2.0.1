@@ -169,6 +169,34 @@ async function req(method, path, { token, body, expectJson = true } = {}) {
     assert.strictEqual(pdfRes.status, 200);
     assert.strictEqual(pdfRes.buffer.slice(0, 4).toString(), '%PDF', 'Invoice endpoint must stream valid PDF bytes');
 
+    console.log('8b. Testing /my-billing public lookup, verify, and PDF download sync for POS order...');
+    const lookupOrder = await req('GET', `/invoices/public/lookup?q=${encodeURIComponent(orderId)}`);
+    assert.strictEqual(lookupOrder.status, 200, `Public lookup by orderId failed: ${JSON.stringify(lookupOrder.data)}`);
+    const pubInv = lookupOrder.data.invoice || lookupOrder.data;
+    assert(pubInv && Array.isArray(pubInv.items) && pubInv.items.length > 0, 'Public invoice lookup must include line items');
+    assert(!Number.isNaN(Number(pubInv.items[0].unit_price ?? pubInv.items[0].price)), 'Line item price must be numeric');
+
+    const resolvedBillNo = saleRes.data.sale?.bill_no || pubInv.bill_no;
+    if (resolvedBillNo) {
+      const lookupBill = await req('GET', `/invoices/public/lookup?q=${encodeURIComponent(resolvedBillNo)}`);
+      assert.strictEqual(lookupBill.status, 200, `Public lookup by bill_no (${resolvedBillNo}) failed`);
+    }
+
+    const resolvedInvoiceNo = pubInv.invoice_number || orderId;
+    if (pubInv.invoice_number) {
+      const lookupInv = await req('GET', `/invoices/public/lookup?q=${encodeURIComponent(pubInv.invoice_number)}`);
+      assert.strictEqual(lookupInv.status, 200, `Public lookup by invoice_number (${pubInv.invoice_number}) failed`);
+    }
+
+    const verifyRes = await req('POST', '/invoices/verify', {
+      body: { token: pubInv.verification_token || resolvedInvoiceNo, query: orderId },
+    });
+    assert.strictEqual(verifyRes.status, 200, `Public invoice verify failed: ${JSON.stringify(verifyRes.data)}`);
+
+    const pubPdfRes = await req('GET', `/invoices/public/${encodeURIComponent(pubInv.verification_token || resolvedInvoiceNo)}/download`, { expectJson: false });
+    assert.strictEqual(pubPdfRes.status, 200, 'Public invoice PDF download must return 200');
+    assert.strictEqual(pubPdfRes.buffer.slice(0, 4).toString(), '%PDF', 'Public invoice PDF endpoint must stream valid PDF bytes');
+
     console.log('9. Testing controlled Return & automatic Saleable Variant Restock...');
     const lookupRet = await req('GET', `/pos/returns/lookup?q=${encodeURIComponent(orderId)}`, { token });
     assert.strictEqual(lookupRet.status, 200);

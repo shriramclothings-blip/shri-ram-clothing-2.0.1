@@ -104,6 +104,7 @@ export default function App() {
   const [notifications, setNotifications] = useState([]);
   const [showNotifPanel, setShowNotifPanel] = useState(false);
   const [toast, setToast] = useState(null);
+  const [updateBanner, setUpdateBanner] = useState(null);
 
   const socketRef = useRef(null);
   const searchInputRef = useRef(null);
@@ -180,6 +181,26 @@ export default function App() {
     setUnauthorizedHandler(() => handleLogout);
     setDeviceBlockedHandler((block) => setDeviceBlocked(block));
   }, [handleLogout]);
+
+  // Listen to Electron auto-updater events & auto-check on packaged startup
+  useEffect(() => {
+    if (!window.posDesktop?.onUpdateStatus) return;
+    const unsub = window.posDesktop.onUpdateStatus((payload) => {
+      if (['available', 'downloading', 'downloaded'].includes(payload?.status)) {
+        setUpdateBanner(payload);
+      }
+      if (payload?.status === 'downloaded') {
+        notify('success', `POS Update v${payload.version} is ready! Click Restart App & Install.`);
+      }
+    });
+    if (appInfo?.isPackaged) {
+      const t = setTimeout(() => {
+        window.posDesktop.checkUpdates({ backendUrl: settings?.backendUrl || getApiBaseUrl() }).catch(() => {});
+      }, 4000);
+      return () => { unsub && unsub(); clearTimeout(t); };
+    }
+    return () => { unsub && unsub(); };
+  }, [appInfo?.isPackaged]);
 
   // Fetch central catalog & KPIs
   const refreshCentralData = useCallback(async () => {
@@ -639,6 +660,50 @@ export default function App() {
           >
             {toast.type === 'error' ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
             <span>{toast.message}</span>
+          </div>
+        )}
+
+        {/* AUTO-UPDATE DOWNLOAD / RESTART TO INSTALL BANNER */}
+        {updateBanner && (
+          <div
+            style={{
+              background: updateBanner.status === 'downloaded' ? '#DCFCE7' : '#EFF6FF',
+              color: updateBanner.status === 'downloaded' ? '#166534' : '#1E3A8A',
+              borderBottom: '1px solid rgba(0,0,0,0.08)',
+              padding: '8px 18px',
+              fontSize: 12.5,
+              fontWeight: 700,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+            }}
+          >
+            <span>
+              {updateBanner.status === 'downloaded'
+                ? `Shri Ram Clothings POS v${updateBanner.version} downloaded & ready to install!`
+                : updateBanner.message || `Downloading update (${updateBanner.percent || 0}%)...`}
+            </span>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              {updateBanner.status === 'downloaded' && (
+                <button
+                  type="button"
+                  className="btn btn-green"
+                  style={{ padding: '4px 12px', fontSize: 12 }}
+                  onClick={() => window.posDesktop?.installUpdate()}
+                >
+                  Restart App &amp; Install Update
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ padding: '3px 8px', fontSize: 11 }}
+                onClick={() => setUpdateBanner(null)}
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
 

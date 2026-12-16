@@ -242,19 +242,156 @@ ipcMain.handle('app:info', () => {
   };
 });
 
-ipcMain.handle('app:check-updates', async () => {
-  if (!app.isPackaged) {
-    return { status: 'dev', message: 'Auto-updates are checked in packaged production builds.', currentVersion: app.getVersion() };
-  }
+function resolveUpdateFeedOrigin(overrideUrl = '') {
+  const raw = String(
+    overrideUrl ||
+    vaultGet('pos_settings')?.backendUrl ||
+    'https://shri-ram-clothing-2-0-1.onrender.com'
+  ).trim();
+  return raw.replace(/\/api\/?$/i, '').replace(/\/+$/, '') || 'https://shri-ram-clothing-2-0-1.onrender.com';
+}
+
+function sendUpdateStatus(payload) {
   try {
-    const { autoUpdater } = require('electron-updater');
-    autoUpdater.autoDownload = false;
-    const res = await autoUpdater.checkForUpdates();
-    return { status: 'checked', currentVersion: app.getVersion(), updateInfo: res?.updateInfo || null };
-  } catch (err) {
-    writeLog('warn', 'Update check skipped/failed', { err: err.message });
-    return { status: 'offline_or_unconfigured', currentVersion: app.getVersion(), message: err.message };
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('update:status', {
+        currentVersion: app.getVersion(),
+        ...payload,
+      });
+    }
+  } catch (_) {}
+}
+
+let updaterWired = false;
+function initAutoUpdater(overrideBackendUrl = '') {
+  const { autoUpdater } = require('electron-updater');
+  const feedUrl = `${resolveUpdateFeedOrigin(overrideBackendUrl)}/api/pos-releases/feed`;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowPrerelease = false;
+  autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl });
+
+  if (!updaterWired) {
+    updaterWired = true;
+    autoUpdater.on('checking-for-update', () => {
+      sendUpdateStatus({ status: 'checking', message: 'Checking Shri Ram Clothings server for updates...' });
+    });
+    autoUpdater.on('update-available', (info) => {
+      writeLog('info', 'Update available — downloading', { version: info?.version });
+      sendUpdateStatus({
+        status: 'available',
+        version: info?.version,
+        releaseNotes: info?.releaseNotes || '',
+        message: `New version v${info?.version} found! Downloading installer automatically...`,
+      });
+    });
+    autoUpdater.on('download-progress', (p) => {
+      sendUpdateStatus({
+        status: 'downloading',
+        percent: Math.round(p?.percent || 0),
+        bytesPerSecond: p?.bytesPerSecond || 0,
+        transferred: p?.transferred || 0,
+        total: p?.total || 0,
+        message: `Downloading update (${Math.round(p?.percent || 0)}%)...`,
+      });
+    });
+    autoUpdater.on('update-downloaded', (info) => {
+      writeLog('info', 'Update downloaded and ready to install', { version: info?.version });
+      sendUpdateStatus({
+        status: 'downloaded',
+        version: info?.version,
+        releaseNotes: info?.releaseNotes || '',
+        message: `v${info?.version} downloaded and verified! Restart app to install update.`,
+      });
+    });
+    autoUpdater.on('update-not-available', (info) => {
+      sendUpdateStatus({
+        status: 'up_to_date',
+        version: info?.version || app.getVersion(),
+        message: `You are running the latest version (v${app.getVersion()}).`,
+      });
+    });
+    autoUpdater.on('error', (err) => {
+      writeLog('warn', 'AutoUpdater error', { err: err?.message });
+      sendUpdateStatus({
+        status: 'error',
+        message: err?.message || 'Update check failed',
+      });
+    });
   }
+
+  return { autoUpdater, feedUrl };
+}
+
+ipcMain.handle('app:check-updates', async (_e, opts = {}) => {
+  const origin = resolveUpdateFeedOrigin(opts?.backendUrl);
+  const currentVersion = app.getVersion();
+
+  if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_FILE) {
+    // Development or Portable build: check backend /latest JSON API cleanly
+    try {
+      const resp = await fetch(`${origin}/api/pos-releases/latest`);
+      const json = await resp.json().catch(() => ({}));
+      const rel = json?.release;
+      if (!rel) {
+        return {
+          status: 'up_to_date',
+          currentVersion,
+          message: `Running v${currentVersion}. No newer published release found on ${origin}.`,
+        };
+      }
+      const isNewer = rel.version && rel.version !== currentVersion;
+      return {
+        status: isNewer ? 'portable_update_available' : 'up_to_date',
+        currentVersion,
+        version: rel.version,
+        releaseNumber: rel.release_number || null,
+        downloadUrl: `${origin}/api/pos-releases/download/latest/ShriRamClothings-POS-Setup-x64.exe?type=nsis&source=pos_app`,
+        message: isNewer
+          ? `New version v${rel.version} (${rel.release_number || 'Release'}) is available! Download Setup installer to enable one-click updates.`
+          : `You are on the latest version (v${currentVersion}).`,
+      };
+    } catch (err) {
+      return { status: 'error', currentVersion, message: `Unable to reach update server (${origin}): ${err.message}` };
+    }
+  }
+
+  try {
+    const { autoUpdater } = initAutoUpdater(opts?.backendUrl);
+    sendUpdateStatus({ status: 'checking', message: 'Checking for updates...' });
+    const res = await autoUpdater.checkForUpdates();
+    const latestVer = res?.updateInfo?.version || currentVersion;
+    const isNewer = latestVer !== currentVersion;
+    return {
+      status: isNewer ? 'downloading' : 'up_to_date',
+      currentVersion,
+      version: latestVer,
+      updateInfo: res?.updateInfo || null,
+      message: isNewer
+        ? `Update v${latestVer} found — downloading automatically in the background...`
+        : `You are running the latest version (v${currentVersion}).`,
+    };
+  } catch (err) {
+    writeLog('warn', 'Update check failed', { err: err.message });
+    return { status: 'error', currentVersion, message: err.message };
+  }
+});
+
+ipcMain.handle('app:download-update', async (_e, opts = {}) => {
+  if (!app.isPackaged) return { ok: false, message: 'Download only runs in packaged builds.' };
+  const { autoUpdater } = initAutoUpdater(opts?.backendUrl);
+  await autoUpdater.downloadUpdate();
+  return { ok: true };
+});
+
+ipcMain.handle('app:install-update', () => {
+  if (!app.isPackaged) return { ok: false, message: 'Cannot restart-install in development mode.' };
+  const { autoUpdater } = initAutoUpdater();
+  writeLog('info', 'Quitting and installing downloaded update');
+  setImmediate(() => {
+    autoUpdater.quitAndInstall(false, true);
+  });
+  return { ok: true };
 });
 
 // ── IPC: Logging ──────────────────────────────────────────────────────────────

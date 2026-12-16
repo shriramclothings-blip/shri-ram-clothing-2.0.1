@@ -303,6 +303,36 @@ export default function AdminPOSDevices({ initialTab = 'devices', initialFilter 
 
   const backendOrigin = (api.defaults.baseURL || '').replace(/\/api\/?$/, '');
 
+  const handleDownloadInstaller = async (type = 'nsis', relObj = null) => {
+    try {
+      const targetRel = relObj || (distribution?.releases || []).find((x) => x.is_active && x.rollout_stage !== 'disabled');
+      const ver = targetRel?.version || 'latest';
+      const relId = targetRel?.id || 'latest';
+      const exeName = type === 'portable'
+        ? `ShriRamClothings-POS-Portable-${ver}-x64.exe`
+        : `ShriRamClothings-POS-Setup-${ver}-x64.exe`;
+      const url = `${backendOrigin}/api/pos-releases/download/${relId}/${encodeURIComponent(exeName)}?type=${type}&source=admin_panel`;
+
+      // Pre-check that backend does not return a 404/410 JSON error before initiating browser download
+      const probe = await api.get('/pos-releases/latest').catch(() => null);
+      const latestRel = relObj || probe?.data?.release;
+      if (!latestRel) {
+        return toast.error('No active POS release found yet. Push to GitHub main to trigger automated build or publish a release.');
+      }
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = exeName;
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      toast.success(`Downloading ${exeName}...`);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to initiate Windows .EXE download');
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {/* Header & Tabs */}
@@ -589,22 +619,20 @@ export default function AdminPOSDevices({ initialTab = 'devices', initialFilter 
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <a
-                href={`${backendOrigin}/api/pos-releases/download/latest?type=nsis&source=admin_panel`}
-                target="_blank"
-                rel="noreferrer"
-                style={{ ...btnStyle('navy'), textDecoration: 'none' }}
+              <button
+                type="button"
+                onClick={() => handleDownloadInstaller('nsis')}
+                style={btnStyle('navy')}
               >
                 <Download size={14} /> Download Windows Setup (.EXE)
-              </a>
-              <a
-                href={`${backendOrigin}/api/pos-releases/download/latest?type=portable&source=admin_panel`}
-                target="_blank"
-                rel="noreferrer"
-                style={{ ...btnStyle('outline'), textDecoration: 'none' }}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadInstaller('portable')}
+                style={btnStyle('outline')}
               >
                 <Download size={14} /> Download Portable (.EXE)
-              </a>
+              </button>
             </div>
           </div>
 
@@ -681,26 +709,38 @@ export default function AdminPOSDevices({ initialTab = 'devices', initialFilter 
       {/* TAB 4: APPLICATION RELEASES & UPDATE CONTROL */}
       {activeTab === 'releases' && distribution && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ ...cardStyle, padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ ...cardStyle, padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0F2143' }}>Application Versions & Staged Rollout Control</h3>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0F2143' }}>Application Versions &amp; Staged Rollout Control</h3>
               <div style={{ fontSize: 12, color: '#64748B' }}>
-                Publish verified desktop releases, enforce mandatory updates, stage rollouts, or disable faulty builds immediately.
+                GitHub Actions auto-publishes versioned builds on push, assigning unique release numbers &amp; pushing OTA updates to active terminals.
               </div>
             </div>
-            <button style={btnStyle('navy')} onClick={() => setShowReleaseModal(true)}>
-              <Upload size={14} /> Publish New Release
-            </button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                style={btnStyle('outline')}
+                onClick={async () => {
+                  await api.get('/pos/enterprise/releases?sync=1').catch(() => {});
+                  await loadAll();
+                  toast.success('Synced releases from GitHub');
+                }}
+              >
+                <RefreshCw size={14} /> Sync GitHub Releases
+              </button>
+              <button style={btnStyle('navy')} onClick={() => setShowReleaseModal(true)}>
+                <Upload size={14} /> Publish New Release
+              </button>
+            </div>
           </div>
 
           <div style={{ ...cardStyle, padding: 14 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
               <thead>
                 <tr style={{ background: '#0F2143', color: '#FFFFFF', textAlign: 'left' }}>
-                  <th style={{ padding: 10 }}>Version</th>
+                  <th style={{ padding: 10 }}>Release / Version</th>
                   <th style={{ padding: 10 }}>Rollout Stage</th>
                   <th style={{ padding: 10 }}>Mandatory</th>
-                  <th style={{ padding: 10 }}>Signature / SHA-512</th>
+                  <th style={{ padding: 10 }}>Installer &amp; SHA-512</th>
                   <th style={{ padding: 10 }}>Downloads</th>
                   <th style={{ padding: 10 }}>Notes</th>
                   <th style={{ padding: 10, textAlign: 'right' }}>Controls</th>
@@ -709,7 +749,10 @@ export default function AdminPOSDevices({ initialTab = 'devices', initialFilter 
               <tbody>
                 {(distribution.releases || []).map((r) => (
                   <tr key={r.id} style={{ borderBottom: '1px solid #E2E8F0' }}>
-                    <td style={{ padding: 10, fontWeight: 800 }}>v{r.version}</td>
+                    <td style={{ padding: 10 }}>
+                      <div style={{ fontWeight: 800 }}>v{r.version}</div>
+                      <div style={{ fontSize: 11, color: '#64748B', fontFamily: 'monospace' }}>{r.release_number || `SRC-REL-${r.id}`}</div>
+                    </td>
                     <td style={{ padding: 10 }}>
                       <select
                         style={{ ...inpStyle, width: 120, padding: '4px 8px', fontSize: 12 }}
@@ -731,8 +774,17 @@ export default function AdminPOSDevices({ initialTab = 'devices', initialFilter 
                       </button>
                     </td>
                     <td style={{ padding: 10, fontSize: 11.5 }}>
-                      {r.signature_verified ? <span style={{ color: '#16A34A', fontWeight: 700 }}>Signed Verified</span> : <span style={{ color: '#D97706' }}>Checksum Only</span>}
-                      <div style={{ fontFamily: 'monospace', color: '#64748B', fontSize: 10 }}>{r.sha512_checksum ? r.sha512_checksum.slice(0, 20) + '...' : 'No checksum'}</div>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        {r.signature_verified ? <span style={{ color: '#16A34A', fontWeight: 700 }}>Signed Verified</span> : <span style={{ color: '#D97706' }}>SHA-512 Checked</span>}
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadInstaller('nsis', r)}
+                          style={{ ...btnStyle('outline'), padding: '2px 7px', fontSize: 11 }}
+                        >
+                          .EXE
+                        </button>
+                      </div>
+                      <div style={{ fontFamily: 'monospace', color: '#64748B', fontSize: 10 }}>{r.sha512_checksum ? r.sha512_checksum.slice(0, 20) + '...' : 'Auto-computed on build'}</div>
                     </td>
                     <td style={{ padding: 10, fontWeight: 700 }}>{r.download_count || 0}</td>
                     <td style={{ padding: 10, maxWidth: 260 }}>{r.release_notes || '—'}</td>

@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const https = require('https');
 const bcrypt = require('bcryptjs');
 const { pool, logAudit } = require('../config/db');
 const { invalidate } = require('../services/cacheService');
@@ -1443,8 +1444,160 @@ const updateCounter = async (req, res) => {
 // E. DOWNLOAD, INSTALLATION, ACTIVATION ANALYTICS & APPLICATION RELEASES
 // ═════════════════════════════════════════════════════════════════════════════
 
+const GITHUB_REPO = process.env.GITHUB_POS_REPO || 'shriramclothings-blip/shri-ram-clothing-2.0.1';
+const RELEASE_DIR = path.join(__dirname, '..', '..', 'desktop-pos', 'release');
+let _lastGitHubSyncAt = 0;
+
+function fetchHttpsText(urlStr, extraHeaders = {}, redirectsLeft = 4) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(urlStr);
+    const req = https.get(
+      {
+        hostname: u.hostname,
+        path: u.pathname + u.search,
+        headers: {
+          'User-Agent': 'ShriRamClothings-POS-Updater/1.0',
+          Accept: 'application/vnd.github+json',
+          ...extraHeaders,
+        },
+        timeout: 10000,
+      },
+      (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
+          res.resume();
+          const nextUrl = res.headers.location.startsWith('http')
+            ? res.headers.location
+            : new URL(res.headers.location, urlStr).toString();
+          return resolve(fetchHttpsText(nextUrl, extraHeaders, redirectsLeft - 1));
+        }
+        let data = '';
+        res.on('data', (c) => { data += c; });
+        res.on('end', () => {
+          if (res.statusCode >= 200 && res.statusCode < 300) return resolve(data);
+          const err = new Error(`HTTP ${res.statusCode} from ${u.hostname}`);
+          err.statusCode = res.statusCode;
+          reject(err);
+        });
+      }
+    );
+    req.on('error', reject);
+    req.on('timeout', () => { req.destroy(new Error('HTTP timeout')); });
+  });
+}
+
+function parseLatestYmlSha512(ymlText) {
+  const shaMatch = String(ymlText || '').match(/sha512:\s*([A-Za-z0-9+/=]+)/);
+  const sizeMatch = String(ymlText || '').match(/size:\s*(\d+)/);
+  return {
+    sha512: shaMatch ? shaMatch[1].trim() : null,
+    size: sizeMatch ? Number(sizeMatch[1]) : 0,
+  };
+}
+
+function computeFileSha512(filePath) {
+  const buf = fs.readFileSync(filePath);
+  return {
+    sha512: crypto.createHash('sha512').update(buf).digest('base64'),
+    size: buf.length,
+  };
+}
+
+function findLocalExeForVersion(version, installerType = 'nsis') {
+  if (!fs.existsSync(RELEASE_DIR)) return null;
+  const exact = installerType === 'portable'
+    ? path.join(RELEASE_DIR, `ShriRamClothings-POS-Portable-${version}-x64.exe`)
+    : path.join(RELEASE_DIR, `ShriRamClothings-POS-Setup-${version}-x64.exe`);
+  if (fs.existsSync(exact)) return exact;
+  return null;
+}
+
+async function getNextReleaseNumber() {
+  const r = await pool.query('SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM src_app_releases');
+  return `SRC-REL-${String(r.rows[0]?.next_id || 1).padStart(4, '0')}`;
+}
+
+async function syncReleasesWithGitHub({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && now - _lastGitHubSyncAt < 3 * 60 * 1000) return false;
+  _lastGitHubSyncAt = now;
+
+  try {
+    const raw = await fetchHttpsText(`https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=10`);
+    const releases = JSON.parse(raw);
+    if (!Array.isArray(releases)) return false;
+
+    for (const gh of releases) {
+      if (gh.draft || !Array.isArray(gh.assets)) continue;
+      const assets = gh.assets;
+      const setupAsset = assets.find((a) => /setup.*\.exe$/i.test(a.name)) || assets.find((a) => /\.exe$/i.test(a.name) && !/portable/i.test(a.name));
+      const portableAsset = assets.find((a) => /portable.*\.exe$/i.test(a.name));
+      const ymlAsset = assets.find((a) => /^latest\.yml$/i.test(a.name));
+      if (!setupAsset && !portableAsset) continue;
+
+      const cleanVer = String(gh.tag_name || '').replace(/^(pos-)?v/i, '').trim();
+      if (!/^\d+\.\d+\.\d+/.test(cleanVer)) continue;
+
+      let sha512 = null;
+      let fileSize = setupAsset?.size || 0;
+      if (ymlAsset?.browser_download_url) {
+        try {
+          const ymlText = await fetchHttpsText(ymlAsset.browser_download_url);
+          const parsed = parseLatestYmlSha512(ymlText);
+          if (parsed.sha512) sha512 = parsed.sha512;
+          if (parsed.size > 0) fileSize = parsed.size;
+        } catch {}
+      }
+
+      const relNumMatch = String(gh.name || '').match(/(SRC-REL-\d+)/i);
+      const releaseNumber = relNumMatch ? relNumMatch[1].toUpperCase() : `SRC-REL-${cleanVer.replace(/\./g, '')}`;
+
+      await pool.query(
+        `INSERT INTO src_app_releases
+           (business_id, version, release_number, github_tag, platform, channel, installer_url, portable_url, yml_url,
+            sha512_checksum, file_size_bytes, release_notes, rollout_percentage, rollout_stage, is_active, created_at, updated_at)
+         VALUES (1,$1,$2,$3,'win32','stable',$4,$5,$6,$7,$8,$9,100,'all',TRUE,COALESCE($10::timestamptz, NOW()),NOW())
+         ON CONFLICT (version) DO UPDATE SET
+           release_number = COALESCE(src_app_releases.release_number, EXCLUDED.release_number),
+           github_tag = COALESCE(EXCLUDED.github_tag, src_app_releases.github_tag),
+           installer_url = COALESCE(EXCLUDED.installer_url, src_app_releases.installer_url),
+           portable_url = COALESCE(EXCLUDED.portable_url, src_app_releases.portable_url),
+           yml_url = COALESCE(EXCLUDED.yml_url, src_app_releases.yml_url),
+           sha512_checksum = COALESCE(EXCLUDED.sha512_checksum, src_app_releases.sha512_checksum),
+           file_size_bytes = CASE WHEN EXCLUDED.file_size_bytes > 0 THEN EXCLUDED.file_size_bytes ELSE src_app_releases.file_size_bytes END,
+           updated_at = NOW()`,
+        [
+          cleanVer,
+          releaseNumber,
+          gh.tag_name,
+          setupAsset?.browser_download_url || null,
+          portableAsset?.browser_download_url || null,
+          ymlAsset?.browser_download_url || null,
+          sha512,
+          Number(fileSize || 0),
+          gh.body || gh.name || `Shri Ram Clothings POS v${cleanVer}`,
+          gh.published_at || gh.created_at || null,
+        ]
+      ).catch(() => {});
+    }
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+async function queryLatestActiveRelease() {
+  const r = await pool.query(
+    `SELECT * FROM src_app_releases
+     WHERE is_active = TRUE AND rollout_stage != 'disabled'
+     ORDER BY STRING_TO_ARRAY(REGEXP_REPLACE(COALESCE(version, '0.0.0'), '[^0-9.]', '', 'g'), '.')::int[] DESC NULLS LAST, id DESC
+     LIMIT 1`
+  );
+  return r.rows[0] || null;
+}
+
 const getDistributionAnalytics = async (req, res) => {
   try {
+    await syncReleasesWithGitHub().catch(() => {});
     const businessId = getBusinessId(req);
     const [dlAgg, instAgg, actAgg, devAgg, dlEvents, instEvents, releases, updateLogs] = await Promise.all([
       pool.query(`SELECT COUNT(*)::INT AS total_downloads, COUNT(*) FILTER (WHERE installer_type='nsis')::INT AS nsis_downloads, COUNT(*) FILTER (WHERE installer_type='portable')::INT AS portable_downloads FROM src_app_download_events`),
@@ -1453,7 +1606,7 @@ const getDistributionAnalytics = async (req, res) => {
       pool.query(`SELECT COUNT(*)::INT AS total_devices, COUNT(*) FILTER (WHERE status='active')::INT AS active_devices, COUNT(*) FILTER (WHERE status='pending')::INT AS pending_devices FROM src_pos_devices WHERE business_id=$1`, [businessId]),
       pool.query(`SELECT e.*, r.version AS release_version FROM src_app_download_events e LEFT JOIN src_app_releases r ON r.id=e.release_id ORDER BY e.created_at DESC LIMIT 40`),
       pool.query(`SELECT i.*, d.device_code, d.device_name, s.name AS store_name, c.counter_name FROM src_device_installations i LEFT JOIN src_pos_devices d ON d.id=i.device_id LEFT JOIN src_stores s ON s.id=d.store_id LEFT JOIN src_pos_counters c ON c.id=d.counter_id WHERE i.business_id=$1 ORDER BY i.registered_at DESC LIMIT 40`, [businessId]),
-      pool.query(`SELECT * FROM src_app_releases ORDER BY created_at DESC LIMIT 30`),
+      pool.query(`SELECT * FROM src_app_releases ORDER BY STRING_TO_ARRAY(REGEXP_REPLACE(COALESCE(version, '0.0.0'), '[^0-9.]', '', 'g'), '.')::int[] DESC NULLS LAST, id DESC LIMIT 30`),
       pool.query(`SELECT u.*, d.device_code, d.device_name FROM src_app_update_logs u JOIN src_pos_devices d ON d.id=u.device_id ORDER BY u.created_at DESC LIMIT 40`),
     ]);
 
@@ -1479,7 +1632,12 @@ const getDistributionAnalytics = async (req, res) => {
 
 const listReleases = async (req, res) => {
   try {
-    const r = await pool.query(`SELECT * FROM src_app_releases ORDER BY created_at DESC LIMIT 40`);
+    await syncReleasesWithGitHub({ force: req.query.sync === '1' }).catch(() => {});
+    const r = await pool.query(
+      `SELECT * FROM src_app_releases
+       ORDER BY STRING_TO_ARRAY(REGEXP_REPLACE(COALESCE(version, '0.0.0'), '[^0-9.]', '', 'g'), '.')::int[] DESC NULLS LAST, id DESC
+       LIMIT 40`
+    );
     res.json({ releases: r.rows });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -1490,31 +1648,112 @@ const publishRelease = async (req, res) => {
   try {
     const businessId = getBusinessId(req);
     const {
-      version, platform = 'win32', channel = 'stable',
+      version, release_number = null, github_tag = null, yml_url = '',
+      platform = 'win32', channel = 'stable',
       installer_url = '', portable_url = '', sha512_checksum = '',
+      file_size_bytes = 0,
       signature_verified = false, signer_subject = '',
       release_notes = '', is_mandatory = false,
       rollout_percentage = 100, rollout_stage = 'all', min_supported_version = '1.0.0',
     } = req.body;
 
     if (!version) return res.status(400).json({ message: 'version is required (e.g. 1.1.0)' });
+    const relNum = release_number || await getNextReleaseNumber();
     const r = await pool.query(
       `INSERT INTO src_app_releases
-         (business_id, version, platform, channel, installer_url, portable_url, sha512_checksum,
-          signature_verified, signer_subject, release_notes, is_mandatory, rollout_percentage, rollout_stage,
-          min_supported_version, is_active, published_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,TRUE,$15) RETURNING *`,
+         (business_id, version, release_number, github_tag, platform, channel, installer_url, portable_url, yml_url,
+          sha512_checksum, file_size_bytes, signature_verified, signer_subject, release_notes, is_mandatory,
+          rollout_percentage, rollout_stage, min_supported_version, is_active, published_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,TRUE,$19) RETURNING *`,
       [
-        businessId, version.trim(), platform, channel, installer_url || null, portable_url || null,
-        sha512_checksum || null, Boolean(signature_verified), signer_subject || null,
+        businessId, version.trim(), relNum, github_tag || null, platform, channel,
+        installer_url || null, portable_url || null, yml_url || null,
+        sha512_checksum || null, Number(file_size_bytes || 0),
+        Boolean(signature_verified), signer_subject || null,
         release_notes || null, Boolean(is_mandatory), Number(rollout_percentage ?? 100),
         rollout_stage, min_supported_version, req.user.id,
       ]
     );
-    await logAudit(pool, { adminId: req.user.id, action: 'pos_release.published', targetType: 'app_release', targetId: r.rows[0].id, details: `v${version} (${rollout_stage})` });
+    await logAudit(pool, { adminId: req.user.id, action: 'pos_release.published', targetType: 'app_release', targetId: r.rows[0].id, details: `v${version} (${relNum}, ${rollout_stage})` });
     res.status(201).json({ release: r.rows[0] });
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ message: 'Release version already exists' });
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const ciPublishRelease = async (req, res) => {
+  try {
+    const {
+      version, release_number, github_tag, commit_sha = null,
+      installer_url = '', portable_url = '', yml_url = '',
+      sha512_checksum = '', file_size_bytes = 0, release_notes = '',
+      is_mandatory = false, rollout_stage = 'all',
+    } = req.body || {};
+
+    if (!version || !github_tag) {
+      return res.status(400).json({ message: 'version and github_tag are required' });
+    }
+
+    const secret = process.env.POS_RELEASE_WEBHOOK_SECRET;
+    if (secret) {
+      const provided = String(req.headers['x-pos-release-secret'] || '');
+      if (provided !== secret) {
+        return res.status(403).json({ message: 'Invalid release webhook secret' });
+      }
+    } else {
+      // Zero-config security: verify directly against public GitHub Release API on our repository
+      try {
+        const ghRaw = await fetchHttpsText(`https://api.github.com/repos/${GITHUB_REPO}/releases/tags/${encodeURIComponent(github_tag)}`);
+        const ghRel = JSON.parse(ghRaw);
+        const assetUrls = (ghRel.assets || []).map((a) => a.browser_download_url);
+        if (!ghRel.id || (installer_url && !assetUrls.includes(installer_url))) {
+          return res.status(403).json({ message: 'Release asset could not be verified on GitHub Releases' });
+        }
+      } catch {
+        return res.status(403).json({ message: `GitHub tag "${github_tag}" not found on ${GITHUB_REPO}` });
+      }
+    }
+
+    const cleanVer = String(version).replace(/^(pos-)?v/i, '').trim();
+    const relNum = release_number || await getNextReleaseNumber();
+
+    const upRes = await pool.query(
+      `INSERT INTO src_app_releases
+         (business_id, version, release_number, github_tag, commit_sha, platform, channel,
+          installer_url, portable_url, yml_url, sha512_checksum, file_size_bytes,
+          release_notes, is_mandatory, rollout_percentage, rollout_stage, is_active, updated_at)
+       VALUES (1,$1,$2,$3,$4,'win32','stable',$5,$6,$7,$8,$9,$10,$11,100,$12,TRUE,NOW())
+       ON CONFLICT (version) DO UPDATE SET
+         release_number = COALESCE(EXCLUDED.release_number, src_app_releases.release_number),
+         github_tag = COALESCE(EXCLUDED.github_tag, src_app_releases.github_tag),
+         commit_sha = COALESCE(EXCLUDED.commit_sha, src_app_releases.commit_sha),
+         installer_url = COALESCE(EXCLUDED.installer_url, src_app_releases.installer_url),
+         portable_url = COALESCE(EXCLUDED.portable_url, src_app_releases.portable_url),
+         yml_url = COALESCE(EXCLUDED.yml_url, src_app_releases.yml_url),
+         sha512_checksum = COALESCE(EXCLUDED.sha512_checksum, src_app_releases.sha512_checksum),
+         file_size_bytes = CASE WHEN EXCLUDED.file_size_bytes > 0 THEN EXCLUDED.file_size_bytes ELSE src_app_releases.file_size_bytes END,
+         release_notes = COALESCE(NULLIF(EXCLUDED.release_notes, ''), src_app_releases.release_notes),
+         is_active = TRUE,
+         updated_at = NOW()
+       RETURNING *`,
+      [
+        cleanVer, relNum, github_tag, commit_sha,
+        installer_url || null, portable_url || null, yml_url || null,
+        sha512_checksum || null, Number(file_size_bytes || 0),
+        release_notes || `Automated CI Release ${relNum} (v${cleanVer})`,
+        Boolean(is_mandatory), rollout_stage,
+      ]
+    );
+
+    emitRealtime(1, 'pos:release_published', {
+      version: cleanVer,
+      release_number: relNum,
+      is_mandatory: Boolean(is_mandatory),
+    });
+
+    res.status(201).json({ ok: true, release: upRes.rows[0] });
+  } catch (err) {
     res.status(500).json({ message: err.message });
   }
 };
@@ -1540,32 +1779,133 @@ const updateRelease = async (req, res) => {
 
 const getLatestReleasePublic = async (req, res) => {
   try {
-    const r = await pool.query(
-      `SELECT id, version, platform, channel, installer_url, portable_url, sha512_checksum,
-              signature_verified, signer_subject, file_size_bytes, release_notes, is_mandatory,
-              rollout_percentage, rollout_stage, min_supported_version, created_at
-       FROM src_app_releases
-       WHERE is_active = TRUE AND rollout_stage != 'disabled'
-       ORDER BY created_at DESC LIMIT 1`
-    );
-    res.json({ release: r.rows[0] || null });
+    await syncReleasesWithGitHub().catch(() => {});
+    const rel = await queryLatestActiveRelease();
+    res.json({ release: rel });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
 };
 
+const getUpdateFeedYml = async (req, res) => {
+  try {
+    await syncReleasesWithGitHub().catch(() => {});
+    let rel = await queryLatestActiveRelease();
+
+    // Check if local desktop-pos/release/latest.yml matches or exists when no GitHub release is available
+    const localYmlPath = path.join(RELEASE_DIR, 'latest.yml');
+    if (fs.existsSync(localYmlPath) && (!rel || (!rel.installer_url && !findLocalExeForVersion(rel.version, 'nsis')))) {
+      res.setHeader('Content-Type', 'text/yaml; charset=utf-8');
+      return res.sendFile(localYmlPath);
+    }
+
+    if (!rel) {
+      return res.status(404).send('No active release published');
+    }
+
+    const setupName = `ShriRamClothings-POS-Setup-${rel.version}-x64.exe`;
+    let sha512 = rel.sha512_checksum || null;
+    let size = Number(rel.file_size_bytes || 0);
+
+    const localExe = findLocalExeForVersion(rel.version, 'nsis');
+    if (localExe && (!sha512 || !size)) {
+      const meta = computeFileSha512(localExe);
+      sha512 = sha512 || meta.sha512;
+      size = size || meta.size;
+      pool.query(
+        'UPDATE src_app_releases SET sha512_checksum = COALESCE(sha512_checksum, $1), file_size_bytes = CASE WHEN file_size_bytes = 0 THEN $2 ELSE file_size_bytes END WHERE id = $3',
+        [sha512, size, rel.id]
+      ).catch(() => {});
+    }
+
+    if (!sha512 && rel.yml_url) {
+      try {
+        const ymlText = await fetchHttpsText(rel.yml_url);
+        const parsed = parseLatestYmlSha512(ymlText);
+        if (parsed.sha512) sha512 = parsed.sha512;
+        if (parsed.size > 0) size = parsed.size;
+      } catch {}
+    }
+
+    if (!sha512 || (!localExe && !rel.installer_url)) {
+      return res.status(404).send('Release update metadata not yet ready');
+    }
+
+    const releaseDate = new Date(rel.updated_at || rel.created_at || Date.now()).toISOString();
+    const yamlBody = [
+      `version: ${rel.version}`,
+      `files:`,
+      `  - url: ${setupName}`,
+      `    sha512: ${sha512}`,
+      size > 0 ? `    size: ${size}` : null,
+      `path: ${setupName}`,
+      `sha512: ${sha512}`,
+      `releaseDate: '${releaseDate}'`,
+      rel.release_notes ? `releaseNotes: ${JSON.stringify(String(rel.release_notes))}` : null,
+      '',
+    ].filter((l) => l !== null).join('\n');
+
+    res.setHeader('Content-Type', 'text/yaml; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(yamlBody);
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+};
+
+const serveUpdateFeedFile = async (req, res) => {
+  try {
+    const filename = path.basename(String(req.params.filename || ''));
+    if (!filename) return res.status(400).send('Filename required');
+
+    const localCandidate = path.join(RELEASE_DIR, filename);
+    if (fs.existsSync(localCandidate) && fs.statSync(localCandidate).isFile()) {
+      if (filename.toLowerCase().endsWith('.exe')) {
+        res.setHeader('Content-Type', 'application/vnd.microsoft.portable-executable');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      }
+      return res.sendFile(localCandidate);
+    }
+
+    await syncReleasesWithGitHub().catch(() => {});
+    const verMatch = filename.match(/(\d+\.\d+\.\d+)/);
+    const rel = verMatch
+      ? (await pool.query('SELECT * FROM src_app_releases WHERE version=$1 LIMIT 1', [verMatch[1]])).rows[0]
+      : await queryLatestActiveRelease();
+
+    if (!rel) return res.status(404).send('Update file not found');
+
+    if (filename.endsWith('.yml') && rel.yml_url) {
+      return res.redirect(302, rel.yml_url);
+    }
+    if (filename.endsWith('.blockmap') && rel.installer_url) {
+      return res.redirect(302, `${rel.installer_url}.blockmap`);
+    }
+    if (/portable/i.test(filename) && rel.portable_url) {
+      return res.redirect(302, rel.portable_url);
+    }
+    if (rel.installer_url) {
+      return res.redirect(302, rel.installer_url);
+    }
+
+    return res.status(404).send('Update asset unavailable');
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+};
+
 const downloadReleaseTracked = async (req, res) => {
   try {
+    await syncReleasesWithGitHub().catch(() => {});
     const { id } = req.params;
     const installerType = req.query.type === 'portable' ? 'portable' : 'nsis';
     const source = String(req.query.source || 'website_admin').slice(0, 60);
 
-    const r = id === 'latest'
-      ? await pool.query(`SELECT * FROM src_app_releases WHERE is_active=TRUE AND rollout_stage!='disabled' ORDER BY created_at DESC LIMIT 1`)
-      : await pool.query(`SELECT * FROM src_app_releases WHERE id=$1 LIMIT 1`, [id]);
+    let rel = id === 'latest'
+      ? await queryLatestActiveRelease()
+      : (await pool.query(`SELECT * FROM src_app_releases WHERE id=$1 LIMIT 1`, [id])).rows[0];
 
-    if (!r.rows.length) return res.status(404).json({ message: 'Release not found or disabled' });
-    const rel = r.rows[0];
+    if (!rel) return res.status(404).json({ message: 'Release not found or disabled' });
     if (!rel.is_active || rel.rollout_stage === 'disabled') {
       return res.status(410).json({ message: 'This software release has been disabled by the administrator.' });
     }
@@ -1578,29 +1918,49 @@ const downloadReleaseTracked = async (req, res) => {
     );
     await pool.query(`UPDATE src_app_releases SET download_count = download_count + 1 WHERE id=$1`, [rel.id]);
 
-    // Check if local release binary exists in desktop-pos/release/
-    const releaseDir = path.join(__dirname, '..', '..', 'desktop-pos', 'release');
-    const localFile = installerType === 'portable'
-      ? path.join(releaseDir, `ShriRamClothings-POS-Portable-${rel.version}-x64.exe`)
-      : path.join(releaseDir, `ShriRamClothings-POS-Setup-${rel.version}-x64.exe`);
+    const exactFilename = installerType === 'portable'
+      ? `ShriRamClothings-POS-Portable-${rel.version}-x64.exe`
+      : `ShriRamClothings-POS-Setup-${rel.version}-x64.exe`;
 
-    if (fs.existsSync(localFile)) {
+    // 1. Direct local binary matching exact version
+    const localFile = findLocalExeForVersion(rel.version, installerType);
+    if (localFile) {
       res.setHeader('X-POS-Download-Id', downloadId);
-      return res.download(localFile, path.basename(localFile));
+      res.setHeader('Content-Type', 'application/vnd.microsoft.portable-executable');
+      res.setHeader('Content-Disposition', `attachment; filename="${exactFilename}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.download(localFile, exactFilename);
     }
 
+    // 2. GitHub / Remote release asset URL (.exe)
     const targetUrl = installerType === 'portable' ? rel.portable_url : rel.installer_url;
     if (targetUrl) {
+      res.setHeader('X-POS-Download-Id', downloadId);
       return res.redirect(302, targetUrl);
     }
 
-    return res.json({
+    // 3. Fallback to any newer/matching built local .exe ONLY if DB release lacked remote URL
+    if (fs.existsSync(RELEASE_DIR)) {
+      const files = fs.readdirSync(RELEASE_DIR).filter((f) =>
+        installerType === 'portable' ? /Portable-.*-x64\.exe$/i.test(f) : /Setup-.*-x64\.exe$/i.test(f)
+      );
+      if (files.length) {
+        const fbFile = path.join(RELEASE_DIR, files[files.length - 1]);
+        const fbName = path.basename(fbFile);
+        res.setHeader('X-POS-Download-Id', downloadId);
+        res.setHeader('Content-Type', 'application/vnd.microsoft.portable-executable');
+        res.setHeader('Content-Disposition', `attachment; filename="${fbName}"`);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.download(fbFile, fbName);
+      }
+    }
+
+    // Never return HTTP 200 JSON to a browser .exe download request (prevents saving JSON as broken file)
+    return res.status(404).json({
       download_id: downloadId,
       version: rel.version,
       installer_type: installerType,
-      sha512_checksum: rel.sha512_checksum,
-      signature_verified: rel.signature_verified,
-      message: 'Download event recorded. Installer binary URL not attached to this release.',
+      message: `No Windows .exe installer attached for v${rel.version}. Push to main to build via GitHub Actions or attach a .exe URL in App Versions.`,
     });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -1654,8 +2014,11 @@ module.exports = {
   getDistributionAnalytics,
   listReleases,
   publishRelease,
+  ciPublishRelease,
   updateRelease,
   getLatestReleasePublic,
+  getUpdateFeedYml,
+  serveUpdateFeedFile,
   downloadReleaseTracked,
   logDeviceUpdateStatus,
 };

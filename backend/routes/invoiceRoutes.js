@@ -10,6 +10,8 @@ const {
   emailInvoice,
   whatsappInvoice,
   getInvoicePublic,
+  lookupInvoicePublic,
+  verifyInvoicePublic,
   downloadInvoiceByToken,
   adminSearchInvoice,
   adminGetAllInvoices,
@@ -30,10 +32,16 @@ const adminOnly = requireRole('admin', 'super_admin', 'business_owner');
 // PUBLIC ROUTES (No authentication required - for QR code access)
 // ══════════════════════════════════════════════════════════════════════════════
 
-// Get invoice details by token (for frontend display)
+// Lookup invoice by Invoice No, Bill No, Order ID, or Token (Online + POS)
+router.get('/public/lookup', lookupInvoicePublic);
+
+// Verify invoice authenticity publicly
+router.post('/verify', verifyInvoicePublic);
+
+// Get invoice details by token or invoice/bill number (for frontend display)
 router.get('/public/:token', getInvoicePublic);
 
-// Download invoice PDF by token
+// Download invoice PDF by token or invoice/bill number
 router.get('/public/:token/download', downloadInvoiceByToken);
 
 // ══════════════════════════════════════════════════════════════════════════════

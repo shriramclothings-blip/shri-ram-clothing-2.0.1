@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { 
   FileText, Download, Share2, CheckCircle, AlertCircle, 
-  ArrowLeft, Printer, Mail, Shield, Calendar, CreditCard,
-  MapPin, Phone, Building
+  ArrowLeft, Printer, Shield, Calendar, CreditCard,
+  MapPin, Phone, Building, User, RotateCcw
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import axios from 'axios';
@@ -13,6 +13,8 @@ const API_URL = getApiUrl();
 
 export default function DigitalInvoice() {
   const { token } = useParams();
+  const [searchParams] = useSearchParams();
+  const queryCode = searchParams.get('q') || '';
   const navigate = useNavigate();
   const [invoice, setInvoice] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -21,21 +23,27 @@ export default function DigitalInvoice() {
   const [verified, setVerified] = useState(null);
 
   useEffect(() => {
-    if (token) {
+    if (token || queryCode) {
       fetchInvoice();
+    } else {
+      setError('No invoice token or bill number provided.');
+      setLoading(false);
     }
-  }, [token]);
+  }, [token, queryCode]);
 
   const fetchInvoice = async () => {
     try {
       setLoading(true);
       setError(null);
+      setVerified(null);
 
-      const response = await axios.get(`${API_URL}/invoices/public/${token}`);
+      const response = token
+        ? await axios.get(`${API_URL}/invoices/public/${encodeURIComponent(token)}`)
+        : await axios.get(`${API_URL}/invoices/public/lookup`, { params: { q: queryCode } });
       setInvoice(response.data.invoice);
     } catch (err) {
       console.error('Failed to fetch invoice:', err);
-      setError(err.response?.data?.message || 'Failed to load invoice. Please check the link and try again.');
+      setError(err.response?.data?.message || 'Failed to load invoice. Please check the link or bill number and try again.');
     } finally {
       setLoading(false);
     }
@@ -44,7 +52,10 @@ export default function DigitalInvoice() {
   const handleVerify = async () => {
     try {
       setVerifying(true);
-      const response = await axios.post(`${API_URL}/invoices/verify`, { token });
+      const response = await axios.post(`${API_URL}/invoices/verify`, {
+        token: invoice?.invoice_token || token || undefined,
+        query: invoice?.invoice_number || invoice?.bill_no || queryCode || undefined,
+      });
       setVerified(response.data);
       
       if (response.data.valid) {
@@ -59,20 +70,22 @@ export default function DigitalInvoice() {
     }
   };
 
-  const handleDownload = async () => {
+  const downloadKey = invoice?.invoice_token || token || invoice?.invoice_number || invoice?.bill_no || queryCode;
+
+  const handleDownload = async (isRedownload = false) => {
     try {
-      toast.success('Downloading invoice PDF...');
-      const res = await axios.get(`${API_URL}/invoices/public/${token}/download`, { responseType: 'blob' });
+      toast.success(isRedownload ? 'Re-downloading invoice PDF...' : 'Downloading invoice PDF...');
+      const res = await axios.get(`${API_URL}/invoices/public/${encodeURIComponent(downloadKey)}/download`, { responseType: 'blob' });
       const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Invoice_${invoice?.invoice_number || invoice?.bill_no || token}.pdf`;
+      a.download = `Invoice_${invoice?.invoice_number || invoice?.bill_no || downloadKey}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
     } catch {
-      window.open(`${API_URL}/invoices/public/${token}/download`, '_blank');
+      window.open(`${API_URL}/invoices/public/${encodeURIComponent(downloadKey)}/download`, '_blank');
     }
   };
 
@@ -245,7 +258,27 @@ export default function DigitalInvoice() {
           </button>
 
           <button
-            onClick={handleDownload}
+            onClick={() => handleDownload(false)}
+            style={{
+              padding: '10px 16px',
+              background: '#1e1b18',
+              border: '1px solid #1e1b18',
+              borderRadius: 8,
+              fontSize: 14,
+              fontWeight: 600,
+              color: '#faf9f7',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8
+            }}
+          >
+            <Download size={18} />
+            Download PDF
+          </button>
+
+          <button
+            onClick={() => handleDownload(true)}
             style={{
               padding: '10px 16px',
               background: 'transparent',
@@ -260,8 +293,8 @@ export default function DigitalInvoice() {
               gap: 8
             }}
           >
-            <Download size={18} />
-            Download PDF
+            <RotateCcw size={16} />
+            Re-download Bill
           </button>
 
           <button
@@ -338,8 +371,8 @@ export default function DigitalInvoice() {
 
           {/* Invoice Info Grid */}
           <div style={{ padding: 32 }}>
-            {/* Status Badge */}
-            <div style={{ textAlign: 'center', marginBottom: 32 }}>
+            {/* Status & Channel Badges */}
+            <div style={{ textAlign: 'center', marginBottom: 28, display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
               <span style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -355,14 +388,27 @@ export default function DigitalInvoice() {
                 <CheckCircle size={16} />
                 {statusConfig.label}
               </span>
+              <span style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                padding: '8px 18px',
+                background: invoice.sales_channel === 'POS' ? '#ede9fe' : '#e0f2fe',
+                color: invoice.sales_channel === 'POS' ? '#5b21b6' : '#075985',
+                borderRadius: 24,
+                fontSize: 12,
+                fontWeight: 700,
+                letterSpacing: '0.06em'
+              }}>
+                {invoice.sales_channel === 'POS' ? 'IN-STORE POS BILL' : 'ONLINE WEBSITE ORDER'}
+              </span>
             </div>
 
             {/* Key Details */}
             <div style={{ 
               display: 'grid', 
-              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-              gap: 24,
-              marginBottom: 32,
+              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+              gap: 20,
+              marginBottom: 28,
               padding: 24,
               background: '#faf9f7',
               borderRadius: 12
@@ -370,12 +416,19 @@ export default function DigitalInvoice() {
               <InfoItem
                 icon={<FileText size={20} style={{ color: '#c9a96e' }} />}
                 label="Invoice Number"
-                value={invoice.bill_no}
+                value={invoice.invoice_number || invoice.bill_no}
               />
+              {invoice.order_id && (
+                <InfoItem
+                  icon={<FileText size={20} style={{ color: '#c9a96e' }} />}
+                  label={invoice.sales_channel === 'POS' ? 'Order / Bill Ref' : 'Order ID'}
+                  value={`#${invoice.order_id}${invoice.bill_no && invoice.bill_no !== invoice.invoice_number ? ` · ${invoice.bill_no}` : ''}`}
+                />
+              )}
               <InfoItem
                 icon={<Calendar size={20} style={{ color: '#c9a96e' }} />}
-                label="Date"
-                value={new Date(invoice.created_at).toLocaleDateString('en-IN', {
+                label="Date & Time"
+                value={new Date(invoice.date || invoice.created_at).toLocaleDateString('en-IN', {
                   day: '2-digit',
                   month: 'short',
                   year: 'numeric',
@@ -386,78 +439,60 @@ export default function DigitalInvoice() {
               <InfoItem
                 icon={<CreditCard size={20} style={{ color: '#c9a96e' }} />}
                 label="Payment Method"
-                value={invoice.payment_method?.replace('_', ' ').toUpperCase()}
+                value={`${(invoice.payment_method || 'Online').replace('_', ' ').toUpperCase()}${invoice.payment_reference ? ` (${invoice.payment_reference})` : ''}`}
               />
             </div>
 
-            {/* Business & Store Details */}
-            {(invoice.business_address || invoice.store_address) && (
-              <div style={{ 
-                display: 'grid', 
-                gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
-                gap: 24,
-                marginBottom: 32,
-                padding: 24,
-                background: '#f5f4f0',
-                borderRadius: 12
-              }}>
-                {invoice.business_address && (
-                  <div>
-                    <div style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: 8, 
-                      marginBottom: 12,
-                      color: '#6b6b68',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      letterSpacing: '0.08em',
-                      textTransform: 'uppercase'
-                    }}>
-                      <Building size={16} />
-                      Business Address
-                    </div>
-                    <div style={{ fontSize: 14, color: '#3d3d3a', lineHeight: 1.6 }}>
-                      {invoice.business_address}
-                      {invoice.business_phone && (
-                        <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <Phone size={14} style={{ color: '#9b9b97' }} />
-                          {invoice.business_phone}
-                        </div>
-                      )}
-                    </div>
+            {/* Customer & Billing Counter / Store Details */}
+            <div style={{ 
+              display: 'grid', 
+              gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+              gap: 24,
+              marginBottom: 28,
+              padding: 24,
+              background: '#f5f4f0',
+              borderRadius: 12
+            }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, color: '#6b6b68', fontSize: 12, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+                  <User size={16} />
+                  Bill To (Customer)
+                </div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: '#1a1a18' }}>{invoice.customer_name || 'Customer'}</div>
+                {invoice.customer_phone && (
+                  <div style={{ marginTop: 6, fontSize: 13.5, color: '#3d3d3a', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Phone size={13} style={{ color: '#9b9b97' }} />
+                    {invoice.customer_phone}
                   </div>
                 )}
-
-                {invoice.store_address && invoice.store_name && (
-                  <div>
-                    <div style={{ 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      gap: 8, 
-                      marginBottom: 12,
-                      color: '#6b6b68',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      letterSpacing: '0.08em',
-                      textTransform: 'uppercase'
-                    }}>
-                      <MapPin size={16} />
-                      Store: {invoice.store_name}
-                    </div>
-                    <div style={{ fontSize: 14, color: '#3d3d3a', lineHeight: 1.6 }}>
-                      {invoice.store_address}
-                      {invoice.store_phone && (
-                        <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <Phone size={14} style={{ color: '#9b9b97' }} />
-                          {invoice.store_phone}
-                        </div>
-                      )}
-                    </div>
+                {invoice.customer_email && <div style={{ marginTop: 4, fontSize: 13, color: '#6b6b68' }}>{invoice.customer_email}</div>}
+                {invoice.sales_channel !== 'POS' && invoice.address?.line1 && (
+                  <div style={{ marginTop: 6, fontSize: 13, color: '#5a5750', lineHeight: 1.5 }}>
+                    {[invoice.address.line1, invoice.address.landmark, invoice.address.city, invoice.address.state ? `${invoice.address.state} - ${invoice.address.pincode || ''}` : invoice.address.pincode].filter(Boolean).join(', ')}
                   </div>
                 )}
               </div>
-            )}
+
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, color: '#6b6b68', fontSize: 12, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+                  {invoice.sales_channel === 'POS' ? <MapPin size={16} /> : <Building size={16} />}
+                  {invoice.sales_channel === 'POS' ? 'Billing Counter & Store' : 'Issued By'}
+                </div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: '#1a1a18' }}>{invoice.store_name || invoice.business_name || 'Shri Ram Clothings'}</div>
+                {invoice.counter_name && (
+                  <div style={{ fontSize: 13, fontWeight: 600, color: '#8f6e33', marginTop: 4 }}>Counter: {invoice.counter_name}</div>
+                )}
+                <div style={{ fontSize: 13.5, color: '#3d3d3a', lineHeight: 1.5, marginTop: 4 }}>
+                  {invoice.billing_counter_address || invoice.store_address || invoice.business_address}
+                </div>
+                {(invoice.store_phone || invoice.business_phone) && (
+                  <div style={{ marginTop: 6, fontSize: 13, color: '#5a5750', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Phone size={13} style={{ color: '#9b9b97' }} />
+                    {invoice.store_phone || invoice.business_phone}
+                  </div>
+                )}
+              </div>
+            </div>
 
             {/* Items Table */}
             <div style={{ marginBottom: 32, overflowX: 'auto' }}>
@@ -471,29 +506,34 @@ export default function DigitalInvoice() {
                   </tr>
                 </thead>
                 <tbody>
-                  {invoice.items && invoice.items.map((item, idx) => (
+                  {invoice.items && invoice.items.map((item, idx) => {
+                    const qty = Number(item.quantity ?? item.qty ?? 1);
+                    const uPrice = Number(item.unit_price ?? item.price ?? 0);
+                    const rowTot = Number(item.line_total ?? (uPrice * qty));
+                    return (
                     <tr key={idx} style={{ borderBottom: '1px solid #f0ede8' }}>
                       <td style={tableCellStyle}>
                         <div style={{ fontWeight: 600, color: '#1a1a18', marginBottom: 4 }}>
                           {item.title}
                         </div>
-                        {item.sku && (
+                        {(item.size || item.sku) && (
                           <div style={{ fontSize: 12, color: '#9b9b97' }}>
-                            SKU: {item.sku}
+                            {item.size ? `Size: ${item.size}` : ''}{item.size && item.sku ? ' | ' : ''}{item.sku ? `SKU: ${item.sku}` : ''}
                           </div>
                         )}
                       </td>
                       <td style={{ ...tableCellStyle, textAlign: 'center' }}>
-                        {item.quantity}
+                        {qty}
                       </td>
                       <td style={{ ...tableCellStyle, textAlign: 'right' }}>
-                        ₹{Number(item.unit_price).toFixed(2)}
+                        ₹{uPrice.toFixed(2)}
                       </td>
                       <td style={{ ...tableCellStyle, textAlign: 'right', fontWeight: 600 }}>
-                        ₹{Number(item.line_total).toFixed(2)}
+                        ₹{rowTot.toFixed(2)}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -506,11 +546,15 @@ export default function DigitalInvoice() {
               background: '#faf9f7',
               borderRadius: 12
             }}>
-              {Number(invoice.discount_amount) > 0 && (
-                <TotalRow label="Discount" value={`- ₹${Number(invoice.discount_amount).toFixed(2)}`} color="#ef4444" />
+              <TotalRow label="Subtotal" value={`₹${Number(invoice.subtotal ?? invoice.total ?? 0).toFixed(2)}`} />
+              {Number(invoice.discount_amount || invoice.discount || 0) > 0 && (
+                <TotalRow label="Discount" value={`- ₹${Number(invoice.discount_amount || invoice.discount).toFixed(2)}`} color="#ef4444" />
+              )}
+              {Number(invoice.delivery_charge || 0) > 0 && (
+                <TotalRow label="Shipping Charges" value={`₹${Number(invoice.delivery_charge).toFixed(2)}`} />
               )}
               {Number(invoice.tax_amount) > 0 && (
-                <TotalRow label="Tax (GST)" value={`₹${Number(invoice.tax_amount).toFixed(2)}`} />
+                <TotalRow label="Applicable Tax" value={`₹${Number(invoice.tax_amount).toFixed(2)}`} />
               )}
               {Number(invoice.round_off) !== 0 && (
                 <TotalRow label="Round Off" value={`₹${Number(invoice.round_off).toFixed(2)}`} />

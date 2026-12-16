@@ -326,79 +326,252 @@ For support: ${company.phone}`;
 };
 
 // ══════════════════════════════════════════════════════════════════════════════
-// 4. Get Invoice by Token (Public - for QR code access)
+// 4. Unified Public Billing Lookup, View & Download (Online Orders + POS Bills)
 // ══════════════════════════════════════════════════════════════════════════════
+function formatUnifiedPublicInvoice(invoice, company = {}) {
+  const isPos = String(invoice.sales_channel || '').toUpperCase() === 'POS' || Boolean(invoice.pos_sale_id || invoice.bill_no || invoice.resolved_counter_name || invoice.counter_name);
+  const rawItems = Array.isArray(invoice.items) ? invoice.items : [];
+  const items = rawItems.map((it) => {
+    const qty = Number(it.quantity ?? it.qty ?? 1);
+    const unitPrice = Number(it.unit_price ?? it.price ?? 0);
+    const disc = Number(it.discount_amount ?? 0);
+    const lineTotal = it.line_total != null ? Number(it.line_total) : Math.max(0, unitPrice * qty - disc);
+    return {
+      title: it.title || it.name || 'Product',
+      size: it.size || null,
+      sku: it.sku || null,
+      image_url: it.image_url || null,
+      quantity: qty,
+      price: unitPrice,
+      unit_price: unitPrice,
+      discount_amount: disc,
+      line_total: lineTotal,
+    };
+  });
+
+  const storeName = invoice.resolved_store_name || invoice.store_name || company.company_name || 'Shri Ram Clothings';
+  const counterName = invoice.resolved_counter_name || invoice.counter_name || (isPos ? 'Main Billing Counter' : null);
+  const billingCounterAddr = invoice.resolved_billing_counter_address || invoice.billing_counter_address || invoice.store_address || company.address;
+
+  return {
+    id: invoice.id,
+    invoice_number: invoice.invoice_number || invoice.bill_no,
+    bill_no: invoice.bill_no || invoice.invoice_number,
+    invoice_token: invoice.invoice_token || invoice.invoice_number || invoice.bill_no || invoice.order_id,
+    order_id: invoice.order_id || invoice.bill_no,
+    sales_channel: isPos ? 'POS' : 'WEBSITE',
+    status: invoice.status || 'completed',
+    date: invoice.invoice_generated_at || invoice.created_at,
+    created_at: invoice.created_at,
+    customer_name: invoice.full_name || invoice.customer_name || invoice.user_name || 'Customer',
+    customer_email: invoice.email || invoice.customer_email || null,
+    customer_phone: invoice.mobile || invoice.customer_phone || null,
+    address: {
+      line1: invoice.address || '',
+      landmark: invoice.landmark || '',
+      city: invoice.city || '',
+      state: invoice.state || '',
+      pincode: invoice.pincode || '',
+    },
+    business_name: company.company_name || invoice.business_name || 'Shri Ram Clothings',
+    business_address: company.address || invoice.business_address || 'Silver Square Link, Near Sravan Choukdi, Bharuch, Gujarat - 392001',
+    business_phone: company.phone || invoice.business_phone || '+91 79846 26447',
+    business_email: company.email || 'support@shriramclothings.in',
+    store_name: storeName,
+    counter_name: counterName,
+    store_address: billingCounterAddr,
+    billing_counter_address: billingCounterAddr,
+    store_phone: invoice.resolved_store_phone || invoice.store_phone || company.phone || '+91 79846 26447',
+    items,
+    subtotal: Number(invoice.subtotal ?? invoice.total ?? 0),
+    discount: Number(invoice.discount_amount ?? 0),
+    discount_amount: Number(invoice.discount_amount ?? 0),
+    tax_amount: Number(invoice.tax_amount ?? 0),
+    round_off: Number(invoice.round_off ?? 0),
+    coupon_code: invoice.coupon_code || null,
+    delivery_charge: Number(invoice.delivery_charge ?? 0),
+    free_delivery: Boolean(invoice.free_delivery_applied),
+    total: Number(invoice.total ?? 0),
+    payment_method: invoice.payment_method || 'cash',
+    payment_status: invoice.payment_status || 'paid',
+    payment_reference: invoice.payment_reference || null,
+    split_payment: invoice.split_payment || null,
+    paytm_txn_id: invoice.paytm_txn_id || null,
+    notes: invoice.notes || null,
+  };
+}
+
+async function resolvePublicInvoiceRecord(tokenOrQuery) {
+  const clean = String(tokenOrQuery || '').trim().replace(/^#/, '');
+  if (!clean) return null;
+
+  // 1. Primary path: src_orders by invoice_token, invoice_number, order_id, or linked bill_no
+  let order = await getInvoiceByToken(clean);
+  if (!order) order = await searchInvoiceByNumber(clean);
+  if (order) {
+    if (!order.invoice_number || !order.invoice_token) {
+      const ready = await ensureOrderInvoiceReady(order.id).catch(() => null);
+      if (ready) {
+        order.invoice_number = ready.invoice_number;
+        order.invoice_token = ready.invoice_token;
+        order.invoice_qr_data = ready.invoice_qr_data;
+      }
+    }
+    return { source: 'order', row: order };
+  }
+
+  // 2. Fallback: standalone src_pos_invoice_tokens (sha256) or src_erp_sales bill_no
+  const tokHash = crypto.createHash('sha256').update(clean).digest('hex');
+  const erpRes = await pool.query(
+    `SELECT s.*,
+            s.bill_no AS order_id,
+            COALESCE(NULLIF(s.invoice_number, ''), s.bill_no) AS invoice_number,
+            'POS' AS sales_channel,
+            b.name AS business_name, b.address AS business_address, b.phone AS business_phone,
+            st.name AS resolved_store_name, st.address AS store_address, st.phone AS resolved_store_phone,
+            COALESCE(NULLIF(s.counter_name, ''), CASE WHEN pc.counter_name IS NOT NULL THEN pc.counter_code || ' — ' || pc.counter_name ELSE NULL END) AS resolved_counter_name,
+            COALESCE(NULLIF(s.billing_counter_address, ''), NULLIF(pc.billing_address, ''), st.address) AS resolved_billing_counter_address,
+            c.name AS full_name, c.phone AS mobile, c.email,
+            (SELECT json_agg(json_build_object(
+              'title', i.title, 'sku', i.sku, 'size', i.size,
+              'quantity', i.quantity, 'price', i.unit_price, 'unit_price', i.unit_price,
+              'discount_amount', i.discount_amount, 'line_total', i.line_total
+            ) ORDER BY i.id) FROM src_erp_sale_items i WHERE i.sale_id = s.id) AS items
+     FROM src_erp_sales s
+     LEFT JOIN src_businesses b ON b.id = s.business_id
+     LEFT JOIN src_stores st ON st.id = s.store_id
+     LEFT JOIN src_pos_counters pc ON pc.id = s.counter_id
+     LEFT JOIN src_erp_customers c ON c.id = s.customer_id
+     LEFT JOIN src_pos_invoice_tokens t ON t.sale_id = s.id AND t.revoked = FALSE
+     WHERE t.token_hash = $1
+        OR UPPER(COALESCE(s.bill_no, '')) = UPPER($2)
+        OR UPPER(COALESCE(s.invoice_number, '')) = UPPER($2)
+     ORDER BY s.id DESC LIMIT 1`,
+    [tokHash, clean]
+  );
+  if (!erpRes.rows.length) return null;
+  const erpRow = erpRes.rows[0];
+  if (erpRow.order_id && typeof erpRow.order_id === 'number') {
+    const linked = await searchInvoiceByNumber(erpRow.invoice_number || erpRow.bill_no);
+    if (linked) return { source: 'order', row: linked };
+  }
+  return { source: 'erp_sale', row: erpRow };
+}
+
 const getInvoicePublic = async (req, res) => {
   try {
     const { token } = req.params;
-
-    const invoice = await getInvoiceByToken(token);
-
-    if (!invoice) {
-      return res.status(404).json({ message: 'Invoice not found' });
+    const found = await resolvePublicInvoiceRecord(token);
+    if (!found) {
+      return res.status(404).json({ message: 'Invoice not found. Please check your QR code, invoice number, or bill number.' });
     }
-
+    const company = await getCompanySettings();
     res.json({
       success: true,
-      invoice: {
-        invoice_number: invoice.invoice_number,
-        order_id: invoice.order_id,
-        date: invoice.invoice_generated_at || invoice.created_at,
-        customer_name: invoice.full_name,
-        customer_email: invoice.email,
-        customer_phone: invoice.mobile,
-        address: {
-          line1: invoice.address,
-          landmark: invoice.landmark,
-          city: invoice.city,
-          state: invoice.state,
-          pincode: invoice.pincode
-        },
-        items: invoice.items || [],
-        subtotal: invoice.subtotal,
-        discount: invoice.discount_amount,
-        tax_amount: invoice.tax_amount,
-        coupon_code: invoice.coupon_code,
-        delivery_charge: invoice.delivery_charge,
-        free_delivery: invoice.free_delivery_applied,
-        total: invoice.total,
-        payment_method: invoice.payment_method,
-        payment_status: invoice.payment_status,
-        paytm_txn_id: invoice.paytm_txn_id,
-        notes: invoice.notes
-      }
+      invoice: formatUnifiedPublicInvoice(found.row, company),
     });
-
   } catch (error) {
     console.error('Get invoice public error:', error);
     res.status(500).json({ message: 'Failed to fetch invoice', error: error.message });
   }
 };
 
+const lookupInvoicePublic = async (req, res) => {
+  try {
+    const q = String(req.query.q || req.params.query || '').trim();
+    if (!q) {
+      return res.status(400).json({ message: 'Please enter an Invoice Number, Bill Number, or Order ID.' });
+    }
+    const found = await resolvePublicInvoiceRecord(q);
+    if (!found) {
+      return res.status(404).json({ message: `No invoice or bill found matching "${q}".` });
+    }
+    const company = await getCompanySettings();
+    res.json({
+      success: true,
+      invoice: formatUnifiedPublicInvoice(found.row, company),
+    });
+  } catch (error) {
+    console.error('Public invoice lookup error:', error);
+    res.status(500).json({ message: 'Failed to lookup invoice', error: error.message });
+  }
+};
+
+const verifyInvoicePublic = async (req, res) => {
+  try {
+    const key = String(req.body?.token || req.body?.query || '').trim();
+    if (!key) {
+      return res.status(400).json({ valid: false, message: 'Invoice token or bill number is required' });
+    }
+    const found = await resolvePublicInvoiceRecord(key);
+    if (!found) {
+      return res.status(404).json({ valid: false, message: 'Invoice record not found in Shri Ram Clothings ledger' });
+    }
+    const inv = found.row;
+    const isPos = String(inv.sales_channel || '').toUpperCase() === 'POS' || Boolean(inv.pos_sale_id || inv.bill_no);
+    res.json({
+      valid: true,
+      verified_at: new Date().toISOString(),
+      invoice_number: inv.invoice_number || inv.bill_no,
+      bill_no: inv.bill_no || inv.invoice_number,
+      order_id: inv.order_id || inv.bill_no,
+      sales_channel: isPos ? 'POS' : 'WEBSITE',
+      payment_status: inv.payment_status,
+      total: Number(inv.total || 0),
+      store_name: inv.resolved_store_name || inv.store_name || 'Shri Ram Clothings',
+      counter_name: inv.resolved_counter_name || inv.counter_name || null,
+    });
+  } catch (error) {
+    console.error('Verify invoice error:', error);
+    res.status(500).json({ valid: false, message: 'Verification failed' });
+  }
+};
+
 // ══════════════════════════════════════════════════════════════════════════════
-// 5. Download Invoice by Token (Public PDF download)
+// 5. Download Invoice by Token or Bill/Invoice Number (Public PDF download)
 // ══════════════════════════════════════════════════════════════════════════════
 const downloadInvoiceByToken = async (req, res) => {
   try {
     const { token } = req.params;
+    const found = await resolvePublicInvoiceRecord(token);
 
-    const invoice = await getInvoiceByToken(token);
-
-    if (!invoice) {
+    if (!found) {
       return res.status(404).json({ message: 'Invoice not found' });
     }
 
-    // Generate PDF
-    const { doc, invoiceNumber } = await generateInvoicePDF(invoice.id);
+    if (found.source === 'order') {
+      const { doc, invoiceNumber } = await generateInvoicePDF(found.row.id);
+      await trackDownload(found.row.id, invoiceNumber, null, 'public_qr', req).catch(() => {});
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="Invoice_${invoiceNumber}.pdf"`);
+      doc.pipe(res);
+      doc.end();
+      return;
+    }
 
-    // Set response headers
+    // Standalone ERP sale fallback PDF
+    const PDFDocument = require('pdfkit');
+    const sale = found.row;
+    const invNo = sale.invoice_number || sale.bill_no || 'POS-BILL';
+    const doc = new PDFDocument({ size: 'A4', margin: 40 });
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="Invoice_${invoiceNumber}.pdf"`);
-
-    // Pipe PDF to response
+    res.setHeader('Content-Disposition', `attachment; filename="Invoice_${invNo}.pdf"`);
     doc.pipe(res);
+    doc.fontSize(18).font('Helvetica-Bold').text('SHRI RAM CLOTHINGS', { align: 'center' });
+    doc.fontSize(10).font('Helvetica').text(`Invoice / Bill No: ${invNo}`, { align: 'center' });
+    doc.moveDown();
+    doc.text(`Store: ${sale.resolved_store_name || 'Shri Ram Clothings'}`);
+    if (sale.resolved_counter_name) doc.text(`Billing Counter: ${sale.resolved_counter_name}`);
+    if (sale.resolved_billing_counter_address) doc.text(`Billing Address: ${sale.resolved_billing_counter_address}`);
+    doc.text(`Customer: ${sale.full_name || 'Walk-in Customer'}`);
+    doc.text(`Date: ${new Date(sale.created_at).toLocaleString('en-IN')}`);
+    doc.moveDown();
+    (sale.items || []).forEach((it, idx) => {
+      doc.text(`${idx + 1}. ${it.title} (Qty: ${it.quantity}) - Rs. ${Number(it.line_total || 0).toFixed(2)}`);
+    });
+    doc.moveDown();
+    doc.font('Helvetica-Bold').text(`Grand Total: Rs. ${Number(sale.total || 0).toFixed(2)}`, { align: 'right' });
     doc.end();
-
   } catch (error) {
     console.error('Download invoice by token error:', error);
     res.status(500).json({ message: 'Failed to generate invoice', error: error.message });
@@ -993,6 +1166,8 @@ module.exports = {
   
   // Public endpoints
   getInvoicePublic,
+  lookupInvoicePublic,
+  verifyInvoicePublic,
   downloadInvoiceByToken,
   
   // Admin endpoints

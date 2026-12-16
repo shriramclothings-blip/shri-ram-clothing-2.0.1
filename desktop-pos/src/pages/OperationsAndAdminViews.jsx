@@ -746,6 +746,9 @@ export function SettingsView({ settings, setSettings, deviceInfo, setDeviceInfo,
     if (window.posDesktop) {
       window.posDesktop.listPrinters().then(setPrinters).catch(() => {});
     }
+    const unsubUpdate = window.posDesktop?.onUpdateStatus
+      ? window.posDesktop.onUpdateStatus((payload) => setUpdateInfo(payload))
+      : null;
     api.get('/pos/settings').then((res) => {
       const stList = res.data?.stores || [];
       const ctList = res.data?.counters || [];
@@ -765,6 +768,7 @@ export function SettingsView({ settings, setSettings, deviceInfo, setDeviceInfo,
       if (initialStoreId) hydrateStoreFields(stList, initialStoreId);
       if (initialCounterId) hydrateCounterFields(ctList, initialCounterId);
     }).catch(() => {});
+    return () => { unsubUpdate && unsubUpdate(); };
   }, []);
 
   const updateField = async (patch) => {
@@ -1152,16 +1156,25 @@ export function SettingsView({ settings, setSettings, deviceInfo, setDeviceInfo,
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
-            className="btn btn-outline"
+            className="btn btn-blue"
             onClick={async () => {
               if (window.posDesktop) {
-                const res = await window.posDesktop.checkUpdates();
+                setUpdateInfo({ status: 'checking', message: 'Checking for updates...' });
+                const res = await window.posDesktop.checkUpdates({ backendUrl: backendInput || getApiBaseUrl() });
                 setUpdateInfo(res);
               }
             }}
           >
-            Check for Updates
+            <RefreshCw size={14} /> Check for Updates
           </button>
+          {updateInfo?.status === 'downloaded' && (
+            <button
+              className="btn btn-green"
+              onClick={() => window.posDesktop && window.posDesktop.installUpdate()}
+            >
+              Restart App &amp; Install v{updateInfo.version}
+            </button>
+          )}
           <button
             className="btn btn-outline"
             onClick={async () => {
@@ -1179,8 +1192,38 @@ export function SettingsView({ settings, setSettings, deviceInfo, setDeviceInfo,
         </div>
 
         {updateInfo && (
-          <div style={{ fontSize: 12, padding: 8, background: 'var(--bg-subtle)', borderRadius: 6 }}>
-            Update Check: {updateInfo.status} — {updateInfo.message || 'Up to date'}
+          <div
+            style={{
+              fontSize: 12.5,
+              padding: 10,
+              background: updateInfo.status === 'downloaded' ? '#DCFCE7' : updateInfo.status === 'error' ? '#FEE2E2' : 'var(--bg-subtle)',
+              color: updateInfo.status === 'downloaded' ? '#166534' : updateInfo.status === 'error' ? '#991B1B' : 'var(--text-primary)',
+              borderRadius: 8,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <div>
+              <strong>Status ({updateInfo.status}):</strong> {updateInfo.message || 'Up to date'}
+            </div>
+            {updateInfo.status === 'downloading' && typeof updateInfo.percent === 'number' && (
+              <div style={{ width: '100%', height: 6, background: 'rgba(0,0,0,0.1)', borderRadius: 4, overflow: 'hidden' }}>
+                <div style={{ width: `${Math.min(100, updateInfo.percent)}%`, height: '100%', background: '#2563EB', transition: 'width 0.2s' }} />
+              </div>
+            )}
+            {updateInfo.downloadUrl && updateInfo.status === 'portable_update_available' && (
+              <div>
+                <button
+                  type="button"
+                  className="btn btn-navy"
+                  style={{ fontSize: 11.5, padding: '4px 10px' }}
+                  onClick={() => window.posDesktop?.openExternal(updateInfo.downloadUrl)}
+                >
+                  <Download size={13} /> Download v{updateInfo.version} Setup (.EXE)
+                </button>
+              </div>
+            )}
           </div>
         )}
         {logsPreview && (

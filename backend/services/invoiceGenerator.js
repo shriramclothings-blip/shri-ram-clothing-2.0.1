@@ -797,37 +797,59 @@ const generateInvoicePDF = async (orderId) => {
 };
 
 // ─── Fetch by token / number ──────────────────────────────────────────────────
+const INVOICE_ORDER_SELECT = `
+  SELECT o.*,
+    s.bill_no,
+    COALESCE(NULLIF(o.store_name, ''), st.name) AS resolved_store_name,
+    COALESCE(NULLIF(o.counter_name, ''), CASE WHEN pc.counter_name IS NOT NULL THEN pc.counter_code || ' — ' || pc.counter_name ELSE NULL END) AS resolved_counter_name,
+    COALESCE(
+      NULLIF(o.billing_counter_address, ''),
+      NULLIF(TRIM(CONCAT_WS(', ', NULLIF(pc.billing_address,''), NULLIF(pc.city,''), NULLIF(CONCAT_WS(' - ', NULLIF(pc.state,''), NULLIF(pc.pincode,'')),''))), ''),
+      NULLIF(TRIM(CONCAT_WS(', ', NULLIF(st.address,''), NULLIF(st.city,''), NULLIF(CONCAT_WS(' - ', NULLIF(st.state,''), NULLIF(st.pincode,'')),''))), '')
+    ) AS resolved_billing_counter_address,
+    COALESCE(NULLIF(pc.phone, ''), NULLIF(st.phone, '')) AS resolved_store_phone,
+    (SELECT json_agg(json_build_object(
+      'title', oi.title,
+      'size', oi.size,
+      'quantity', oi.quantity,
+      'price', oi.price,
+      'unit_price', oi.price,
+      'line_total', ROUND(COALESCE(oi.price, 0) * COALESCE(oi.quantity, 1), 2),
+      'image_url', oi.image_url,
+      'sku', COALESCE(NULLIF(v.sku, ''), p.product_code)
+    ) ORDER BY oi.id)
+     FROM src_order_items oi
+     LEFT JOIN src_products p ON p.id = oi.product_id
+     LEFT JOIN src_product_variants v ON v.id = oi.variant_id
+     WHERE oi.order_id = o.id) AS items,
+    u.name AS user_name,
+    u.email AS user_email
+  FROM src_orders o
+  LEFT JOIN src_users u ON u.id = o.user_id
+  LEFT JOIN src_erp_sales s ON s.id = o.pos_sale_id
+  LEFT JOIN src_stores st ON st.id = o.store_id
+  LEFT JOIN src_pos_counters pc ON pc.id = o.counter_id
+`;
+
 const getInvoiceByToken = async (token) => {
-  const r = await pool.query(
-    `SELECT o.*,
-       (SELECT json_agg(json_build_object(
-         'title', oi.title, 'size', oi.size,
-         'quantity', oi.quantity, 'price', oi.price, 'image_url', oi.image_url, 'sku', p.product_code
-       ) ORDER BY oi.id)
-       FROM src_order_items oi
-       LEFT JOIN src_products p ON p.id = oi.product_id
-       WHERE oi.order_id = o.id) AS items,
-       u.name AS user_name, u.email AS user_email
-     FROM src_orders o
-     LEFT JOIN src_users u ON u.id = o.user_id
-     WHERE o.invoice_token = $1`,
-    [token]
-  );
+  const clean = String(token || '').trim();
+  if (!clean) return null;
+  const r = await pool.query(`${INVOICE_ORDER_SELECT} WHERE o.invoice_token = $1 LIMIT 1`, [clean]);
   return r.rows[0] || null;
 };
 
 const searchInvoiceByNumber = async (invoiceNumber) => {
+  const clean = String(invoiceNumber || '').trim().replace(/^#/, '');
+  if (!clean) return null;
   const r = await pool.query(
-    `SELECT o.*,
-       (SELECT json_agg(json_build_object(
-         'title', oi.title, 'size', oi.size,
-         'quantity', oi.quantity, 'price', oi.price
-       ) ORDER BY oi.id) FROM src_order_items oi WHERE oi.order_id = o.id) AS items,
-       u.name AS user_name
-     FROM src_orders o
-     LEFT JOIN src_users u ON u.id = o.user_id
-     WHERE o.invoice_number = $1`,
-    [invoiceNumber]
+    `${INVOICE_ORDER_SELECT}
+     WHERE UPPER(COALESCE(o.invoice_number, '')) = UPPER($1)
+        OR UPPER(COALESCE(o.order_id, '')) = UPPER($1)
+        OR UPPER(COALESCE(s.bill_no, '')) = UPPER($1)
+        OR o.invoice_token = $1
+     ORDER BY o.id DESC
+     LIMIT 1`,
+    [clean]
   );
   return r.rows[0] || null;
 };

@@ -36,6 +36,12 @@
     "appId": "in.shriramclothings.pos.desktop",
     "productName": "Shri Ram Clothings POS",
     "copyright": "Copyright (c) 2026 Shri Ram Clothings | Managed by Dinesh Global Enterprise Private Limited",
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://shri-ram-clothing-2-0-1.onrender.com/api/pos-releases/feed"
+      }
+    ],
     "directories": {
       "output": "release",
       "buildResources": "assets"

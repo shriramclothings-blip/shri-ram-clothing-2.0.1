@@ -317,7 +317,17 @@ async function apiReq(method, path, { token, deviceHeaders = {}, body, expectJso
     const preInst = preDist.data.summary.total_installations;
 
     const dlRes = await apiReq('GET', '/pos-releases/download/latest?type=nsis&source=acceptance_test', { expectJson: false });
-    assert(dlRes.status === 200 || dlRes.status === 302);
+    assert(dlRes.status === 200 || dlRes.status === 302, `Expected 200 or 302 EXE download, got ${dlRes.status}`);
+    if (dlRes.status === 200) {
+      const cd = String(dlRes.headers.get('content-disposition') || '');
+      assert(cd.toLowerCase().includes('.exe'), `Expected .exe Content-Disposition filename, got: ${cd}`);
+      assert.strictEqual(dlRes.buffer.slice(0, 2).toString(), 'MZ', 'Download response must be a valid Windows MZ PE executable');
+    }
+
+    const ymlRes = await apiReq('GET', '/pos-releases/feed/latest.yml', { expectJson: false });
+    assert.strictEqual(ymlRes.status, 200, `OTA feed /pos-releases/feed/latest.yml returned ${ymlRes.status}`);
+    const ymlText = ymlRes.buffer.toString('utf8');
+    assert(ymlText.includes('version:') && ymlText.includes('sha512:'), 'OTA feed latest.yml must contain version and sha512');
 
     const postDist = await apiReq('GET', '/pos/enterprise/distribution/analytics', { token: adminToken });
     assert.strictEqual(postDist.data.summary.total_downloads, preDl + 1, 'Download must increment download counter');

@@ -1,18 +1,36 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import axios from 'axios';
+import toast from 'react-hot-toast';
 import { FileText, Search, CheckCircle, HelpCircle, QrCode, Smartphone } from 'lucide-react';
+import { getApiUrl } from '../../config/apiConfig';
+
+const API_URL = getApiUrl();
 
 export default function MyBilling() {
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
 
   const handleLookup = async (e) => {
     e.preventDefault();
-    if (!invoiceNumber.trim()) return;
-    
+    const q = invoiceNumber.trim().replace(/^#/, '');
+    if (!q) return;
+
     setLoading(true);
-    // Navigate to invoice lookup with query
-    window.location.href = `/my-billing/lookup?q=${encodeURIComponent(invoiceNumber)}`;
+    try {
+      const res = await axios.get(`${API_URL}/invoices/public/lookup`, { params: { q } });
+      const inv = res.data?.invoice;
+      if (inv?.invoice_token) {
+        navigate(`/my-billing/invoice/${encodeURIComponent(inv.invoice_token)}`);
+      } else {
+        navigate(`/my-billing/lookup?q=${encodeURIComponent(q)}`);
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || `No bill or invoice found for "${q}"`);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -191,13 +209,13 @@ export default function MyBilling() {
                 marginBottom: 8,
                 letterSpacing: '0.02em'
               }}>
-                Invoice Number
+                Invoice Number / Bill Number / Order ID
               </label>
               <input
                 type="text"
                 value={invoiceNumber}
                 onChange={(e) => setInvoiceNumber(e.target.value)}
-                placeholder="e.g., BILL-20261009-123456"
+                placeholder="e.g., INV-261216..., BILL-2026..., SRC-..., POS-..."
                 style={{
                   width: '100%',
                   padding: '14px 16px',
@@ -214,7 +232,7 @@ export default function MyBilling() {
                 required
               />
               <p style={{ fontSize: 13, color: '#9b9b97', marginTop: 8 }}>
-                You can find this on your printed receipt
+                Works for both Online Website Orders &amp; In-Store POS Counter Bills
               </p>
             </div>
 

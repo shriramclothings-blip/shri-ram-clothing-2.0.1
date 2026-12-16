@@ -51,6 +51,7 @@ const BROADCAST_MIGRATIONS = [
   'upgrade_enterprise_pos_desktop.sql',
   'upgrade_enterprise_pos_v2.sql',
   'add_store_counter_billing_addresses.sql',
+  'add_pos_release_feed_columns.sql',
 ];
 
 async function runSqlOnPool(sql, dbPool, label) {
