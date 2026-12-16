@@ -560,12 +560,14 @@ const generateInvoicePDF = async (orderId) => {
     }
 
     // Qty, Unit Price, Row Total
+    const itemQty = Number(item.quantity ?? item.qty ?? 1);
+    const itemUnitPrice = Number(item.price ?? item.unit_price ?? 0);
     doc.font('Helvetica').fontSize(8.5).fillColor('#1E1B18');
-    put(doc, String(item.quantity || 1), C.qty.x, midY, { width: C.qty.w, align: 'center' });
-    put(doc, Rs(item.price), C.price.x, midY, { width: C.price.w - 6, align: 'right' });
+    put(doc, String(itemQty), C.qty.x, midY, { width: C.qty.w, align: 'center' });
+    put(doc, Rs(itemUnitPrice), C.price.x, midY, { width: C.price.w - 6, align: 'right' });
 
     doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#1E1B18');
-    put(doc, Rs((item.price || 0) * (item.quantity || 1)), C.total.x, midY, { width: C.total.w - 6, align: 'right' });
+    put(doc, Rs(itemUnitPrice * itemQty), C.total.x, midY, { width: C.total.w - 6, align: 'right' });
 
     y += ROW_H;
   }

@@ -29,6 +29,15 @@ import { api, resolveImageUrl, formatINR } from '../services/api';
 import { generateUuid, enqueueOfflineTransaction } from '../services/syncEngine';
 import { buildThermalReceiptHtml, buildA4FallbackHtml } from '../services/receiptPrinter';
 
+function resolveItemUnitPrice(product, variant = null) {
+  if (variant && variant.variant_price != null && Number(variant.variant_price) > 0) {
+    return Number(variant.variant_price);
+  }
+  const base = Number(product?.selling_price ?? product?.discount_price ?? product?.price ?? product?.mrp ?? 0);
+  const extra = variant ? Math.round(Number(variant.extra_price || 0)) : 0;
+  return Math.max(0, base + extra);
+}
+
 export default function NewSalePage({
   user,
   isOnline,
@@ -123,7 +132,7 @@ export default function NewSalePage({
       lineDiscountTotal += Number(item.discount || 0);
     }
     const invDisc = Math.max(0, Number(invoiceDiscount || 0));
-    const totalDiscount = lineDiscountTotal + invDisc;
+    const totalDiscount = Math.min(rawSubtotal, lineDiscountTotal + invDisc);
     const netPayable = Math.max(0, Number((rawSubtotal - totalDiscount).toFixed(2)));
     // Non-GST POS: GST is always strictly 0
     const gstIncluded = 0;
@@ -274,8 +283,8 @@ export default function NewSalePage({
           color: variant.color || product.primary_color || '',
           sku: variant.sku || product.sku,
           barcode: variant.barcode || product.barcode,
-          image_url: product.images?.[0] || product.thumbnail_url || '',
-          unit_price: Number(variant.variant_price || product.discount_price || product.price || 0),
+          image_url: product.images?.[0] || product.thumbnail_url || product.primary_image || '',
+          unit_price: resolveItemUnitPrice(product, variant),
           qty: 1,
           discount: 0,
           max_stock: availableStock,
@@ -305,7 +314,7 @@ export default function NewSalePage({
             notify('error', `Max available stock for ${c.title} (${c.size}) is ${c.max_stock}.`);
             return c;
           }
-          return { ...c, qty: next };
+          return { ...c, qty: next, discount: Math.min(Number(c.discount || 0), Number(c.unit_price || 0) * next) };
         })
         .filter(Boolean)
     );
@@ -753,8 +762,8 @@ export default function NewSalePage({
           >
             {filteredProducts.map((p) => {
               const stock = Number(p.total_stock || 0);
-              const imgUrl = resolveImageUrl(p.images?.[0] || p.thumbnail_url);
-              const displayPrice = Number(p.discount_price || p.price || 0);
+              const imgUrl = resolveImageUrl(p.images?.[0] || p.thumbnail_url || p.primary_image);
+              const displayPrice = resolveItemUnitPrice(p);
               return (
                 <button
                   key={p.id}
@@ -1296,7 +1305,7 @@ export default function NewSalePage({
                     <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>{v.size}</div>
                     {v.color && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{v.color}</div>}
                     <div style={{ fontSize: 12, fontWeight: 700, marginTop: 4 }}>
-                      {formatINR(v.variant_price || variantPickerProduct.discount_price || variantPickerProduct.price)}
+                      {formatINR(resolveItemUnitPrice(variantPickerProduct, v))}
                     </div>
                     <div style={{ fontSize: 11, fontWeight: 600, color: avail ? '#16A34A' : '#DC2626', marginTop: 2 }}>
                       {avail ? `${v.stock} in stock` : 'Out of Stock'}

@@ -14,18 +14,34 @@ export function buildThermalReceiptHtml({ sale, order, items, settings, cashierN
   const dateStr = new Date(sale?.created_at || order?.created_at || Date.now()).toLocaleString('en-IN');
 
   const rowsHtml = (items || [])
-    .map(
-      (it) => `
+    .map((it) => {
+      const qty = Number(it.quantity || it.qty || 1);
+      const unitPrice = Number(
+        it.price ??
+        it.unit_price ??
+        (qty > 0 && it.line_total != null ? Number(it.line_total) / qty : 0)
+      );
+      const lineAmt = it.line_total != null ? Number(it.line_total) : unitPrice * qty;
+      return `
       <tr>
         <td style="padding:4px 0;vertical-align:top;">
           <div style="font-weight:600;">${escapeHtml(it.title || it.product_name)}</div>
-          <div style="font-size:10px;color:#555;">Size: ${escapeHtml(it.size || '-')} ${it.sku ? '| ' + escapeHtml(it.sku) : ''}</div>
+          <div style="font-size:10px;color:#555;">Size: ${escapeHtml(it.size || '-')} | Rate: ₹${unitPrice.toFixed(2)} ${it.sku ? '| ' + escapeHtml(it.sku) : ''}</div>
         </td>
-        <td style="padding:4px 4px;text-align:center;vertical-align:top;">${Number(it.quantity || it.qty || 1)}</td>
-        <td style="padding:4px 0;text-align:right;vertical-align:top;">₹${Number(it.line_total ?? Number(it.price || it.unit_price || 0) * Number(it.quantity || it.qty || 1)).toFixed(2)}</td>
-      </tr>`
-    )
+        <td style="padding:4px 4px;text-align:center;vertical-align:top;">${qty}</td>
+        <td style="padding:4px 0;text-align:right;vertical-align:top;">₹${lineAmt.toFixed(2)}</td>
+      </tr>`;
+    })
     .join('');
+
+  const itemsSum = (items || []).reduce((sum, it) => {
+    const qty = Number(it.quantity || it.qty || 1);
+    const unitPrice = Number(it.price ?? it.unit_price ?? (qty > 0 && it.line_total != null ? Number(it.line_total) / qty : 0));
+    return sum + unitPrice * qty;
+  }, 0);
+  const receiptSubtotal = Number(order?.subtotal ?? sale?.subtotal ?? itemsSum);
+  const receiptDiscount = Number(sale?.discount_amount ?? order?.discount_amount ?? sale?.discount ?? order?.discount ?? 0);
+  const receiptTotal = Number(order?.total ?? sale?.total ?? Math.max(0, receiptSubtotal - receiptDiscount));
 
   return `<!doctype html>
 <html>
@@ -71,12 +87,12 @@ export function buildThermalReceiptHtml({ sale, order, items, settings, cashierN
   </table>
   <div class="divider"></div>
   <table class="tot-row">
-    <tr><td>Subtotal</td><td style="text-align:right;">₹${Number(sale?.subtotal || order?.subtotal || 0).toFixed(2)}</td></tr>
-    ${Number(sale?.discount || order?.discount || 0) > 0 ? `<tr><td>Discount</td><td style="text-align:right;">-₹${Number(sale?.discount || order?.discount || 0).toFixed(2)}</td></tr>` : ''}
+    <tr><td>Subtotal</td><td style="text-align:right;">₹${receiptSubtotal.toFixed(2)}</td></tr>
+    ${receiptDiscount > 0 ? `<tr><td>Discount</td><td style="text-align:right;">-₹${receiptDiscount.toFixed(2)}</td></tr>` : ''}
     <tr><td>GST (0%)</td><td style="text-align:right;">₹0.00</td></tr>
     <tr style="font-size:13px;font-weight:800;border-top:1px solid #333;">
       <td style="padding-top:4px;">TOTAL PAYABLE</td>
-      <td style="text-align:right;padding-top:4px;">₹${Number(sale?.total || order?.total || 0).toFixed(2)}</td>
+      <td style="text-align:right;padding-top:4px;">₹${receiptTotal.toFixed(2)}</td>
     </tr>
     <tr><td>Payment</td><td style="text-align:right;text-transform:uppercase;">${escapeHtml(sale?.payment_method || order?.payment_method || 'CASH')}</td></tr>
     ${Number(sale?.cash_received || 0) > 0 ? `<tr><td>Cash Received</td><td style="text-align:right;">₹${Number(sale.cash_received).toFixed(2)}</td></tr>` : ''}

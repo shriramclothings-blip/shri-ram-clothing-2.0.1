@@ -137,14 +137,35 @@ const createSale = async (req, res) => {
     for (const item of items) {
       const {
         inventory_item_id,
-        title,
-        sku,
+        title: rawTitle,
+        sku: rawSku,
         quantity,
         unit_price,
-        tax_amount: item_tax = 0,
+        price,
         discount_amount: item_disc = 0,
         line_total,
       } = item;
+
+      const qty = Math.max(1, Number(quantity || 1));
+      const resolvedUnitPrice = Number(unit_price ?? price ?? 0);
+      const resolvedDisc = Math.max(0, Number(item_disc || 0));
+      const resolvedLineTotal =
+        line_total != null && !Number.isNaN(Number(line_total))
+          ? Number(line_total)
+          : Math.max(0, resolvedUnitPrice * qty - resolvedDisc);
+
+      let itemTitle = rawTitle;
+      let itemSku = rawSku || null;
+      if (!itemTitle && inventory_item_id) {
+        const invMeta = await client.query(
+          'SELECT title, sku FROM src_erp_inventory_items WHERE id = $1 LIMIT 1',
+          [inventory_item_id]
+        );
+        if (invMeta.rows.length) {
+          itemTitle = invMeta.rows[0].title;
+          if (!itemSku) itemSku = invMeta.rows[0].sku || null;
+        }
+      }
 
       // Insert sale item
       await client.query(
@@ -155,13 +176,13 @@ const createSale = async (req, res) => {
         [
           sale.id,
           inventory_item_id,
-          title,
-          sku || null,
-          Number(quantity),
-          Number(unit_price),
+          itemTitle || 'Item',
+          itemSku,
+          qty,
+          resolvedUnitPrice,
           0,
-          Number(item_disc),
-          Number(line_total),
+          resolvedDisc,
+          resolvedLineTotal,
         ]
       );
 

@@ -72,6 +72,8 @@ async function req(method, path, { token, body, expectJson = true } = {}) {
       const lkp = await req('GET', `/pos/lookup/${encodeURIComponent(code)}`, { token });
       assert.strictEqual(lkp.status, 200);
       assert(lkp.data.product, 'Lookup must return product');
+      assert(Number(lkp.data.variant?.variant_price) > 0, 'Lookup variant must return non-zero variant_price');
+      assert(Number(lkp.data.product?.selling_price) > 0 && Number(lkp.data.product?.price) > 0, 'Lookup product must return selling_price and price');
     }
 
     console.log('4. Testing UPI unconfirmed guard (must reject without UTR/confirmation)...');
@@ -131,6 +133,15 @@ async function req(method, path, { token, body, expectJson = true } = {}) {
     assert.strictEqual(saleRes.data.order.sales_channel, 'POS');
     assert.strictEqual(Number(saleRes.data.sale.tax_amount), 0, 'POS sale tax_amount must always be strictly 0');
     assert.strictEqual(Number(saleRes.data.order.tax_amount), 0, 'POS order tax_amount must always be strictly 0');
+    assert(Number(saleRes.data.items?.[0]?.price) > 0, 'Checkout items must include non-zero price');
+    assert(Number(saleRes.data.items?.[0]?.unit_price) > 0, 'Checkout items must include non-zero unit_price');
+    assert(Number(saleRes.data.items?.[0]?.line_total) > 0, 'Checkout items must include non-zero line_total');
+
+    const { orderInvoiceEmail } = require('../services/emailTemplates');
+    const renderedEmailHtml = orderInvoiceEmail({ ...saleRes.data.order, items: saleRes.data.items }, { company_name: 'Shri Ram Clothings' });
+    const formattedUnit = Number(saleRes.data.items[0].unit_price).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    assert(renderedEmailHtml.includes(`Rs. ${formattedUnit}`), `Email HTML must display item unit price Rs. ${formattedUnit}, not Rs. 0.00`);
+    assert(!renderedEmailHtml.includes('>Rs. 0.00<'), 'Email HTML must never show Rs. 0.00 for priced line items');
 
     // Verify exact variant stock decreased by 1, sibling unchanged
     const postVarRes = await pool.query('SELECT stock FROM src_product_variants WHERE id=$1', [targetVariant.id]);

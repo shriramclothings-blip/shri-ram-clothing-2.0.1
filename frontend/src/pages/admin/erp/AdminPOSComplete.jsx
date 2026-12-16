@@ -160,13 +160,23 @@ function BillingTab() {
     setLoading(true);
     try {
       const res = await api.post('/erp/pos/sale', {
-        items: cart.map(i => ({
-          inventory_item_id: i.id,
-          quantity: i.qty,
-          unit_price: i.price,
-          tax_amount: 0,
-          discount_amount: (discountAmt / cart.length) || 0,
-        })),
+        items: cart.map((i, idx) => {
+          const itemShare = idx === 0
+            ? discountAmt - Math.floor(discountAmt / cart.length) * (cart.length - 1)
+            : Math.floor(discountAmt / cart.length);
+          const lineGross = Number(i.price) * Number(i.qty);
+          const itemDisc = Math.min(lineGross, itemShare);
+          return {
+            inventory_item_id: i.id,
+            title: i.title,
+            sku: i.sku || '',
+            quantity: i.qty,
+            unit_price: i.price,
+            tax_amount: 0,
+            discount_amount: itemDisc,
+            line_total: Math.max(0, lineGross - itemDisc),
+          };
+        }),
         customer_id: selectedCustomer?.id || null,
         payment_method: paymentMethod,
         discount_amount: discountAmt,

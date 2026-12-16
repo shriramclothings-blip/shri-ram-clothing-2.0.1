@@ -450,15 +450,19 @@ module.exports = {
   // ORDER: Confirmation email (rich with item table)
   // ─────────────────────────────────────────────────────────────
   orderConfirm: (name, orderId, total, items, address) => {
-    const rows = items.map(i => `
+    const rows = items.map(i => {
+      const qty = Number(i.quantity ?? i.qty ?? 1);
+      const unitPrice = Number(i.price ?? i.unit_price ?? 0);
+      return `
     <tr>
       <td style="padding:10px 14px;border-bottom:1px solid #e6e0d8;font-size:13px;color:#2c2c29">
         ${i.image_url ? `<img src="${i.image_url}" style="width:44px;height:44px;object-fit:cover;border-radius:2px;float:left;margin-right:10px;vertical-align:middle" />` : ''}
         ${i.title} ${i.size ? `<span style="color:#9e9a94;font-size:11px">(${i.size})</span>` : ''}
       </td>
-      <td style="padding:10px 14px;border-bottom:1px solid #e6e0d8;text-align:center;color:#5a5750;font-size:13px">×${i.quantity}</td>
-      <td style="padding:10px 14px;border-bottom:1px solid #e6e0d8;text-align:right;font-size:13px;color:#1a1a18;font-weight:500">₹${(i.price * i.quantity).toLocaleString('en-IN')}</td>
-    </tr>`).join('');
+      <td style="padding:10px 14px;border-bottom:1px solid #e6e0d8;text-align:center;color:#5a5750;font-size:13px">×${qty}</td>
+      <td style="padding:10px 14px;border-bottom:1px solid #e6e0d8;text-align:right;font-size:13px;color:#1a1a18;font-weight:500">₹${(unitPrice * qty).toLocaleString('en-IN')}</td>
+    </tr>`;
+    }).join('');
     const addrStr = address ? `${address.address}, ${address.city}, ${address.state} – ${address.pincode}` : '';
     return wrap(`
       ${badge('Order Confirmed ✓', '#16a34a')}
@@ -565,13 +569,21 @@ module.exports = {
   // POS INTEGRATION: Digital Invoice Receipt
   // ─────────────────────────────────────────────────────────────
   posInvoiceReceipt: (customerName, invoiceNumber, invoiceDate, total, items, qrUrl, invoiceUrl) => {
-    const itemsHtml = items.map(item => `
+    const itemsHtml = items.map(item => {
+      const qty = Number(item.qty ?? item.quantity ?? 1);
+      const unitPrice = Number(item.price ?? item.unit_price ?? item.unitPrice ?? 0);
+      const rowTotal = item.line_total != null ? Number(item.line_total) : unitPrice * qty;
+      return `
       <tr>
-        <td style="color:#5a5750;padding:8px 0;border-bottom:1px solid #f5f0e8">${item.name || item.productName || 'Item'}</td>
-        <td style="color:#5a5750;padding:8px 12px;text-align:center;border-bottom:1px solid #f5f0e8">${item.qty || item.quantity || 1}</td>
-        <td style="color:#1a1a18;font-weight:500;padding:8px 0;text-align:right;border-bottom:1px solid #f5f0e8">₹${(item.price || item.unitPrice || 0).toFixed(2)}</td>
+        <td style="color:#5a5750;padding:8px 0;border-bottom:1px solid #f5f0e8">
+          ${item.name || item.title || item.productName || 'Item'}
+          ${qty > 1 ? `<div style="font-size:11px;color:#8c877d;">₹${unitPrice.toFixed(2)} × ${qty}</div>` : ''}
+        </td>
+        <td style="color:#5a5750;padding:8px 12px;text-align:center;border-bottom:1px solid #f5f0e8">${qty}</td>
+        <td style="color:#1a1a18;font-weight:500;padding:8px 0;text-align:right;border-bottom:1px solid #f5f0e8">₹${rowTotal.toFixed(2)}</td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
 
     return wrap(`
       ${badge('Digital Invoice Receipt')}
@@ -682,17 +694,27 @@ module.exports = {
       order.state ? `${order.state} - ${order.pincode || ''}` : order.pincode,
     ].filter(Boolean).join(', ');
 
-    const itemsRows = items.map((item) => `
+    const itemsRows = items.map((item) => {
+      const qty = Number(item.quantity ?? item.qty ?? 1);
+      const unitPrice = Number(
+        item.price ??
+        item.unit_price ??
+        item.unitPrice ??
+        (qty > 0 && item.line_total != null ? Number(item.line_total) / qty : 0)
+      );
+      const rowTotal = unitPrice * qty;
+      return `
       <tr>
         <td style="padding:10px 8px;border-bottom:1px solid #e6e0d8;font-size:13px;color:#1e1b18;vertical-align:top;word-break:break-word;">
-          <strong>${item.title || 'Product'}</strong>
+          <strong>${item.title || item.name || 'Product'}</strong>
           ${item.size ? `<div style="font-size:11px;color:#7a7267;margin-top:2px;">Size: ${item.size}</div>` : ''}
         </td>
-        <td style="padding:10px 6px;border-bottom:1px solid #e6e0d8;font-size:13px;color:#1e1b18;text-align:center;vertical-align:top;white-space:nowrap;">${item.quantity || 1}</td>
-        <td style="padding:10px 6px;border-bottom:1px solid #e6e0d8;font-size:13px;color:#5a5750;text-align:right;vertical-align:top;white-space:nowrap;">Rs. ${Number(item.price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-        <td style="padding:10px 8px;border-bottom:1px solid #e6e0d8;font-size:13px;font-weight:600;color:#1e1b18;text-align:right;vertical-align:top;white-space:nowrap;">Rs. ${Number((item.price || 0) * (item.quantity || 1)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+        <td style="padding:10px 6px;border-bottom:1px solid #e6e0d8;font-size:13px;color:#1e1b18;text-align:center;vertical-align:top;white-space:nowrap;">${qty}</td>
+        <td style="padding:10px 6px;border-bottom:1px solid #e6e0d8;font-size:13px;color:#5a5750;text-align:right;vertical-align:top;white-space:nowrap;">Rs. ${unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+        <td style="padding:10px 8px;border-bottom:1px solid #e6e0d8;font-size:13px;font-weight:600;color:#1e1b18;text-align:right;vertical-align:top;white-space:nowrap;">Rs. ${rowTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
 
     return wrap(`
       <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-bottom:2px solid #1e1b18;padding-bottom:16px;margin-bottom:20px;">

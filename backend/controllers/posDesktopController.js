@@ -432,6 +432,7 @@ const lookupByCode = async (req, res) => {
         barcode: row.barcode,
         is_available: row.is_available !== false,
         extra_price: Number(row.extra_price || 0),
+        variant_price: unitPrice,
       },
       product: {
         id: row.product_id,
@@ -439,8 +440,11 @@ const lookupByCode = async (req, res) => {
         category_name: row.category_name,
         primary_colour: row.primary_colour,
         primary_image: row.primary_image,
+        images: row.primary_image ? [row.primary_image] : [],
         mrp,
+        price: mrp,
         discount_percent: disc,
+        discount_price: disc > 0 ? unitPrice : null,
         selling_price: unitPrice,
       },
     });
@@ -558,6 +562,7 @@ const executePosSaleTx = async (client, payload, actorUser) => {
       barcode: v.barcode || null,
       image_url: v.image_url || null,
       quantity: qty,
+      price: catalogUnit,
       unit_price: catalogUnit,
       discount_amount: lineDisc,
       line_total: lineGross - lineDisc,
