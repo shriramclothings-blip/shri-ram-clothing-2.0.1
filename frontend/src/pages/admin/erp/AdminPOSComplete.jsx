@@ -54,6 +54,7 @@ const PAYMENT_METHODS = [
 ];
 
 const TAB_GROUPS = [
+  { key: 'pos_monitor', label: 'Desktop POS Monitor', icon: 'Monitor' },
   { key: 'billing', label: 'Billing', icon: 'ShoppingCart' },
   { key: 'inventory', label: 'Inventory', icon: 'Package' },
   { key: 'customers', label: 'Customers', icon: 'Users' },
@@ -744,17 +745,158 @@ function SettingsTab() {
 }
 
 // ============================================================================
+// DESKTOP POS MONITOR & REALTIME SYNC TAB
+// ============================================================================
+
+function DesktopPOSMonitorTab() {
+  const [dashboard, setDashboard] = useState(null);
+  const [posOrders, setPosOrders] = useState([]);
+  const [devices, setDevices] = useState([]);
+  const [shifts, setShifts] = useState([]);
+  const [syncQueue, setSyncQueue] = useState([]);
+  const [logs, setLogs] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [dRes, oRes, devRes, shRes, sqRes, logRes] = await Promise.all([
+        api.get('/pos/dashboard', { params: { range: 'today' } }).catch(() => ({ data: null })),
+        api.get('/pos/orders', { params: { channel: 'POS', limit: 25 } }).catch(() => ({ data: { orders: [] } })),
+        api.get('/erp/pos/integration/devices').catch(() => ({ data: { devices: [] } })),
+        api.get('/erp/pos/shifts').catch(() => ({ data: { shifts: [] } })),
+        api.get('/pos/sync/queue').catch(() => ({ data: { queue: [] } })),
+        api.get('/pos/activity-logs').catch(() => ({ data: { logs: [] } })),
+      ]);
+      setDashboard(dRes.data);
+      setPosOrders(oRes.data?.orders || []);
+      setDevices(devRes.data?.devices || devRes.data || []);
+      setShifts(shRes.data?.shifts || []);
+      setSyncQueue(sqRes.data?.queue || []);
+      setLogs(logRes.data?.logs || []);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { loadAll(); }, [loadAll]);
+
+  const ov = dashboard?.sales_overview || {};
+  const pay = dashboard?.payment_overview || {};
+  const activeDevices = devices.filter(d => d.is_active).length;
+  const openShifts = shifts.filter(s => s.status === 'open').length;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div>
+          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0F2143' }}>
+            SHRI RAM CLOTHINGS — Desktop POS & In-Store Operations Monitor
+          </h3>
+          <p style={{ margin: '2px 0 0', fontSize: 12, color: '#6b7280' }}>
+            Unified monitoring for Windows Desktop POS terminals, in-store invoices, cashiers, shifts & offline sync status.
+          </p>
+        </div>
+        <button onClick={loadAll} style={btn('secondary')} disabled={loading}>
+          <RefreshCw size={14} /> {loading ? 'Refreshing...' : 'Refresh Monitor'}
+        </button>
+      </div>
+
+      {/* KPI Strip */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 10 }}>
+        {[
+          { label: "Today's POS Sales", val: fmtMoney(ov.pos_sales) },
+          { label: 'POS Transactions', val: ov.pos_transactions || 0 },
+          { label: 'Cash Collections', val: fmtMoney(pay.cash) },
+          { label: 'UPI Collections', val: fmtMoney(pay.upi) },
+          { label: 'Active POS Devices', val: `${activeDevices} / ${devices.length}` },
+          { label: 'Open Cashier Shifts', val: openShifts },
+        ].map(k => (
+          <div key={k.label} style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: 12 }}>
+            <div style={{ fontSize: 11, color: '#6b7280', fontWeight: 600 }}>{k.label}</div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: '#0F2143', marginTop: 4 }}>{k.val}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* POS Orders & Invoices */}
+      <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 14 }}>
+        <h4 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700 }}>Recent In-Store POS Orders & Central Invoices</h4>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+            <thead>
+              <tr style={{ background: '#0F2143', color: '#fff', textAlign: 'left' }}>
+                <th style={{ padding: '8px 10px' }}>Invoice / Bill</th>
+                <th style={{ padding: '8px 10px' }}>Order ID</th>
+                <th style={{ padding: '8px 10px' }}>Customer</th>
+                <th style={{ padding: '8px 10px' }}>Cashier</th>
+                <th style={{ padding: '8px 10px' }}>Payment</th>
+                <th style={{ padding: '8px 10px', textAlign: 'right' }}>Total</th>
+                <th style={{ padding: '8px 10px', textAlign: 'right' }}>Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {posOrders.map(o => (
+                <tr key={o.order_id} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                  <td style={{ padding: '8px 10px', fontWeight: 700 }}>{o.invoice_number || o.bill_no || '-'}</td>
+                  <td style={{ padding: '8px 10px', fontFamily: 'monospace' }}>{o.order_id}</td>
+                  <td style={{ padding: '8px 10px' }}>{o.full_name || 'Walk-in'}</td>
+                  <td style={{ padding: '8px 10px' }}>{o.cashier_name || 'Staff'}</td>
+                  <td style={{ padding: '8px 10px', textTransform: 'uppercase' }}>{o.payment_method}</td>
+                  <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700 }}>{fmtMoney(o.total)}</td>
+                  <td style={{ padding: '8px 10px', textAlign: 'right', color: '#6b7280' }}>{new Date(o.created_at).toLocaleString('en-IN')}</td>
+                </tr>
+              ))}
+              {!posOrders.length && (
+                <tr><td colSpan={7} style={{ padding: 20, textAlign: 'center', color: '#9ca3af' }}>No in-store POS orders recorded yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Sync Queue & Activity History */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 14 }}>
+          <h4 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700 }}>POS Offline Sync Queue & Conflicts ({syncQueue.length})</h4>
+          {syncQueue.slice(0, 10).map(s => (
+            <div key={s.id} style={{ padding: '6px 0', borderBottom: '1px solid #f3f4f6', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}>
+              <span><code>{String(s.idempotency_key || '').slice(0, 14)}</code> · {s.order_id || 'Pending'}</span>
+              <span style={{ fontWeight: 700, color: s.status === 'synced' ? '#16a34a' : '#dc2626' }}>{s.status}</span>
+            </div>
+          ))}
+          {!syncQueue.length && <div style={{ fontSize: 12, color: '#9ca3af' }}>No offline sync conflicts or queued records.</div>}
+        </div>
+
+        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 14 }}>
+          <h4 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700 }}>POS Staff Activity History</h4>
+          {logs.slice(0, 10).map(l => (
+            <div key={l.id} style={{ padding: '6px 0', borderBottom: '1px solid #f3f4f6', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}>
+              <span><strong>{l.actor_name || 'Staff'}</strong> · {l.action}</span>
+              <span style={{ color: '#6b7280' }}>{new Date(l.created_at).toLocaleTimeString('en-IN')}</span>
+            </div>
+          ))}
+          {!logs.length && <div style={{ fontSize: 12, color: '#9ca3af' }}>No POS staff activity logged yet.</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
 // MAIN COMPONENT
 // ============================================================================
 
 export default function AdminPOSComplete() {
-  const [activeTab, setActiveTab] = useState('billing');
+  const [activeTab, setActiveTab] = useState('pos_monitor');
   const iconMap = {
-    ShoppingCart, Package, Users, BarChart3, Settings, Truck,
+    Monitor, ShoppingCart, Package, Users, BarChart3, Settings, Truck,
   };
 
   const renderTab = () => {
     switch (activeTab) {
+      case 'pos_monitor':
+        return <DesktopPOSMonitorTab />;
       case 'billing':
         return <BillingTab />;
       case 'inventory':

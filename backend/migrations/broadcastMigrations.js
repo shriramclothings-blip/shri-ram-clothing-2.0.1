@@ -48,6 +48,8 @@ const BROADCAST_MIGRATIONS = [
   'ensure_fashion_tables_all_dbs.sql',
   'upgrade_size_management_system.sql',
   'relax_variant_size_constraint.sql',
+  'upgrade_enterprise_pos_desktop.sql',
+  'upgrade_enterprise_pos_v2.sql',
 ];
 
 async function runSqlOnPool(sql, dbPool, label) {

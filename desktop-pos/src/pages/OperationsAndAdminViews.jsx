@@ -1,0 +1,860 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Wallet,
+  Clock,
+  BarChart3,
+  Download,
+  Users,
+  Monitor,
+  RefreshCw,
+  Settings,
+  Printer,
+  CheckCircle2,
+  AlertTriangle,
+  Trash2,
+  Plus,
+  Server,
+  Sun,
+  Moon,
+  FolderOpen,
+} from 'lucide-react';
+import { api, formatINR, getApiBaseUrl, setApiBaseUrl, DEFAULT_CLOUD_BACKEND, DEFAULT_LOCAL_BACKEND } from '../services/api';
+import { vault } from '../services/vault';
+import {
+  getOfflineQueue,
+  syncPendingOfflineQueue,
+  removeOfflineQueueItem,
+  clearSyncedFromQueue,
+} from '../services/syncEngine';
+import { buildThermalReceiptHtml } from '../services/receiptPrinter';
+
+export function PaymentsView({ notify }) {
+  const [range, setRange] = useState('today');
+  const [dashboard, setDashboard] = useState(null);
+  const [orders, setOrders] = useState([]);
+
+  const load = async () => {
+    try {
+      const [dRes, oRes] = await Promise.all([
+        api.get('/pos/dashboard', { params: { range } }),
+        api.get('/pos/orders', { params: { channel: 'POS', limit: 40 } }),
+      ]);
+      setDashboard(dRes.data);
+      setOrders(oRes.data?.orders || []);
+    } catch {
+      notify('error', 'Failed to load payment records');
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [range]);
+
+  const pay = dashboard?.payment_overview || {};
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="card" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h2 style={{ fontSize: 17, fontWeight: 800 }}>Payments & Split Collection Ledger</h2>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {['today', '7d', '30d', 'month'].map((r) => (
+            <button key={r} className={range === r ? 'btn btn-navy' : 'btn btn-outline'} onClick={() => setRange(r)}>
+              {r.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 10 }}>
+        <PayCard label="Cash" value={formatINR(pay.cash)} />
+        <PayCard label="UPI" value={formatINR(pay.upi)} />
+        <PayCard label="Card" value={formatINR(pay.card)} />
+        <PayCard label="Bank Transfer" value={formatINR(pay.bank_transfer)} />
+        <PayCard label="Other / Online" value={formatINR(pay.other)} />
+        <PayCard label="Pending" value={formatINR(pay.pending)} warn={Number(pay.pending) > 0} />
+      </div>
+
+      <div className="card" style={{ padding: 14 }}>
+        <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Recent POS Payment Transactions</h3>
+        <table className="pos-table">
+          <thead>
+            <tr>
+              <th>Invoice / Bill</th>
+              <th>Customer</th>
+              <th>Method</th>
+              <th>Reference / Split</th>
+              <th>Status</th>
+              <th>Date</th>
+              <th style={{ textAlign: 'right' }}>Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {orders.map((o) => (
+              <tr key={o.order_id}>
+                <td><strong>{o.invoice_number || o.bill_no || o.order_id}</strong></td>
+                <td>{o.full_name || 'Walk-in'}</td>
+                <td style={{ textTransform: 'uppercase', fontWeight: 600 }}>{o.payment_method}</td>
+                <td style={{ fontSize: 12 }}>
+                  {o.payment_reference || (o.split_payment ? JSON.stringify(o.split_payment) : '—')}
+                </td>
+                <td><span className={`badge ${o.payment_status === 'paid' ? 'badge-green' : 'badge-amber'}`}>{o.payment_status}</span></td>
+                <td>{new Date(o.created_at).toLocaleString('en-IN')}</td>
+                <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatINR(o.total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function CashRegisterView({ settings, notify }) {
+  const [summary, setSummary] = useState(null);
+  const [moveType, setMoveType] = useState('deposit');
+  const [amount, setAmount] = useState('');
+  const [notes, setNotes] = useState('');
+
+  const load = async () => {
+    try {
+      const res = await api.get('/pos/register/summary');
+      setSummary(res.data);
+    } catch {
+      notify('error', 'Could not load cash register summary');
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const handleMovement = async (e) => {
+    e.preventDefault();
+    if (!Number(amount)) return;
+    try {
+      await api.post('/pos/register/movement', {
+        movement_type: moveType,
+        amount: Number(amount),
+        notes,
+        shift_id: summary?.shift?.id || null,
+      });
+      setAmount('');
+      setNotes('');
+      notify('success', `Cash ${moveType} recorded.`);
+      load();
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'Failed to record movement');
+    }
+  };
+
+  const sm = summary?.summary || {};
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="card" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div>
+          <h2 style={{ fontSize: 17, fontWeight: 800 }}>Cash Register & Drawer Reconciliation</h2>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            {summary?.shift ? `Active Shift #${summary.shift.id} (${summary.shift.cashier_name || 'Cashier'})` : 'No active shift open — open a shift under Shift Management'}
+          </div>
+        </div>
+        <button
+          className="btn btn-navy"
+          onClick={async () => {
+            if (window.posDesktop) {
+              const r = await window.posDesktop.kickCashDrawer({ deviceName: settings?.thermal_printer || '' });
+              notify('info', r.message);
+            }
+          }}
+        >
+          <Wallet size={15} /> Open Cash Drawer
+        </button>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 10 }}>
+        <PayCard label="Opening Balance" value={formatINR(sm.opening_balance)} />
+        <PayCard label="Cash Sales (+)" value={formatINR(sm.cash_sales)} />
+        <PayCard label="Deposits (+)" value={formatINR(sm.deposits)} />
+        <PayCard label="Withdrawals (-)" value={formatINR(sm.withdrawals)} />
+        <PayCard label="Cash Refunds (-)" value={formatINR(sm.cash_refunds)} />
+        <PayCard label="Expected Cash" value={formatINR(sm.expected_cash)} highlight />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr', gap: 14 }}>
+        <div className="card" style={{ padding: 14 }}>
+          <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Record Cash In / Out Movement</h3>
+          <form onSubmit={handleMovement} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <select className="select" value={moveType} onChange={(e) => setMoveType(e.target.value)}>
+              <option value="deposit">Cash Deposit (Drawer In)</option>
+              <option value="withdrawal">Cash Withdrawal / Expense (Drawer Out)</option>
+            </select>
+            <input type="number" className="input" placeholder="Amount (₹)" required min="1" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <input className="input" placeholder="Remarks / Voucher Note..." value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <button type="submit" className="btn btn-navy">Save Cash Movement</button>
+          </form>
+        </div>
+
+        <div className="card" style={{ padding: 14 }}>
+          <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Recent Cash Movements</h3>
+          <table className="pos-table">
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Cashier</th>
+                <th>Notes</th>
+                <th>Time</th>
+                <th style={{ textAlign: 'right' }}>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(summary?.movements || []).map((m) => (
+                <tr key={m.id}>
+                  <td>
+                    <span className={`badge ${['cash_sale', 'deposit', 'opening'].includes(m.movement_type) ? 'badge-green' : 'badge-red'}`}>
+                      {m.movement_type}
+                    </span>
+                  </td>
+                  <td>{m.actor_name || m.cashier_name || 'Staff'}</td>
+                  <td>{m.reason || m.notes || '-'}</td>
+                  <td>{new Date(m.created_at).toLocaleString('en-IN')}</td>
+                  <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatINR(m.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ShiftManagementView({ notify }) {
+  const [activeShift, setActiveShift] = useState(null);
+  const [shifts, setShifts] = useState([]);
+  const [openingCash, setOpeningCash] = useState('5000');
+  const [closingCash, setClosingCash] = useState('');
+  const [notes, setNotes] = useState('');
+
+  const load = async () => {
+    try {
+      const [aRes, lRes] = await Promise.all([api.get('/erp/pos/shift/active'), api.get('/erp/pos/shifts')]);
+      setActiveShift(aRes.data?.shift || null);
+      setShifts(lRes.data?.shifts || []);
+    } catch {
+      notify('error', 'Could not load shift data');
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const openShift = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/erp/pos/shift/open', { opening_cash: Number(openingCash || 0) });
+      notify('success', 'POS Shift opened!');
+      load();
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'Open shift failed');
+    }
+  };
+
+  const closeShift = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api.post('/erp/pos/shift/close', { closing_cash: Number(closingCash || 0), notes });
+      notify('success', `Shift closed. Variance: ${formatINR(res.data?.variance || 0)}`);
+      setClosingCash('');
+      setNotes('');
+      load();
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'Close shift failed');
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="card" style={{ padding: 16 }}>
+        <h2 style={{ fontSize: 17, fontWeight: 800, marginBottom: 10 }}>Cashier Shift Management</h2>
+        {activeShift ? (
+          <form onSubmit={closeShift} style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span className="badge badge-green">SHIFT ACTIVE since {new Date(activeShift.opened_at).toLocaleTimeString('en-IN')}</span>
+            <span>Opening Cash: <strong>{formatINR(activeShift.opening_cash)}</strong></span>
+            <input type="number" className="input" style={{ width: 170 }} required placeholder="Actual Closing Cash (₹)" value={closingCash} onChange={(e) => setClosingCash(e.target.value)} />
+            <input className="input" style={{ flex: 1, minWidth: 200 }} placeholder="Closing shift notes..." value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <button type="submit" className="btn btn-amber">Close Shift & Reconcile</button>
+          </form>
+        ) : (
+          <form onSubmit={openShift} style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            <input type="number" className="input" style={{ width: 190 }} required placeholder="Opening Cash Float (₹)" value={openingCash} onChange={(e) => setOpeningCash(e.target.value)} />
+            <button type="submit" className="btn btn-navy"><Clock size={15} /> Open Counter Shift</button>
+          </form>
+        )}
+      </div>
+
+      <div className="card" style={{ padding: 14 }}>
+        <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Shift History & Closing Reports</h3>
+        <table className="pos-table">
+          <thead>
+            <tr>
+              <th>Shift ID</th>
+              <th>Cashier</th>
+              <th>Opened</th>
+              <th>Closed</th>
+              <th style={{ textAlign: 'right' }}>Opening Cash</th>
+              <th style={{ textAlign: 'right' }}>Closing Cash</th>
+              <th style={{ textAlign: 'right' }}>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shifts.map((s) => (
+              <tr key={s.id}>
+                <td>#{s.id}</td>
+                <td>{s.cashier_name || 'Cashier'}</td>
+                <td>{new Date(s.opened_at).toLocaleString('en-IN')}</td>
+                <td>{s.closed_at ? new Date(s.closed_at).toLocaleString('en-IN') : 'Open'}</td>
+                <td style={{ textAlign: 'right' }}>{formatINR(s.opening_cash)}</td>
+                <td style={{ textAlign: 'right', fontWeight: 700 }}>{s.closing_cash !== null ? formatINR(s.closing_cash) : '—'}</td>
+                <td style={{ textAlign: 'right' }}><span className={`badge ${s.status === 'open' ? 'badge-green' : 'badge-slate'}`}>{s.status}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function SalesReportsView({ notify }) {
+  const [range, setRange] = useState('30d');
+  const [report, setReport] = useState(null);
+
+  const load = async () => {
+    try {
+      const res = await api.get('/pos/reports', { params: { range } });
+      setReport(res.data);
+    } catch {
+      notify('error', 'Failed to load sales reports');
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [range]);
+
+  const exportFile = async (format) => {
+    try {
+      const res = await api.get('/pos/reports/export', { params: { range, format }, responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `shriramclothings-report-${range}.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      notify('success', `Exported ${format.toUpperCase()} report.`);
+    } catch {
+      notify('error', 'Export failed');
+    }
+  };
+
+  const sum = report?.summary || {};
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="card" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <h2 style={{ fontSize: 17, fontWeight: 800 }}>Unified Business Sales Analytics & Export</h2>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Total Business Sales = Online Sales + In-Store POS Sales (Refund-Adjusted)</div>
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {[
+            ['today', 'Daily'],
+            ['7d', 'Weekly'],
+            ['30d', 'Monthly'],
+            ['365d', 'Yearly'],
+          ].map(([k, l]) => (
+            <button key={k} className={range === k ? 'btn btn-navy' : 'btn btn-outline'} onClick={() => setRange(k)}>
+              {l}
+            </button>
+          ))}
+          <button className="btn btn-green" onClick={() => exportFile('xlsx')}><Download size={14} /> Excel (.xlsx)</button>
+          <button className="btn btn-blue" onClick={() => exportFile('csv')}><Download size={14} /> CSV</button>
+        </div>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10 }}>
+        <PayCard label="Gross Sales" value={formatINR(sum.gross_sales)} />
+        <PayCard label="Discounts" value={formatINR(sum.total_discounts)} />
+        <PayCard label="Net Sales" value={formatINR(sum.net_sales)} highlight />
+        <PayCard label="Tax Collected" value={formatINR(sum.tax_collected)} />
+        <PayCard label="Refunds" value={formatINR(sum.total_refunds)} warn={Number(sum.total_refunds) > 0} />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+        <div className="card" style={{ padding: 14 }}>
+          <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>Category-wise Sales</h3>
+          <table className="pos-table">
+            <thead><tr><th>Category</th><th>Qty</th><th style={{ textAlign: 'right' }}>Revenue</th></tr></thead>
+            <tbody>
+              {(report?.by_category || []).map((c, idx) => (
+                <tr key={idx}><td>{c.category}</td><td>{c.units_sold}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{formatINR(c.revenue)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="card" style={{ padding: 14 }}>
+          <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>Size-wise Performance</h3>
+          <table className="pos-table">
+            <thead><tr><th>Size</th><th>Units</th><th style={{ textAlign: 'right' }}>Revenue</th></tr></thead>
+            <tbody>
+              {(report?.by_size || []).map((s, idx) => (
+                <tr key={idx}><td><span className="badge badge-slate">{s.size}</span></td><td>{s.units_sold}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{formatINR(s.revenue)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="card" style={{ padding: 14 }}>
+          <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>Cashier / Staff Leaderboard</h3>
+          <table className="pos-table">
+            <thead><tr><th>Cashier</th><th>Bills</th><th style={{ textAlign: 'right' }}>Sales</th></tr></thead>
+            <tbody>
+              {(report?.by_cashier || []).map((c, idx) => (
+                <tr key={idx}><td>{c.cashier_name}</td><td>{c.bills}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{formatINR(c.revenue)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function EmployeesView({ notify }) {
+  const [employees, setEmployees] = useState([]);
+  const [logs, setLogs] = useState([]);
+
+  useEffect(() => {
+    Promise.all([
+      api.get('/erp/employees').catch(() => ({ data: [] })),
+      api.get('/pos/activity-logs').catch(() => ({ data: { logs: [] } })),
+    ]).then(([eRes, lRes]) => {
+      setEmployees(Array.isArray(eRes.data) ? eRes.data : eRes.data?.employees || []);
+      setLogs(lRes.data?.logs || []);
+    });
+  }, []);
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+      <div className="card" style={{ padding: 14 }}>
+        <h2 style={{ fontSize: 16, fontWeight: 800, marginBottom: 10 }}>Employees & Cashiers</h2>
+        <table className="pos-table">
+          <thead><tr><th>Name</th><th>Role</th><th>Email / Phone</th><th>Status</th></tr></thead>
+          <tbody>
+            {employees.map((e) => (
+              <tr key={e.id}>
+                <td><strong>{e.name}</strong></td>
+                <td><span className="badge badge-blue">{e.role}</span></td>
+                <td style={{ fontSize: 12 }}>{e.email || e.phone || '-'}</td>
+                <td><span className={`badge ${e.is_active !== false ? 'badge-green' : 'badge-red'}`}>{e.is_active !== false ? 'Active' : 'Disabled'}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="card" style={{ padding: 14 }}>
+        <h2 style={{ fontSize: 16, fontWeight: 800, marginBottom: 10 }}>Employee Activity Audit Log</h2>
+        <table className="pos-table">
+          <thead><tr><th>Actor</th><th>Action</th><th>Channel</th><th>Time</th></tr></thead>
+          <tbody>
+            {logs.slice(0, 30).map((l) => (
+              <tr key={l.id}>
+                <td>{l.actor_name || `User #${l.actor_id || '-'}`}</td>
+                <td><strong>{l.action}</strong></td>
+                <td>{l.channel || 'pos'}</td>
+                <td style={{ fontSize: 11.5 }}>{new Date(l.created_at).toLocaleString('en-IN')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function DevicesView({ appInfo, notify }) {
+  const [devices, setDevices] = useState([]);
+  const [deviceName, setDeviceName] = useState('');
+
+  const load = async () => {
+    try {
+      const res = await api.get('/pos/enterprise/devices');
+      setDevices(res.data?.devices || []);
+    } catch {
+      notify('error', 'Failed to fetch POS terminals');
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const registerCurrentTerminal = async (e) => {
+    e.preventDefault();
+    try {
+      const tel = appInfo?.telemetry || {};
+      const res = await api.post('/pos/enterprise/devices/auto-register', {
+        ...tel,
+        installation_id: tel.installation_id || appInfo?.installation_id || appInfo?.fingerprint,
+        device_name: deviceName.trim() || `${appInfo?.hostname || 'WIN'}-POS`,
+      });
+      setDeviceName('');
+      notify('success', `Registered ${res.data?.device?.device_code || 'terminal'} with Central Server!`);
+      load();
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'Registration failed');
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="card" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <h2 style={{ fontSize: 17, fontWeight: 800 }}>Multi-Device POS Terminal Registry</h2>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            Protected Installation ID: <strong>{appInfo?.installation_id || appInfo?.fingerprint}</strong> · Host: {appInfo?.hostname || 'Windows'}
+          </div>
+        </div>
+        <form onSubmit={registerCurrentTerminal} style={{ display: 'flex', gap: 8 }}>
+          <input className="input" style={{ width: 230 }} placeholder="Counter Name (e.g. Counter 1)" value={deviceName} onChange={(e) => setDeviceName(e.target.value)} />
+          <button type="submit" className="btn btn-navy"><Plus size={14} /> Sync / Register PC</button>
+        </form>
+      </div>
+
+      <div className="card" style={{ padding: 14 }}>
+        <table className="pos-table">
+          <thead><tr><th>Device ID</th><th>Device Name</th><th>Store / Counter</th><th>OS / App Version</th><th>Status</th><th>Last Seen</th></tr></thead>
+          <tbody>
+            {devices.map((d) => (
+              <tr key={d.id}>
+                <td><code><strong>{d.device_code || `DEV-${d.id}`}</strong></code></td>
+                <td><strong>{d.device_name}</strong></td>
+                <td>{[d.store_name, d.counter_name].filter(Boolean).join(' · ') || 'Unassigned'}</td>
+                <td style={{ fontSize: 12 }}>{d.os_name || 'Windows'} · v{d.app_version || '1.0.0'}</td>
+                <td>
+                  <span className={`badge ${d.status === 'active' ? 'badge-green' : d.status === 'pending' ? 'badge-amber' : 'badge-red'}`}>
+                    {d.status}
+                  </span>
+                </td>
+                <td>{d.last_seen_at ? new Date(d.last_seen_at).toLocaleString('en-IN') : 'Never'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function SynchronizationView({ isOnline, deviceFingerprint, notify, onAfterSync }) {
+  const [localQueue, setLocalQueue] = useState([]);
+  const [serverLogs, setServerLogs] = useState([]);
+  const [syncing, setSyncing] = useState(false);
+
+  const load = async () => {
+    const q = await getOfflineQueue();
+    setLocalQueue(q);
+    if (isOnline) {
+      try {
+        const res = await api.get('/pos/sync/queue');
+        setServerLogs(res.data?.queue || []);
+      } catch {}
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [isOnline]);
+
+  const triggerSync = async () => {
+    if (!isOnline) return notify('error', 'Still offline — reconnect to internet first.');
+    setSyncing(true);
+    try {
+      const res = await syncPendingOfflineQueue(deviceFingerprint);
+      notify('success', `Synced ${res.synced} transaction(s). Conflicts: ${res.conflicts}.`);
+      await load();
+      onAfterSync && onAfterSync();
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'Batch sync failed');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="card" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div>
+          <h2 style={{ fontSize: 17, fontWeight: 800 }}>Offline Queue & Real-Time Synchronization</h2>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            Encrypted DPAPI Offline Vault · Stock Conflict Detection · Idempotent Central Replay
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="btn btn-outline" onClick={async () => { await clearSyncedFromQueue(); load(); }}>Clear Synced</button>
+          <button className="btn btn-navy" disabled={syncing || !isOnline} onClick={triggerSync}>
+            <RefreshCw size={14} /> {syncing ? 'Syncing...' : 'Sync Pending Queue Now'}
+          </button>
+        </div>
+      </div>
+
+      <div className="card" style={{ padding: 14 }}>
+        <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Local Encrypted Offline Transaction Queue ({localQueue.length})</h3>
+        <table className="pos-table">
+          <thead><tr><th>Local ID</th><th>Timestamp</th><th>Items</th><th>Total</th><th>Status</th><th>Detail / Action</th></tr></thead>
+          <tbody>
+            {localQueue.map((q) => (
+              <tr key={q.local_id}>
+                <td><code>{q.local_id.slice(0, 12)}</code></td>
+                <td>{new Date(q.client_created_at).toLocaleString('en-IN')}</td>
+                <td>{(q.payload?.items || []).map((i) => `${i.title} (${i.size})×${i.qty}`).join(', ')}</td>
+                <td style={{ fontWeight: 700 }}>{formatINR(q.payload?.expected_total)}</td>
+                <td>
+                  <span className={`badge ${q.status === 'synced' ? 'badge-green' : q.status === 'conflict' ? 'badge-red' : 'badge-amber'}`}>
+                    {q.status}
+                  </span>
+                </td>
+                <td>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontSize: 11.5, color: q.status === 'conflict' ? '#DC2626' : 'var(--text-muted)' }}>
+                      {q.error_message || q.bill_no || 'Ready'}
+                    </span>
+                    <button className="btn btn-outline" style={{ padding: '3px 7px' }} onClick={async () => { await removeOfflineQueueItem(q.local_id); load(); }}>
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {!localQueue.length && (
+              <tr><td colSpan={6} style={{ textAlign: 'center', padding: 18 }}>No pending offline bills on this terminal.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="card" style={{ padding: 14 }}>
+        <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Central Server Sync Audit History</h3>
+        <table className="pos-table">
+          <thead><tr><th>Idempotency Key</th><th>Status</th><th>Central Order</th><th>Message</th></tr></thead>
+          <tbody>
+            {serverLogs.slice(0, 20).map((s) => (
+              <tr key={s.id}>
+                <td><code>{String(s.idempotency_key || '').slice(0, 16)}</code></td>
+                <td><span className={`badge ${s.status === 'done' || s.status === 'synced' ? 'badge-green' : 'badge-red'}`}>{s.status}</span></td>
+                <td>{s.server_ref || s.order_id || '-'}</td>
+                <td style={{ fontSize: 12 }}>{s.last_error || s.error_message || 'OK'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function SettingsView({ settings, setSettings, appInfo, theme, setTheme, notify }) {
+  const [printers, setPrinters] = useState([]);
+  const [backendInput, setBackendInput] = useState(settings?.backendUrl || getApiBaseUrl());
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [logsPreview, setLogsPreview] = useState('');
+
+  useEffect(() => {
+    if (window.posDesktop) {
+      window.posDesktop.listPrinters().then(setPrinters).catch(() => {});
+    }
+  }, []);
+
+  const updateField = async (patch) => {
+    const next = { ...settings, ...patch };
+    setSettings(next);
+    await vault.set('pos_settings', next);
+    notify('success', 'POS setting saved.');
+  };
+
+  const testPrint = async () => {
+    if (!window.posDesktop) return;
+    const html = buildThermalReceiptHtml({
+      sale: {
+        bill_no: 'TEST-PRINT-001',
+        customer_name: 'Printer Test',
+        subtotal: 999,
+        tax_amount: 47.57,
+        total: 999,
+        payment_method: 'cash',
+      },
+      items: [{ title: 'Shri Ram Clothings Test Item', size: 'L', qty: 1, line_total: 999 }],
+      settings,
+      cashierName: 'System Test',
+    });
+    const res = await window.posDesktop.previewHtml({ html, pageType: 'thermal80' });
+    if (res.success) notify('info', 'Print preview opened.');
+  };
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+      <div className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <h2 style={{ fontSize: 16, fontWeight: 800 }}>Hardware, Printers & Billing Configuration</h2>
+        <div>
+          <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Default Thermal Receipt Printer</label>
+          <select className="select" value={settings?.thermal_printer || ''} onChange={(e) => updateField({ thermal_printer: e.target.value })}>
+            <option value="">Windows System Default Printer</option>
+            {printers.map((p) => (
+              <option key={p.name} value={p.name}>{p.displayName || p.name} ({p.status === 0 ? 'Ready' : 'Status ' + p.status})</option>
+            ))}
+          </select>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Receipt Paper Width</label>
+            <select className="select" value={settings?.receipt_width || '80mm'} onChange={(e) => updateField({ receipt_width: e.target.value })}>
+              <option value="80mm">80mm Thermal Roll</option>
+              <option value="58mm">58mm Thermal Roll</option>
+              <option value="a4">A4 Laser / Inkjet</option>
+            </select>
+          </div>
+          <div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Print Copies</label>
+            <input type="number" min={1} max={5} className="input" value={settings?.print_copies || 1} onChange={(e) => updateField({ print_copies: Number(e.target.value) })} />
+          </div>
+        </div>
+
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+          <input type="checkbox" checked={Boolean(settings?.auto_print)} onChange={(e) => updateField({ auto_print: e.target.checked })} />
+          Auto-print receipt on sale completion
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+          <input type="checkbox" checked={Boolean(settings?.auto_open_drawer)} onChange={(e) => updateField({ auto_open_drawer: e.target.checked })} />
+          Auto-kick cash drawer on cash sales
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+          <input type="checkbox" checked={settings?.auto_email_invoice !== false} onChange={(e) => updateField({ auto_email_invoice: e.target.checked })} />
+          Auto-email central PDF invoice when customer email is present
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+          <input type="checkbox" checked={Boolean(settings?.auto_whatsapp_invoice)} onChange={(e) => updateField({ auto_whatsapp_invoice: e.target.checked })} />
+          Auto-dispatch WhatsApp invoice when phone is provided
+        </label>
+
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" className="btn btn-navy" onClick={testPrint}><Printer size={14} /> Test Print Preview</button>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={async () => {
+              if (window.posDesktop) {
+                const r = await window.posDesktop.kickCashDrawer({ deviceName: settings?.thermal_printer || '' });
+                notify('info', r.message);
+              }
+            }}
+          >
+            Test Cash Drawer Kick
+          </button>
+        </div>
+      </div>
+
+      <div className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <h2 style={{ fontSize: 16, fontWeight: 800 }}>Application, Theme & Central Connection</h2>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <span style={{ fontSize: 13, fontWeight: 600 }}>Theme Mode:</span>
+          <button className={theme === 'light' ? 'btn btn-navy' : 'btn btn-outline'} onClick={() => setTheme('light')}><Sun size={14} /> Light</button>
+          <button className={theme === 'dark' ? 'btn btn-navy' : 'btn btn-outline'} onClick={() => setTheme('dark')}><Moon size={14} /> Dark</button>
+        </div>
+
+        <div>
+          <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Central Website Backend URL</label>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <input className="input" value={backendInput} onChange={(e) => setBackendInput(e.target.value)} />
+            <button
+              className="btn btn-blue"
+              onClick={() => {
+                setApiBaseUrl(backendInput);
+                updateField({ backendUrl: backendInput });
+              }}
+            >
+              <Server size={14} /> Save
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+            <button className="btn btn-outline" style={{ fontSize: 11 }} onClick={() => setBackendInput(DEFAULT_LOCAL_BACKEND)}>Use Localhost:5000</button>
+            <button className="btn btn-outline" style={{ fontSize: 11 }} onClick={() => setBackendInput(DEFAULT_CLOUD_BACKEND)}>Use Production Render</button>
+          </div>
+        </div>
+
+        <div style={{ padding: 10, background: 'var(--bg-subtle)', borderRadius: 8, fontSize: 12 }}>
+          <div><strong>Version:</strong> v{appInfo?.version || '1.0.0'}</div>
+          <div><strong>Terminal ID:</strong> {appInfo?.fingerprint}</div>
+          <div><strong>DPAPI Vault Encryption:</strong> {appInfo?.encryptionAvailable ? 'Enabled' : 'Fallback'}</div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            className="btn btn-outline"
+            onClick={async () => {
+              if (window.posDesktop) {
+                const res = await window.posDesktop.checkUpdates();
+                setUpdateInfo(res);
+              }
+            }}
+          >
+            Check for Updates
+          </button>
+          <button
+            className="btn btn-outline"
+            onClick={async () => {
+              if (window.posDesktop) setLogsPreview(await window.posDesktop.readLogs());
+            }}
+          >
+            View Desktop Logs
+          </button>
+          <button
+            className="btn btn-outline"
+            onClick={() => window.posDesktop && window.posDesktop.openLogsFolder()}
+          >
+            <FolderOpen size={14} /> Open Logs Folder
+          </button>
+        </div>
+
+        {updateInfo && (
+          <div style={{ fontSize: 12, padding: 8, background: 'var(--bg-subtle)', borderRadius: 6 }}>
+            Update Check: {updateInfo.status} — {updateInfo.message || 'Up to date'}
+          </div>
+        )}
+        {logsPreview && (
+          <pre style={{ fontSize: 10.5, maxHeight: 140, overflow: 'auto', background: '#0F172A', color: '#E2E8F0', padding: 10, borderRadius: 8 }}>
+            {logsPreview}
+          </pre>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PayCard({ label, value, warn = false, highlight = false }) {
+  return (
+    <div
+      className="card"
+      style={{
+        padding: 12,
+        border: highlight ? '2px solid #0F2143' : warn ? '1px solid #FCA5A5' : '1px solid var(--border-color)',
+      }}
+    >
+      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>{label}</div>
+      <div style={{ fontSize: 18, fontWeight: 800, color: warn ? '#DC2626' : 'var(--text-primary)', marginTop: 4 }}>{value}</div>
+    </div>
+  );
+}

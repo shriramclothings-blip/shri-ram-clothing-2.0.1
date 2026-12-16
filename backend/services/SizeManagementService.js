@@ -51,10 +51,13 @@ function sortVariants(variants = []) {
 
 function inferGarmentGroup(categorySlug = '', categoryName = '', title = '') {
   const s = `${categorySlug} ${categoryName} ${title}`.toLowerCase();
+  if (/(shoe|footwear|sneaker|boot|loafer|sandal|slipper|chappal)/.test(s)) {
+    return 'footwear';
+  }
   if (/(jean|trouser|chino|cargo|short|jogger|track|pant|pajama|bottom|palazzo|legging|skirt|dhoti)/.test(s)) {
     return 'bottomwear';
   }
-  if (/(watch|belt|footwear|shoe|handbag|wallet|scarf|accessor|free size|one size)/.test(s)) {
+  if (/(watch|belt|handbag|wallet|scarf|accessor|free size|one size|cap)/.test(s)) {
     return 'accessory';
   }
   return 'upperwear';
@@ -63,6 +66,17 @@ function inferGarmentGroup(categorySlug = '', categoryName = '', title = '') {
 function detectSizeConfiguration({ categorySlug = '', categoryName = '', title = '', existingVariants = [] } = {}) {
   const s = `${categorySlug} ${categoryName} ${title}`.toLowerCase();
   const group = inferGarmentGroup(categorySlug, categoryName, title);
+
+  if (group === 'footwear') {
+    return {
+      size_system: 'footwear',
+      garment_group: 'footwear',
+      label_prompt: 'Select Shoe Size (UK)',
+      suggested_sizes: ['6', '7', '8', '9', '10', '11'],
+      all_available_sizes: ['5', '6', '7', '8', '9', '10', '11', '12'],
+      suggested_guide_category: 'footwear',
+    };
+  }
 
   // If product already has numeric waist variants, respect that signal cleanly
   const hasNumericVariants = existingVariants.length > 0 && existingVariants.every(v => /^\d{2}(\.\d+)?$/.test(String(v.size || '').trim()));
@@ -106,12 +120,14 @@ function detectSizeConfiguration({ categorySlug = '', categoryName = '', title =
 
 function resolveProductSizeSystem(product = {}, variants = []) {
   const explicit = product.size_system;
+  if (explicit === 'footwear') return 'footwear';
+  const allSingleNumeric = variants.length > 0 && variants.every(v => /^([5-9]|1[0-3])$/.test(String(v.size || '').trim()));
+  if (allSingleNumeric) return 'footwear';
   const allNumeric = variants.length > 0 && variants.every(v => /^\d{2}$/.test(String(v.size || '').trim()));
   if (allNumeric) return 'numerical_waist';
   const allCustom = variants.length > 0 && variants.every(v => /free|one|custom/i.test(String(v.size || '')));
   if (allCustom) return 'custom';
-  if (explicit && ['letter', 'numerical_waist', 'custom'].includes(explicit)) {
-    // Notice if explicit is numerical_waist but existing legacy product only has letter sizes (e.g. legacy M/L/XL), display matching prompt accurately
+  if (explicit && ['letter', 'numerical_waist', 'footwear', 'custom'].includes(explicit)) {
     const hasLetters = variants.some(v => LETTER_ORDER.includes(String(v.size || '').toUpperCase()));
     if (explicit === 'numerical_waist' && hasLetters) return 'letter';
     return explicit;

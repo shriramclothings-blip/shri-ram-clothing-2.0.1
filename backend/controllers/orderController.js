@@ -10,6 +10,7 @@ const { sendOrderConfirmation, sendOrderShipped, sendOrderDelivered, sendOrderCa
 const { getOrCreateTrackingLink, getTrackingUrl } = require('../services/orderTrackingService');
 const { sendInvoiceAutomatically } = require('../services/automaticInvoiceDelivery');
 const { adjustVariantStock } = require('../services/SizeManagementService');
+const realtime = require('../realtime');
 
 // ── Monitor helper ────────────────────────────────────────────────────────────
 const emitOrderEvent = (label, detail, level = 'success', meta = {}) => {
@@ -271,6 +272,27 @@ const placeOrder = async (req, res) => {
 
     await client.query('COMMIT');
 
+    // Broadcast live stock update & new online order to connected Desktop POS terminals and admins
+    try {
+      const io = realtime.get?.();
+      if (io) {
+        const room = `business:${order.business_id || req.user?.business_id || 1}`;
+        io.to(room).emit('stock:updated', {
+          source: 'WEBSITE',
+          order_id: order.order_id,
+          variants: items.map(it => ({ product_id: it.product_id, variant_id: it.variant_id, delta: -Number(it.quantity) })),
+          updated_at: new Date().toISOString(),
+        });
+        io.to(room).emit('order:created', {
+          source: 'WEBSITE',
+          order_id: order.order_id,
+          total,
+          status: order.status,
+          created_at: new Date().toISOString(),
+        });
+      }
+    } catch (_) {}
+
     // ── Influencer attribution (non-blocking, safe) ───────────────────────
     const infSession = req.headers['x-inf-session'] || req.body.inf_session_token;
     const ipForAttr  = getIP(req);
@@ -424,6 +446,27 @@ const paytmCallback = async (req, res) => {
         await client.query(`INSERT INTO src_notifications (user_id, message, type) VALUES ($1,$2,'order') ON CONFLICT DO NOTHING`, [order.user_id, `Order #${order.order_id} placed successfully! Total: ₹${order.total}`]);
 
         await client.query('COMMIT');
+
+        // Broadcast live stock update & paid online order to connected Desktop POS terminals
+        try {
+          const io = realtime.get?.();
+          if (io) {
+            const room = `business:${order.business_id || 1}`;
+            io.to(room).emit('stock:updated', {
+              source: 'WEBSITE',
+              order_id: order.order_id,
+              variants: itemsRes.rows.map(it => ({ product_id: it.product_id, variant_id: it.variant_id, delta: -Number(it.quantity) })),
+              updated_at: new Date().toISOString(),
+            });
+            io.to(room).emit('order:created', {
+              source: 'WEBSITE',
+              order_id: order.order_id,
+              total: order.total,
+              status: 'confirmed',
+              created_at: new Date().toISOString(),
+            });
+          }
+        } catch (_) {}
 
         // ── Influencer attribution (Paytm success) ─────────────────────
         attributeConversion(order.id, order.total, order.inf_session_token, null).catch(() => {});

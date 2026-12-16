@@ -2,6 +2,7 @@ const { pool } = require('../config/db');
 const delhivery = require('../services/delhiveryService');
 const { sendPushToUser } = require('./notificationController');
 const { adjustVariantStock } = require('../services/SizeManagementService');
+const realtime = require('../realtime');
 
 // ── Helper: notify user about shipment update ─────────────────────────────────
 const notifyUser = async (userId, orderId, message) => {
@@ -180,6 +181,16 @@ const cancelOrder = async (req, res) => {
         });
       }
     }
+    try {
+      const io = realtime.get?.();
+      if (io) {
+        io.to(`business:${order.business_id || req.user?.business_id || 1}`).emit('stock:updated', {
+          source: 'WEBSITE_CANCEL',
+          order_id: order.order_id,
+          updated_at: new Date().toISOString(),
+        });
+      }
+    } catch (_) {}
 
     await notifyUser(order.user_id, id, `❌ Order #${order.order_id} has been cancelled.${refundStatus === 'refund_pending' ? ' Refund will be processed in 5-7 days.' : ''}`);
 
@@ -224,6 +235,16 @@ const adminCancelOrder = async (req, res) => {
           });
         }
       }
+      try {
+        const io = realtime.get?.();
+        if (io) {
+          io.to(`business:${order.business_id || req.user?.business_id || 1}`).emit('stock:updated', {
+            source: 'ADMIN_CANCEL',
+            order_id: order.order_id,
+            updated_at: new Date().toISOString(),
+          });
+        }
+      } catch (_) {}
     }
 
     await notifyUser(order.user_id, id, `❌ Your order #${order.order_id} has been cancelled by admin.`);

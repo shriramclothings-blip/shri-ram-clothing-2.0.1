@@ -62,6 +62,7 @@ export default function AdminOrders() {
   const [loading, setLoading]     = useState(true);
   const [page, setPage]           = useState(1);
   const [statusFilter, setStatus] = useState('');
+  const [channelFilter, setChannelFilter] = useState('all');
   const [search, setSearch]       = useState('');
   const [expanded, setExpanded]   = useState(null);
   const [updating, setUpdating]   = useState(null);
@@ -86,16 +87,17 @@ export default function AdminOrders() {
     try {
       const p = new URLSearchParams({ page, limit: LIMIT });
       if (statusFilter) p.set('status', statusFilter);
+      if (channelFilter && channelFilter !== 'all') p.set('channel', channelFilter);
       if (search.trim()) p.set('search', search.trim());
       const res = await api.get(`/admin/orders?${p}`);
       setOrders(res.data.orders || []);
       setTotal(res.data.total  || 0);
     } catch { toast.error('Failed to load orders'); }
     finally  { setLoading(false); }
-  }, [page, statusFilter, search]);
+  }, [page, statusFilter, channelFilter, search]);
 
   useEffect(() => { fetchOrders(); }, [fetchOrders]);
-  useEffect(() => { setPage(1); }, [statusFilter, search]);
+  useEffect(() => { setPage(1); }, [statusFilter, channelFilter, search]);
 
   const updateStatus = async (id, status) => {
     setUpdating(id);
@@ -137,15 +139,37 @@ export default function AdminOrders() {
 
       {/* ── Toolbar ── */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
-        {/* Search */}
-        <div style={{ position: 'relative' }}>
-          <Search size={13} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search order ID, name, phone, email..."
-            style={{ paddingLeft: 32, paddingRight: 12, paddingTop: 9, paddingBottom: 9, fontSize: 13, border: '1.5px solid #e5e7eb', borderRadius: 9, outline: 'none', fontFamily: 'inherit', color: '#111827', background: '#fff', width: 280 }}
-          />
+        {/* Search & Channel Filter */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <div style={{ position: 'relative' }}>
+            <Search size={13} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search order, invoice, bill, phone..."
+              style={{ paddingLeft: 32, paddingRight: 12, paddingTop: 9, paddingBottom: 9, fontSize: 13, border: '1.5px solid #e5e7eb', borderRadius: 9, outline: 'none', fontFamily: 'inherit', color: '#111827', background: '#fff', width: 280 }}
+            />
+          </div>
+          <div style={{ display: 'inline-flex', gap: 4, background: '#f3f4f6', padding: 3, borderRadius: 9 }}>
+            {[
+              { key: 'all', label: 'All Channels' },
+              { key: 'WEBSITE', label: 'Website Online' },
+              { key: 'POS', label: 'In-Store POS' },
+            ].map(ch => (
+              <button
+                key={ch.key}
+                type="button"
+                onClick={() => setChannelFilter(ch.key)}
+                style={{
+                  padding: '6px 11px', borderRadius: 7, fontSize: 12, fontWeight: 700, border: 'none', cursor: 'pointer',
+                  background: channelFilter === ch.key ? '#0F2143' : 'transparent',
+                  color: channelFilter === ch.key ? '#fff' : '#4b5563',
+                }}
+              >
+                {ch.label}
+              </button>
+            ))}
+          </div>
         </div>
         <span style={{ fontSize: 12, color: '#9ca3af' }}>{total} total orders</span>
       </div>
@@ -199,10 +223,19 @@ export default function AdminOrders() {
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
                         <span style={{ fontFamily: 'monospace', fontSize: 13, fontWeight: 800, color: '#111827' }}>#{o.order_id}</span>
+                        <Badge
+                          label={(o.sales_channel || o.source || 'WEBSITE') === 'POS' ? 'IN-STORE POS' : 'WEBSITE'}
+                          bg={(o.sales_channel || o.source || 'WEBSITE') === 'POS' ? '#ede9fe' : '#ecfdf5'}
+                          color={(o.sales_channel || o.source || 'WEBSITE') === 'POS' ? '#5b21b6' : '#047857'}
+                        />
+                        {o.bill_no && <Badge label={o.bill_no} bg="#e0f2fe" color="#0369a1" />}
                         <Badge label={o.status}         bg={s.bg}  color={s.color} />
                         <Badge label={o.payment_status} bg={ps.bg} color={ps.color} />
                         {o.payment_method && (
                           <Badge label={o.payment_method === 'cod' ? 'COD' : o.payment_method} bg="#f5f0e8" color="#5a5750" />
+                        )}
+                        {o.cashier_name && (
+                          <Badge label={`Cashier: ${o.cashier_name}`} bg="#f1f5f9" color="#334155" />
                         )}
                         {o.placed_by_ai && (
                           <Badge label="🤖 AI" bg="#dcfce7" color="#166534" />

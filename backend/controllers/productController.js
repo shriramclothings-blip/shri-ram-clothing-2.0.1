@@ -32,7 +32,7 @@ const getProducts = async (req, res) => {
   }
 
   const offset = (page - 1) * limit;
-  const conditions = [`p.status = 'approved'`, `p.deleted_at IS NULL`];
+  const conditions = [`p.status = 'approved'`, `p.deleted_at IS NULL`, `COALESCE(p.website_visible, TRUE) = TRUE`];
   const values = [];
   let idx = 1;
 

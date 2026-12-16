@@ -6,7 +6,7 @@ import {
   BadgePercent, BarChart3, Bell, Boxes, BriefcaseBusiness, Building2,
   CalendarClock, Cloud, Cpu, Crown, DollarSign, Eye, FileClock,
   FolderOpen, KeyRound, Layout, LayoutDashboard, LogOut, Mail,
-  MapPinned, Menu, MessageCircle, MessageSquare, Package, Phone,
+  MapPinned, Menu, MessageCircle, MessageSquare, Monitor, Package, Phone,
   ReceiptText, ScanLine, Settings, ShieldCheck, ShoppingCart, Sparkles,
   Star, Store, Tag, Truck, Undo2, UsersRound, Video, Wallet, Warehouse,
   AlertTriangle, ChevronDown, RefreshCw, Link2, X, Megaphone, ShieldAlert, Ruler,
@@ -94,7 +94,7 @@ const iconMap = {
   BriefcaseBusiness, CalendarClock, DollarSign, Wallet, Bell, Settings,
   Building2, Store, ShieldCheck, KeyRound, FileClock, Crown, Layout,
   MapPinned, MessageSquare, MessageCircle, Video, Phone, Star, Tag,
-  Cloud, Eye, Mail, Link2, Sparkles, Megaphone, ShieldAlert, Ruler,
+  Cloud, Eye, Mail, Link2, Monitor, Sparkles, Megaphone, ShieldAlert, Ruler,
 };
 
 const MOBILE_TABS = [
@@ -144,7 +144,11 @@ function renderSection(section, user, navigate) {
     case 'pos':               return <AdminPos />;
     case 'pos-complete':      return <AdminPOSComplete />;
     case 'pos-management':    return <POSManagement />;
-    case 'pos-devices':       return <AdminPOSDevices />;
+    case 'pos-devices':       return <AdminPOSDevices initialTab="devices" initialFilter="all" />;
+    case 'pos-pending':       return <AdminPOSDevices initialTab="devices" initialFilter="pending" />;
+    case 'pos-counters':      return <AdminPOSDevices initialTab="counters" />;
+    case 'pos-analytics':     return <AdminPOSDevices initialTab="analytics" />;
+    case 'pos-releases':      return <AdminPOSDevices initialTab="releases" />;
     case 'inventory':         return <AdminInventory />;
     case 'warehouse':         return <AdminWarehouse />;
     case 'brands':            return <AdminBrands />;

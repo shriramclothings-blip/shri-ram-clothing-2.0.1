@@ -4,21 +4,33 @@ export const ADMIN_ACCESS_ROLES = [
   'business_owner',
   'store_admin',
   'store_manager',
+  'inventory_manager',
   'cashier',
   'warehouse_manager',
   'accountant',
+  'auditor',
   'employee',
 ];
 
 export const ERP_NAV_GROUPS = [
   {
+    key: 'pos-management',
+    label: 'POS Management',
+    items: [
+      { key: 'pos', label: 'POS Overview & Billing', icon: 'ScanLine', componentKey: 'pos-complete', permissions: ['pos.sales_billing', 'erp.manage_pos', 'erp.manage_orders'], description: 'Unified POS sales overview, billing monitor, and offline sync tracker.' },
+      { key: 'pos-devices', label: 'Registered Devices', icon: 'Monitor', componentKey: 'pos-devices', permissions: ['pos.device_approve', 'erp.manage_pos', 'erp.manage_settings'], description: 'All registered Windows Desktop POS terminals, specs, and status controls.' },
+      { key: 'pos-pending', label: 'Pending Registrations', icon: 'ShieldAlert', componentKey: 'pos-pending', permissions: ['pos.device_approve', 'erp.manage_pos'], description: 'Review and approve or reject new first-launch POS terminal installations.' },
+      { key: 'pos-counters', label: 'Stores & Counters', icon: 'Store', componentKey: 'pos-counters', permissions: ['pos.employee_manage', 'erp.manage_settings'], description: 'Multi-store and multi-counter billing hierarchy.' },
+      { key: 'pos-analytics', label: 'Download & Install Analytics', icon: 'BarChart3', componentKey: 'pos-analytics', permissions: ['pos.reports_financial', 'erp.view_reports'], description: 'Track server software downloads separately from verified installations and activations.' },
+      { key: 'pos-releases', label: 'Application Updates', icon: 'Sparkles', componentKey: 'pos-releases', permissions: ['pos.settings_business', 'erp.manage_settings'], description: 'Publish signed desktop POS releases, staged rollouts, and mandatory updates.' },
+    ],
+  },
+  {
     key: 'retail-erp',
-    label: 'Retail ERP',
+    label: 'Business Operations',
     items: [
       { key: 'dashboard', label: 'Dashboard', icon: 'LayoutDashboard', componentKey: 'dashboard', permissions: ['erp.view_dashboard'], description: 'Unified enterprise dashboard with tenant-aware KPIs and live activity.' },
       { key: 'erp', label: 'Retail ERP', icon: 'Cpu', componentKey: 'erp', permissions: ['erp.view_dashboard'], description: 'ERP command center for business, store, and tenant context.' },
-      { key: 'pos', label: 'POS System', icon: 'ScanLine', componentKey: 'pos-complete', permissions: ['erp.manage_pos', 'erp.manage_orders', 'erp.manage_finance'], description: 'Comprehensive POS system with billing, inventory, customers, suppliers, and advanced reporting.' },
-      { key: 'pos-devices', label: 'POS Devices', icon: 'Cpu', componentKey: 'pos-devices', permissions: ['erp.manage_pos', 'erp.manage_settings'], description: 'Manage and monitor all registered POS terminals with real-time status.' },
       { key: 'inventory', label: 'Inventory', icon: 'Boxes', componentKey: 'inventory', permissions: ['erp.manage_inventory'], description: 'Stock, batch, serial, movement history, and reorder control.' },
       { key: 'products', label: 'Products', icon: 'Package', componentKey: 'products', permissions: ['erp.manage_inventory'], description: 'Product catalog, pricing, variants, and merchandising controls.' },
       { key: 'size-templates', label: 'Size Templates & Guides', icon: 'Ruler', componentKey: 'size-templates', roles: ['super_admin', 'admin', 'store_admin', 'store_manager'], description: 'Manage letter, numerical waist, custom size templates & measurement charts.' },

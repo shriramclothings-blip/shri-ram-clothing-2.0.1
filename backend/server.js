@@ -52,6 +52,7 @@ const allowedOrigins = [
   'http://localhost:5175',
   'http://localhost:5176',
   'http://localhost:5177',
+  'http://localhost:5180',
   'http://localhost:3000',
 ].map(normalizeOrigin);
 
@@ -68,8 +69,12 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET','POST','PUT','DELETE','PATCH','OPTIONS'],
-  allowedHeaders: ['Content-Type','Authorization','X-Session-Id','x-session-id','X-Requested-With','Accept'],
-  exposedHeaders: ['Content-Disposition'],
+  allowedHeaders: [
+    'Content-Type','Authorization','X-Session-Id','x-session-id','X-Requested-With','Accept',
+    'X-POS-Installation-Id','x-pos-installation-id','X-POS-Device-Code','x-pos-device-code',
+    'X-POS-Device-Key','x-pos-device-key','X-POS-Download-Id'
+  ],
+  exposedHeaders: ['Content-Disposition','X-POS-Download-Id'],
 }));
 
 const path = require('path');
@@ -201,6 +206,9 @@ app.use('/api/erp/communications', require('./routes/communications'));
 app.use('/api/erp/email', require('./routes/email'));
 app.use('/api/erp/pos', require('./routes/pos'));
 app.use('/api/erp/pos/integration', require('./routes/posIntegration'));
+app.use('/api/pos/enterprise', require('./routes/posEnterprise'));
+app.use('/api/pos-releases', require('./routes/posReleases'));
+app.use('/api/pos', require('./routes/posDesktop'));
 // Invoice system (includes both public and protected routes)
 app.use('/api/invoices', require('./routes/invoiceRoutes'));
 app.use('/api/erp/inventory', require('./routes/inventory'));

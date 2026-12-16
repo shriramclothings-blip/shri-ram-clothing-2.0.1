@@ -715,7 +715,7 @@ const deleteAdminProduct = async (req, res) => {
 
 // ── Orders ────────────────────────────────────────────────────────────────────
 const getAdminOrders = async (req, res) => {
-  const { page = 1, limit = 20, status, search } = req.query;
+  const { page = 1, limit = 20, status, search, channel } = req.query;
   const offset = (page - 1) * limit;
   try {
     const conditions = [];
@@ -723,8 +723,13 @@ const getAdminOrders = async (req, res) => {
     let idx = 1;
 
     if (status) { conditions.push(`o.status=$${idx++}`); values.push(status); }
+    if (channel && channel !== 'all') {
+      const normChannel = String(channel).toUpperCase();
+      conditions.push(`COALESCE(o.sales_channel, o.source, 'WEBSITE') = $${idx++}`);
+      values.push(normChannel);
+    }
     if (search)  {
-      conditions.push(`(o.order_id ILIKE $${idx} OR o.full_name ILIKE $${idx} OR o.mobile ILIKE $${idx} OR o.email ILIKE $${idx})`);
+      conditions.push(`(o.order_id ILIKE $${idx} OR o.full_name ILIKE $${idx} OR o.mobile ILIKE $${idx} OR o.email ILIKE $${idx} OR COALESCE(o.invoice_number,'') ILIKE $${idx} OR COALESCE(s.bill_no,'') ILIKE $${idx})`);
       values.push(`%${search}%`); idx++;
     }
 
@@ -738,6 +743,9 @@ const getAdminOrders = async (req, res) => {
           u.email       AS user_email,
           u.phone       AS user_phone,
           u.avatar_url  AS user_avatar,
+          COALESCE(o.sales_channel, o.source, 'WEBSITE') AS sales_channel,
+          s.bill_no     AS bill_no,
+          cu.name       AS cashier_name,
           (SELECT json_agg(
             json_build_object(
               'id',       oi.id,
@@ -746,18 +754,21 @@ const getAdminOrders = async (req, res) => {
               'quantity', oi.quantity,
               'price',    oi.price,
               'image_url',oi.image_url,
-              'product_id',oi.product_id
+              'product_id',oi.product_id,
+              'variant_id',oi.variant_id
             ) ORDER BY oi.id
           ) FROM src_order_items oi WHERE oi.order_id = o.id) AS items
         FROM src_orders o
         LEFT JOIN src_users u ON o.user_id = u.id
+        LEFT JOIN src_erp_sales s ON s.id = o.pos_sale_id
+        LEFT JOIN src_users cu ON cu.id = o.cashier_id
         ${where}
         ORDER BY o.created_at DESC
         LIMIT $${idx} OFFSET $${idx + 1}`,
       values
     );
     const count = await pool.query(
-      `SELECT COUNT(*) FROM src_orders o ${where}`,
+      `SELECT COUNT(*) FROM src_orders o LEFT JOIN src_erp_sales s ON s.id = o.pos_sale_id ${where}`,
       values.slice(0, -2)
     );
     res.json({ orders: result.rows, total: parseInt(count.rows[0].count) });

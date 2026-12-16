@@ -1,0 +1,1545 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+  ShoppingCart,
+  Store,
+  FileText,
+  Package,
+  Trash2,
+  Plus,
+  Minus,
+  UserPlus,
+  User,
+  Banknote,
+  Smartphone,
+  CreditCard,
+  Building2,
+  Split,
+  Pause,
+  Printer,
+  MessageCircle,
+  Check,
+  Search,
+  Mail,
+  X,
+  History,
+  Barcode,
+  AlertTriangle,
+} from 'lucide-react';
+import { api, resolveImageUrl, formatINR } from '../services/api';
+import { generateUuid, enqueueOfflineTransaction } from '../services/syncEngine';
+import { buildThermalReceiptHtml, buildA4FallbackHtml } from '../services/receiptPrinter';
+
+export default function NewSalePage({
+  user,
+  isOnline,
+  settings,
+  deviceFingerprint,
+  products,
+  dashboardKpis,
+  searchQuery,
+  barcodeTrigger,
+  onSaleCompleted,
+  notify,
+}) {
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedSizeFilter, setSelectedSizeFilter] = useState('');
+  const [cart, setCart] = useState([]);
+  const [invoiceDiscount, setInvoiceDiscount] = useState(0);
+  const [gstRate, setGstRate] = useState(Number(settings?.tax_rate ?? 5));
+
+  // Customer
+  const [customer, setCustomer] = useState({ name: 'Walk-in Customer', phone: '', email: '', id: null, is_walkin: true });
+  const [custSearchQ, setCustSearchQ] = useState('');
+  const [custSuggestions, setCustSuggestions] = useState([]);
+  const [showAddCustomer, setShowAddCustomer] = useState(false);
+  const [newCustForm, setNewCustForm] = useState({ name: '', phone: '', email: '' });
+  const [custHistoryModal, setCustHistoryModal] = useState(null);
+
+  // Payment
+  const [paymentMethod, setPaymentMethod] = useState('cash');
+  const [cashReceived, setCashReceived] = useState('');
+  const [upiRef, setUpiRef] = useState('');
+  const [upiConfirmed, setUpiConfirmed] = useState(false);
+  const [cardRef, setCardRef] = useState('');
+  const [bankRef, setBankRef] = useState('');
+  const [splitPayments, setSplitPayments] = useState([
+    { method: 'cash', amount: '', reference: '' },
+    { method: 'upi', amount: '', reference: '' },
+  ]);
+
+  // Modals & State
+  const [variantPickerProduct, setVariantPickerProduct] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [lastSaleResult, setLastSaleResult] = useState(null);
+  const [showHoldsModal, setShowHoldsModal] = useState(false);
+  const [holdsList, setHoldsList] = useState([]);
+  const [deliveryModalOpen, setDeliveryModalOpen] = useState(false);
+  const [manualEmail, setManualEmail] = useState('');
+  const [manualWhatsapp, setManualWhatsapp] = useState('');
+  const barcodeInputRef = useRef(null);
+  const [manualBarcode, setManualBarcode] = useState('');
+
+  // Extract category tabs cleanly from live catalog
+  const categoryTabs = useMemo(() => {
+    const set = new Set();
+    for (const p of products) {
+      if (p.category) set.add(p.category);
+    }
+    return ['All', ...Array.from(set)];
+  }, [products]);
+
+  const filteredProducts = useMemo(() => {
+    const q = (searchQuery || '').trim().toLowerCase();
+    return products.filter((p) => {
+      if (selectedCategory !== 'All' && (p.category || '').toLowerCase() !== selectedCategory.toLowerCase()) {
+        return false;
+      }
+      if (selectedSizeFilter) {
+        const hasSize = (p.variants || []).some(
+          (v) => String(v.size || '').toLowerCase() === selectedSizeFilter.toLowerCase() && Number(v.stock || 0) > 0
+        );
+        if (!hasSize) return false;
+      }
+      if (!q) return true;
+      const inProduct =
+        (p.title || '').toLowerCase().includes(q) ||
+        (p.sku || '').toLowerCase().includes(q) ||
+        (p.barcode || '').toLowerCase().includes(q) ||
+        (p.category || '').toLowerCase().includes(q);
+      if (inProduct) return true;
+      return (p.variants || []).some(
+        (v) => (v.sku || '').toLowerCase().includes(q) || (v.barcode || '').toLowerCase().includes(q)
+      );
+    });
+  }, [products, selectedCategory, selectedSizeFilter, searchQuery]);
+
+  // Totals calculation
+  const totals = useMemo(() => {
+    let rawSubtotal = 0;
+    let lineDiscountTotal = 0;
+    for (const item of cart) {
+      const gross = Number(item.unit_price) * Number(item.qty);
+      rawSubtotal += gross;
+      lineDiscountTotal += Number(item.discount || 0);
+    }
+    const invDisc = Math.max(0, Number(invoiceDiscount || 0));
+    const totalDiscount = lineDiscountTotal + invDisc;
+    const netPayable = Math.max(0, Number((rawSubtotal - totalDiscount).toFixed(2)));
+    // Tax inclusive breakdown (matching central invoiceGenerator.js standard GST calculation)
+    const rate = Number(gstRate || 0);
+    const gstIncluded = rate > 0 ? Number((netPayable - netPayable / (1 + rate / 100)).toFixed(2)) : 0;
+    return {
+      rawSubtotal: Number(rawSubtotal.toFixed(2)),
+      totalDiscount: Number(totalDiscount.toFixed(2)),
+      gstIncluded,
+      netPayable,
+    };
+  }, [cart, invoiceDiscount, gstRate]);
+
+  // Keyboard-wedge barcode scanner listener + shortcuts
+  useEffect(() => {
+    let buffer = '';
+    let lastTime = 0;
+
+    const handleKeyDown = async (e) => {
+      const activeTag = document.activeElement?.tagName;
+      const isInput = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+
+      if (e.key === 'F2') {
+        e.preventDefault();
+        barcodeInputRef.current?.focus();
+        return;
+      }
+      if (e.key === 'F4') {
+        e.preventDefault();
+        handleHoldBill();
+        return;
+      }
+      if (e.key === 'F8') {
+        e.preventDefault();
+        openHoldsDrawer();
+        return;
+      }
+      if (e.key === 'F9' || (e.ctrlKey && e.key === 'Enter')) {
+        e.preventDefault();
+        handleCompleteSale();
+        return;
+      }
+      if (e.key === 'F10') {
+        e.preventDefault();
+        handlePrintLastOrCurrent();
+        return;
+      }
+      if (e.key === 'Escape') {
+        setVariantPickerProduct(null);
+        setShowAddCustomer(false);
+        setCustHistoryModal(null);
+        setShowHoldsModal(false);
+        setDeliveryModalOpen(false);
+        return;
+      }
+
+      if (isInput) return;
+
+      const now = Date.now();
+      if (now - lastTime > 80) buffer = '';
+      lastTime = now;
+
+      if (e.key === 'Enter' && buffer.length >= 4) {
+        const scanned = buffer.trim();
+        buffer = '';
+        await lookupAndAddBarcode(scanned);
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        buffer += e.key;
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  });
+
+  useEffect(() => {
+    if (barcodeTrigger > 0) {
+      barcodeInputRef.current?.focus();
+    }
+  }, [barcodeTrigger]);
+
+  // Lookup barcode/SKU against local catalog first, then central API
+  const lookupAndAddBarcode = async (code) => {
+    const clean = String(code || '').trim();
+    if (!clean) return;
+    const lc = clean.toLowerCase();
+
+    for (const p of products) {
+      for (const v of p.variants || []) {
+        if ((v.barcode || '').toLowerCase() === lc || (v.sku || '').toLowerCase() === lc) {
+          addVariantToCart(p, v);
+          notify('success', `Scanned ${p.title} (${v.size})`);
+          return;
+        }
+      }
+      if ((p.barcode || '').toLowerCase() === lc || (p.sku || '').toLowerCase() === lc) {
+        const available = (p.variants || []).filter((v) => Number(v.stock || 0) > 0 && v.is_available !== false);
+        if (available.length === 1) {
+          addVariantToCart(p, available[0]);
+          notify('success', `Scanned ${p.title} (${available[0].size})`);
+        } else {
+          setVariantPickerProduct(p);
+        }
+        return;
+      }
+    }
+
+    if (isOnline) {
+      try {
+        const res = await api.get(`/pos/lookup/${encodeURIComponent(clean)}`);
+        if (res.data?.variant) {
+          addVariantToCart(res.data.product, res.data.variant);
+          notify('success', `Scanned ${res.data.product.title} (${res.data.variant.size})`);
+          return;
+        }
+        if (res.data?.product) {
+          setVariantPickerProduct(res.data.product);
+          return;
+        }
+      } catch (_) {}
+    }
+    notify('error', `No product or variant found for code "${clean}"`);
+  };
+
+  const addVariantToCart = (product, variant) => {
+    const availableStock = Number(variant.stock || 0);
+    if (availableStock <= 0 || variant.is_available === false) {
+      notify('error', `${product.title} (${variant.size}) is out of stock.`);
+      return;
+    }
+    setCart((prev) => {
+      const idx = prev.findIndex((c) => c.variant_id === variant.id);
+      if (idx >= 0) {
+        const nextQty = prev[idx].qty + 1;
+        if (nextQty > availableStock) {
+          notify('error', `Only ${availableStock} unit(s) available for size ${variant.size}.`);
+          return prev;
+        }
+        const clone = [...prev];
+        clone[idx] = { ...clone[idx], qty: nextQty };
+        return clone;
+      }
+      return [
+        ...prev,
+        {
+          product_id: product.id,
+          variant_id: variant.id,
+          title: product.title,
+          size: variant.size,
+          color: variant.color || product.primary_color || '',
+          sku: variant.sku || product.sku,
+          barcode: variant.barcode || product.barcode,
+          image_url: product.images?.[0] || product.thumbnail_url || '',
+          unit_price: Number(variant.variant_price || product.discount_price || product.price || 0),
+          qty: 1,
+          discount: 0,
+          max_stock: availableStock,
+        },
+      ];
+    });
+    setVariantPickerProduct(null);
+  };
+
+  const handleProductTileClick = (product) => {
+    const variants = product.variants || [];
+    if (variants.length === 1 && Number(variants[0].stock || 0) > 0 && variants[0].is_available !== false) {
+      addVariantToCart(product, variants[0]);
+      return;
+    }
+    setVariantPickerProduct(product);
+  };
+
+  const updateCartQty = (variantId, delta) => {
+    setCart((prev) =>
+      prev
+        .map((c) => {
+          if (c.variant_id !== variantId) return c;
+          const next = c.qty + delta;
+          if (next <= 0) return null;
+          if (next > c.max_stock) {
+            notify('error', `Max available stock for ${c.title} (${c.size}) is ${c.max_stock}.`);
+            return c;
+          }
+          return { ...c, qty: next };
+        })
+        .filter(Boolean)
+    );
+  };
+
+  const updateCartDiscount = (variantId, value) => {
+    const disc = Math.max(0, Number(value || 0));
+    setCart((prev) =>
+      prev.map((c) => (c.variant_id === variantId ? { ...c, discount: Math.min(disc, c.unit_price * c.qty) } : c))
+    );
+  };
+
+  const searchCustomersLive = async (q) => {
+    setCustSearchQ(q);
+    if (!q.trim() || !isOnline) {
+      setCustSuggestions([]);
+      return;
+    }
+    try {
+      const res = await api.get('/pos/customers', { params: { q: q.trim() } });
+      setCustSuggestions(res.data?.customers || []);
+    } catch (_) {
+      setCustSuggestions([]);
+    }
+  };
+
+  const handleCreateCustomer = async (e) => {
+    e.preventDefault();
+    if (!newCustForm.name.trim()) return;
+    if (!isOnline) {
+      setCustomer({
+        id: null,
+        name: newCustForm.name.trim(),
+        phone: newCustForm.phone.trim(),
+        email: newCustForm.email.trim(),
+        is_walkin: false,
+      });
+      setShowAddCustomer(false);
+      setNewCustForm({ name: '', phone: '', email: '' });
+      notify('info', 'Customer attached to offline bill (will register on sync).');
+      return;
+    }
+    try {
+      const res = await api.post('/pos/customers', newCustForm);
+      const saved = res.data?.customer;
+      setCustomer({
+        id: saved.id,
+        name: saved.name,
+        phone: saved.phone || '',
+        email: saved.email || '',
+        is_walkin: false,
+      });
+      setShowAddCustomer(false);
+      setNewCustForm({ name: '', phone: '', email: '' });
+      notify('success', `Customer "${saved.name}" saved to central database.`);
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'Failed to save customer');
+    }
+  };
+
+  const handleViewCustomerHistory = async () => {
+    if (!customer.id && !customer.phone) {
+      notify('info', 'Select a registered customer first to view history.');
+      return;
+    }
+    if (!isOnline) {
+      notify('error', 'Customer purchase history requires online connection.');
+      return;
+    }
+    try {
+      const idOrPhone = customer.id || customer.phone;
+      const res = await api.get(`/pos/customers/${encodeURIComponent(idOrPhone)}/history`);
+      setCustHistoryModal(res.data);
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'Could not load customer history.');
+    }
+  };
+
+  const handleHoldBill = async () => {
+    if (!cart.length) {
+      notify('error', 'Cart is empty.');
+      return;
+    }
+    if (!isOnline) {
+      notify('error', 'Hold Bill syncs to server and requires an active connection.');
+      return;
+    }
+    try {
+      const res = await api.post('/erp/pos/hold', {
+        customer_name: customer.name,
+        customer_phone: customer.phone,
+        items: cart,
+        discount: totals.totalDiscount,
+        notes: 'Held from Desktop POS',
+      });
+      setCart([]);
+      setInvoiceDiscount(0);
+      notify('success', `Bill placed on hold (${res.data?.hold?.hold_code || 'HOLD'}).`);
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'Failed to hold bill');
+    }
+  };
+
+  const openHoldsDrawer = async () => {
+    if (!isOnline) return notify('error', 'Requires online connection.');
+    try {
+      const res = await api.get('/erp/pos/holds');
+      setHoldsList(res.data?.holds || []);
+      setShowHoldsModal(true);
+    } catch (err) {
+      notify('error', 'Could not load held bills.');
+    }
+  };
+
+  const resumeHeldBill = async (holdCode) => {
+    try {
+      const res = await api.post(`/erp/pos/holds/${encodeURIComponent(holdCode)}/resume`);
+      const h = res.data?.hold;
+      const items = typeof h.items === 'string' ? JSON.parse(h.items) : h.items || [];
+      setCart(items);
+      if (h.customer_name) {
+        setCustomer({ id: null, name: h.customer_name, phone: h.customer_phone || '', email: '', is_walkin: false });
+      }
+      setShowHoldsModal(false);
+      notify('success', `Resumed held bill ${holdCode}`);
+    } catch (err) {
+      notify('error', 'Failed to resume held bill');
+    }
+  };
+
+  const validatePayment = () => {
+    if (totals.netPayable <= 0) return { ok: false, message: 'Cart total must be greater than zero.' };
+    if (paymentMethod === 'cash') {
+      const recv = cashReceived === '' ? totals.netPayable : Number(cashReceived);
+      if (recv < totals.netPayable) {
+        return { ok: false, message: `Cash received (${formatINR(recv)}) is less than payable ${formatINR(totals.netPayable)}.` };
+      }
+      return {
+        ok: true,
+        payment_reference: 'CASH',
+        cash_received: recv,
+        change_returned: Number((recv - totals.netPayable).toFixed(2)),
+      };
+    }
+    if (paymentMethod === 'upi') {
+      if (!upiConfirmed || !upiRef.trim()) {
+        return {
+          ok: false,
+          message: 'UPI payments cannot auto-complete without entering the UPI Transaction ID / UTR and confirming payment receipt.',
+        };
+      }
+      return { ok: true, upi_confirmed: true, payment_reference: upiRef.trim() };
+    }
+    if (paymentMethod === 'card') {
+      if (!cardRef.trim()) return { ok: false, message: 'Please enter Card Auth Code / Last 4 digits reference.' };
+      return { ok: true, payment_reference: cardRef.trim() };
+    }
+    if (paymentMethod === 'bank_transfer') {
+      if (!bankRef.trim()) return { ok: false, message: 'Please enter Bank Transfer NEFT/IMPS Reference.' };
+      return { ok: true, payment_reference: bankRef.trim() };
+    }
+    if (paymentMethod === 'split') {
+      const normalized = splitPayments
+        .map((s) => ({ method: s.method, amount: Number(s.amount || 0), reference: s.reference || '' }))
+        .filter((s) => s.amount > 0);
+      const sum = normalized.reduce((acc, s) => acc + s.amount, 0);
+      if (Math.abs(sum - totals.netPayable) > 0.5) {
+        return {
+          ok: false,
+          message: `Split payments sum (${formatINR(sum)}) must equal total payable (${formatINR(totals.netPayable)}).`,
+        };
+      }
+      const hasUnconfirmedUpi = normalized.some((s) => s.method === 'upi' && !s.reference.trim());
+      if (hasUnconfirmedUpi) {
+        return { ok: false, message: 'Please enter the UPI Reference ID for the UPI split portion.' };
+      }
+      return { ok: true, split_payments: normalized, upi_confirmed: true, payment_reference: 'SPLIT' };
+    }
+    return { ok: true };
+  };
+
+  const handleCompleteSale = async (opts = {}) => {
+    if (submitting) return;
+    if (!cart.length) return notify('error', 'Add at least one item to the cart.');
+    const payCheck = validatePayment();
+    if (!payCheck.ok) return notify('error', payCheck.message);
+
+    const idempotencyKey = generateUuid();
+    const payload = {
+      idempotency_key: idempotencyKey,
+      items: cart.map((c) => ({
+        product_id: c.product_id,
+        variant_id: c.variant_id,
+        title: c.title,
+        size: c.size,
+        sku: c.sku,
+        qty: c.qty,
+        unit_price: c.unit_price,
+        discount: c.discount,
+      })),
+      customer: {
+        id: customer.id || undefined,
+        name: customer.name || 'Walk-in Customer',
+        phone: customer.phone || undefined,
+        email: customer.email || undefined,
+      },
+      payment_method: paymentMethod,
+      payment_reference: payCheck.payment_reference,
+      upi_confirmed: payCheck.upi_confirmed,
+      cash_received: payCheck.cash_received,
+      change_returned: payCheck.change_returned,
+      split_payments: payCheck.split_payments,
+      discount: Number(invoiceDiscount || 0),
+      expected_total: totals.netPayable,
+      tax_rate: gstRate,
+      device_fingerprint: deviceFingerprint,
+      send_email: opts.send_email ?? Boolean(customer.email && settings?.auto_email_invoice !== false),
+      send_whatsapp: opts.send_whatsapp ?? Boolean(customer.phone && settings?.auto_whatsapp_invoice === true),
+    };
+
+    if (!isOnline) {
+      const queued = await enqueueOfflineTransaction(payload);
+      setCart([]);
+      setInvoiceDiscount(0);
+      setCashReceived('');
+      setUpiRef('');
+      setUpiConfirmed(false);
+      notify('info', `Offline mode: Sale queued securely (${queued.local_id.slice(0, 8)}). Will sync automatically on reconnect.`);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await api.post('/pos/checkout', payload);
+      const result = res.data;
+      setLastSaleResult(result);
+
+      if (paymentMethod === 'cash' && settings?.auto_open_drawer && window.posDesktop) {
+        window.posDesktop.kickCashDrawer({ deviceName: settings.thermal_printer || '' });
+      }
+      if (settings?.auto_print && window.posDesktop) {
+        const html = buildThermalReceiptHtml({
+          sale: result.sale,
+          order: result.order,
+          items: result.items,
+          settings,
+          cashierName: user?.name,
+        });
+        window.posDesktop.printHtml({
+          html,
+          deviceName: settings.thermal_printer || '',
+          silent: true,
+          copies: settings.print_copies || 1,
+          pageType: settings.receipt_width === '58mm' ? 'thermal58' : 'thermal80',
+        });
+      }
+
+      setCart([]);
+      setInvoiceDiscount(0);
+      setCashReceived('');
+      setUpiRef('');
+      setUpiConfirmed(false);
+      setCardRef('');
+      setBankRef('');
+      notify('success', `Sale Completed! Invoice #${result.order?.invoice_number || result.sale?.bill_no}`);
+      onSaleCompleted && onSaleCompleted(result);
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'Failed to complete POS transaction.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePrintLastOrCurrent = async () => {
+    const target = lastSaleResult;
+    if (!target && !cart.length) {
+      return notify('info', 'Add items or complete a sale to print an invoice.');
+    }
+    const html = target
+      ? buildThermalReceiptHtml({
+          sale: target.sale,
+          order: target.order,
+          items: target.items,
+          settings,
+          cashierName: user?.name,
+        })
+      : buildThermalReceiptHtml({
+          sale: {
+            bill_no: 'PROFORMA-DRAFT',
+            customer_name: customer.name,
+            customer_phone: customer.phone,
+            subtotal: totals.rawSubtotal,
+            discount: totals.totalDiscount,
+            tax_amount: totals.gstIncluded,
+            total: totals.netPayable,
+            payment_method: paymentMethod,
+          },
+          items: cart,
+          settings,
+          cashierName: user?.name,
+        });
+
+    if (window.posDesktop) {
+      await window.posDesktop.previewHtml({ html, pageType: 'thermal80' });
+    }
+  };
+
+  const handleOpenCentralPdf = async (orderId) => {
+    try {
+      const res = await api.get(`/pos/invoices/${encodeURIComponent(orderId)}/pdf`, { responseType: 'arraybuffer' });
+      const bytes = new Uint8Array(res.data);
+      let binary = '';
+      for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+      const base64 = btoa(binary);
+      if (window.posDesktop) {
+        await window.posDesktop.openPdfBase64({ base64, filename: `Invoice-${orderId}.pdf` });
+      }
+    } catch (err) {
+      // Fallback HTML A4 print if desktop sandboxed
+      if (lastSaleResult && window.posDesktop) {
+        await window.posDesktop.previewHtml({
+          html: buildA4FallbackHtml({ ...lastSaleResult, settings, cashierName: user?.name }),
+          pageType: 'a4',
+        });
+      } else {
+        notify('error', 'Failed to open central PDF invoice.');
+      }
+    }
+  };
+
+  const handleSendInvoiceEmail = async () => {
+    if (!lastSaleResult?.order?.order_id) {
+      return notify('info', 'Complete a sale first, or open Delivery options.');
+    }
+    const targetEmail = (manualEmail || customer.email || lastSaleResult.order.email || '').trim();
+    if (!targetEmail) {
+      setDeliveryModalOpen(true);
+      return;
+    }
+    try {
+      await api.post(`/pos/invoices/${encodeURIComponent(lastSaleResult.order.order_id)}/email`, { email: targetEmail });
+      notify('success', `Invoice emailed via Shri Ram Clothings central mailer to ${targetEmail}.`);
+      setDeliveryModalOpen(false);
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'Failed to send email.');
+    }
+  };
+
+  const handleSendInvoiceWhatsapp = async () => {
+    if (!lastSaleResult?.order?.order_id) {
+      return notify('info', 'Complete the sale first to dispatch WhatsApp invoice.');
+    }
+    const targetPhone = (manualWhatsapp || customer.phone || lastSaleResult.order.mobile || '').trim();
+    if (!targetPhone) {
+      setDeliveryModalOpen(true);
+      return;
+    }
+    try {
+      const res = await api.post(`/pos/invoices/${encodeURIComponent(lastSaleResult.order.order_id)}/whatsapp`, {
+        phone: targetPhone,
+      });
+      notify('success', res.data?.message || `WhatsApp invoice sent to ${targetPhone}.`);
+      setDeliveryModalOpen(false);
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'WhatsApp dispatch failed.');
+    }
+  };
+
+  const cashChangeDue = Math.max(0, Number(cashReceived || 0) - totals.netPayable);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, height: '100%' }}>
+      {/* Top 5 KPI Cards matching Reference UI */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12 }}>
+        <KpiCard icon={ShoppingCart} bg="#1D63EB" value={formatINR(dashboardKpis?.today_total_sales || 0)} label="Today's Sales" />
+        <KpiCard icon={Store} bg="#16A34A" value={formatINR(dashboardKpis?.online_sales || 0)} label="Online Sales" />
+        <KpiCard icon={Store} bg="#7C3AED" value={formatINR(dashboardKpis?.pos_sales || 0)} label="In-Store Sales" />
+        <KpiCard icon={FileText} bg="#0EA5E9" value={dashboardKpis?.pos_transactions ?? 0} label="POS Transactions" />
+        <KpiCard icon={Package} bg="#F59E0B" value={dashboardKpis?.total_products ?? products.length} label="Total Products" />
+      </div>
+
+      {/* Middle Split Area: Catalog (Left ~58%) & Cart (Right ~42%) */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 1fr', gap: 12, flex: 1, minHeight: 0 }}>
+        {/* LEFT PANEL: Barcode + Category Pills + Product Grid */}
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', padding: 12, minHeight: 0 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flex: 1 }}>
+              {categoryTabs.map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => setSelectedCategory(cat)}
+                  className={selectedCategory === cat ? 'btn btn-navy' : 'btn btn-outline'}
+                  style={{ padding: '6px 12px', fontSize: 12 }}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                lookupAndAddBarcode(manualBarcode);
+                setManualBarcode('');
+              }}
+              style={{ display: 'flex', gap: 6, alignItems: 'center', width: 220 }}
+            >
+              <div style={{ position: 'relative', flex: 1 }}>
+                <Barcode size={14} style={{ position: 'absolute', left: 9, top: 9, color: '#64748B' }} />
+                <input
+                  ref={barcodeInputRef}
+                  className="input"
+                  style={{ paddingLeft: 30, fontSize: 12, height: 32 }}
+                  placeholder="Scan Barcode (F2)"
+                  value={manualBarcode}
+                  onChange={(e) => setManualBarcode(e.target.value)}
+                />
+              </div>
+            </form>
+            <select
+              className="select"
+              style={{ width: 98, height: 32, padding: '4px 8px', fontSize: 12 }}
+              value={selectedSizeFilter}
+              onChange={(e) => setSelectedSizeFilter(e.target.value)}
+            >
+              <option value="">All Sizes</option>
+              {['XS', 'S', 'M', 'L', 'XL', 'XXL', '28', '30', '32', '34', '36', '38', '40'].map((sz) => (
+                <option key={sz} value={sz}>
+                  Size {sz}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Product Grid */}
+          <div
+            style={{
+              flex: 1,
+              overflowY: 'auto',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))',
+              gap: 10,
+              alignContent: 'start',
+              paddingRight: 4,
+            }}
+          >
+            {filteredProducts.map((p) => {
+              const stock = Number(p.total_stock || 0);
+              const imgUrl = resolveImageUrl(p.images?.[0] || p.thumbnail_url);
+              const displayPrice = Number(p.discount_price || p.price || 0);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => handleProductTileClick(p)}
+                  className="card"
+                  style={{
+                    padding: 10,
+                    textAlign: 'center',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 6,
+                    transition: 'border-color 0.15s, transform 0.12s',
+                    opacity: stock <= 0 ? 0.55 : 1,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '100%',
+                      aspectRatio: '1 / 1',
+                      background: '#F8FAFC',
+                      borderRadius: 8,
+                      overflow: 'hidden',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <img
+                      src={imgUrl}
+                      alt={p.title}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      onError={(e) => {
+                        e.currentTarget.src = './logo.png';
+                      }}
+                    />
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      color: 'var(--text-primary)',
+                      lineHeight: 1.25,
+                      height: 32,
+                      overflow: 'hidden',
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                    }}
+                  >
+                    {p.title}
+                  </div>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary)' }}>{formatINR(displayPrice)}</div>
+                  <div
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: stock <= 0 ? '#DC2626' : stock <= 5 ? '#D97706' : '#16A34A',
+                    }}
+                  >
+                    {stock <= 0 ? 'Out of Stock' : stock <= 5 ? `Low Stock (${stock})` : `In Stock (${stock})`}
+                  </div>
+                </button>
+              );
+            })}
+            {!filteredProducts.length && (
+              <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: 40, color: 'var(--text-muted)', fontSize: 13 }}>
+                No matching clothing items found in the central catalog.
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT PANEL: Cart Table & Totals */}
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
+          <div style={{ flex: 1, overflowY: 'auto' }}>
+            <table className="pos-table">
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>Size</th>
+                  <th style={{ textAlign: 'center' }}>Qty</th>
+                  <th style={{ textAlign: 'right' }}>Price</th>
+                  <th style={{ textAlign: 'right' }}>Discount</th>
+                  <th style={{ textAlign: 'right' }}>Total</th>
+                  <th style={{ width: 32 }}></th>
+                </tr>
+              </thead>
+              <tbody>
+                {cart.map((item) => {
+                  const lineTotal = Math.max(0, item.unit_price * item.qty - Number(item.discount || 0));
+                  return (
+                    <tr key={item.variant_id}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <img
+                            src={resolveImageUrl(item.image_url)}
+                            alt=""
+                            style={{ width: 34, height: 34, borderRadius: 6, objectFit: 'cover', background: '#F1F5F9' }}
+                          />
+                          <div>
+                            <div style={{ fontWeight: 600, fontSize: 12.5, maxWidth: 145, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {item.title}
+                            </div>
+                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{item.sku || `Var #${item.variant_id}`}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <span className="badge badge-slate">{item.size}</span>
+                      </td>
+                      <td>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: 6 }}>
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(item.variant_id, -1)}
+                            style={{ padding: '4px 7px', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}
+                          >
+                            <Minus size={12} />
+                          </button>
+                          <span style={{ padding: '0 8px', fontWeight: 700, fontSize: 12.5 }}>{item.qty}</span>
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(item.variant_id, 1)}
+                            style={{ padding: '4px 7px', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}
+                          >
+                            <Plus size={12} />
+                          </button>
+                        </div>
+                      </td>
+                      <td style={{ textAlign: 'right', fontWeight: 500 }}>{formatINR(item.unit_price)}</td>
+                      <td style={{ textAlign: 'right' }}>
+                        <input
+                          type="number"
+                          min="0"
+                          value={item.discount || ''}
+                          placeholder="0"
+                          onChange={(e) => updateCartDiscount(item.variant_id, e.target.value)}
+                          className="input"
+                          style={{ width: 64, padding: '3px 6px', textAlign: 'right', fontSize: 12 }}
+                        />
+                      </td>
+                      <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatINR(lineTotal)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => setCart((prev) => prev.filter((c) => c.variant_id !== item.variant_id))}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#EF4444' }}
+                          title="Remove Item"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!cart.length && (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '46px 16px', color: 'var(--text-muted)' }}>
+                      <ShoppingCart size={28} style={{ margin: '0 auto 8px', opacity: 0.45 }} />
+                      <div>Click a product or scan a barcode (`F2`) to start billing</div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Totals Footer */}
+          <div style={{ borderTop: '1px solid var(--border-color)', background: 'var(--bg-subtle)' }}>
+            <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Subtotal</span>
+                <span style={{ fontWeight: 700 }}>{formatINR(totals.rawSubtotal)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Invoice Discount (₹)</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <input
+                    type="number"
+                    min="0"
+                    value={invoiceDiscount || ''}
+                    placeholder="0"
+                    onChange={(e) => setInvoiceDiscount(e.target.value)}
+                    className="input"
+                    style={{ width: 78, padding: '3px 8px', textAlign: 'right', fontSize: 12 }}
+                  />
+                  <span style={{ fontWeight: 700, minWidth: 68, textAlign: 'right' }}>{formatINR(totals.totalDiscount)}</span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>GST ({gstRate}% Incl.)</span>
+                <span style={{ fontWeight: 700 }}>{formatINR(totals.gstIncluded)}</span>
+              </div>
+            </div>
+            <div
+              style={{
+                background: '#0F2143',
+                color: '#FFFFFF',
+                padding: '12px 16px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <span style={{ fontSize: 15, fontWeight: 700 }}>Total Amount</span>
+              <span style={{ fontSize: 22, fontWeight: 800 }}>{formatINR(totals.netPayable)}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* BOTTOM ROW: Customer Details + Payment Method + Complete Sale Actions */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr 1fr', gap: 12 }}>
+        {/* Customer Box */}
+        <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontWeight: 700, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <User size={15} /> Customer Details
+            </span>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ padding: '4px 9px', fontSize: 11.5 }}
+                onClick={() => setShowAddCustomer(true)}
+              >
+                <UserPlus size={12} /> + Add Customer
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ padding: '4px 9px', fontSize: 11.5 }}
+                onClick={() => setCustomer({ name: 'Walk-in Customer', phone: '', email: '', id: null, is_walkin: true })}
+              >
+                Walk-in Customer
+              </button>
+            </div>
+          </div>
+
+          <div style={{ position: 'relative' }}>
+            <input
+              className="input"
+              style={{ height: 30, fontSize: 12 }}
+              placeholder="Search existing customer by phone, name, or email..."
+              value={custSearchQ}
+              onChange={(e) => searchCustomersLive(e.target.value)}
+            />
+            {custSuggestions.length > 0 && (
+              <div
+                className="card"
+                style={{
+                  position: 'absolute',
+                  bottom: 34,
+                  left: 0,
+                  right: 0,
+                  zIndex: 50,
+                  maxHeight: 160,
+                  overflowY: 'auto',
+                  boxShadow: '0 10px 25px rgba(0,0,0,0.18)',
+                }}
+              >
+                {custSuggestions.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setCustomer({ id: c.id, name: c.name, phone: c.phone || '', email: c.email || '', is_walkin: false });
+                      setCustSuggestions([]);
+                      setCustSearchQ('');
+                    }}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      padding: '8px 10px',
+                      background: 'none',
+                      border: 'none',
+                      borderBottom: '1px solid var(--border-color)',
+                      cursor: 'pointer',
+                      fontSize: 12,
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <strong>{c.name}</strong> · {c.phone || 'No phone'} {c.email ? `· ${c.email}` : ''}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'end', fontSize: 12 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div>
+                <span style={{ color: 'var(--text-muted)' }}>Name:</span> <strong>{customer.name}</strong>
+              </div>
+              <div>
+                <span style={{ color: 'var(--text-muted)' }}>Phone:</span> {customer.phone || 'Walk-in / Optional'}
+              </div>
+              <div>
+                <span style={{ color: 'var(--text-muted)' }}>Email:</span> {customer.email || '—'}
+              </div>
+            </div>
+            <button type="button" className="btn btn-outline" style={{ padding: '6px 10px', fontSize: 11.5 }} onClick={handleViewCustomerHistory}>
+              <History size={13} /> View History
+            </button>
+          </div>
+        </div>
+
+        {/* Payment Method Box */}
+        <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ fontWeight: 700, fontSize: 13 }}>Payment Method</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 8 }}>
+            {[
+              { id: 'cash', label: 'Cash', icon: Banknote },
+              { id: 'upi', label: 'UPI', icon: Smartphone },
+              { id: 'card', label: 'Card', icon: CreditCard },
+              { id: 'bank_transfer', label: 'Bank Transfer', icon: Building2 },
+              { id: 'split', label: 'Split Payment', icon: Split },
+            ].map((pm) => {
+              const Icon = pm.icon;
+              const active = paymentMethod === pm.id;
+              return (
+                <button
+                  key={pm.id}
+                  type="button"
+                  onClick={() => setPaymentMethod(pm.id)}
+                  style={{
+                    padding: '8px 6px',
+                    borderRadius: 8,
+                    border: active ? '2px solid #2563EB' : '1px solid var(--border-color)',
+                    background: active ? '#EFF6FF' : 'var(--bg-card)',
+                    color: active ? '#1D4ED8' : 'var(--text-primary)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 4,
+                    cursor: 'pointer',
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                  }}
+                >
+                  <Icon size={18} />
+                  <span>{pm.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {paymentMethod === 'cash' && (
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 12 }}>
+              <label style={{ fontWeight: 600 }}>Cash Received (₹):</label>
+              <input
+                type="number"
+                className="input"
+                style={{ width: 120, height: 30 }}
+                placeholder={String(totals.netPayable)}
+                value={cashReceived}
+                onChange={(e) => setCashReceived(e.target.value)}
+              />
+              <span style={{ color: '#16A34A', fontWeight: 700 }}>
+                Change Return: {formatINR(cashReceived ? cashChangeDue : 0)}
+              </span>
+            </div>
+          )}
+
+          {paymentMethod === 'upi' && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
+              <input
+                className="input"
+                style={{ flex: 1, height: 30 }}
+                placeholder="Enter UPI UTR / Transaction Reference ID..."
+                value={upiRef}
+                onChange={(e) => setUpiRef(e.target.value)}
+              />
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, whiteSpace: 'nowrap', cursor: 'pointer' }}>
+                <input type="checkbox" checked={upiConfirmed} onChange={(e) => setUpiConfirmed(e.target.checked)} />
+                UPI Payment Verified
+              </label>
+            </div>
+          )}
+
+          {paymentMethod === 'card' && (
+            <input
+              className="input"
+              style={{ height: 30, fontSize: 12 }}
+              placeholder="Card Approval Code / Last 4 Digits..."
+              value={cardRef}
+              onChange={(e) => setCardRef(e.target.value)}
+            />
+          )}
+
+          {paymentMethod === 'bank_transfer' && (
+            <input
+              className="input"
+              style={{ height: 30, fontSize: 12 }}
+              placeholder="NEFT / IMPS / RTGS Reference Number..."
+              value={bankRef}
+              onChange={(e) => setBankRef(e.target.value)}
+            />
+          )}
+
+          {paymentMethod === 'split' && (
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              {splitPayments.map((sp, i) => (
+                <div key={i} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  <select
+                    className="select"
+                    style={{ width: 88, height: 28, padding: '2px 6px', fontSize: 11.5 }}
+                    value={sp.method}
+                    onChange={(e) => {
+                      const next = [...splitPayments];
+                      next[i].method = e.target.value;
+                      setSplitPayments(next);
+                    }}
+                  >
+                    <option value="cash">Cash</option>
+                    <option value="upi">UPI</option>
+                    <option value="card">Card</option>
+                  </select>
+                  <input
+                    type="number"
+                    className="input"
+                    style={{ width: 78, height: 28, padding: '2px 6px', fontSize: 11.5 }}
+                    placeholder="₹ Amt"
+                    value={sp.amount}
+                    onChange={(e) => {
+                      const next = [...splitPayments];
+                      next[i].amount = e.target.value;
+                      setSplitPayments(next);
+                    }}
+                  />
+                  {sp.method !== 'cash' && (
+                    <input
+                      className="input"
+                      style={{ width: 92, height: 28, padding: '2px 6px', fontSize: 11.5 }}
+                      placeholder="Ref/UTR"
+                      value={sp.reference}
+                      onChange={(e) => {
+                        const next = [...splitPayments];
+                        next[i].reference = e.target.value;
+                        setSplitPayments(next);
+                      }}
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 4 Action Buttons matching Reference Screenshot */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
+          <button
+            type="button"
+            onClick={handleHoldBill}
+            className="btn btn-navy"
+            style={{ flexDirection: 'column', height: '100%', padding: 12 }}
+            title="Hold Bill (F4)"
+          >
+            <Pause size={20} />
+            <span>Hold Bill</span>
+            <span style={{ fontSize: 10, opacity: 0.75 }} onClick={(e) => { e.stopPropagation(); openHoldsDrawer(); }}>
+              Resume (F8)
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePrintLastOrCurrent}
+            className="btn btn-blue"
+            style={{ flexDirection: 'column', height: '100%', padding: 12 }}
+            title="Print Invoice (F10)"
+          >
+            <Printer size={20} />
+            <span>Print Invoice</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (lastSaleResult ? handleSendInvoiceWhatsapp() : setDeliveryModalOpen(true))}
+            className="btn btn-green"
+            style={{ flexDirection: 'column', height: '100%', padding: 12 }}
+          >
+            <MessageCircle size={20} />
+            <span>Send via WhatsApp</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => handleCompleteSale()}
+            className="btn btn-amber"
+            style={{ flexDirection: 'column', height: '100%', padding: 12 }}
+            title="Complete Sale (F9 / Ctrl+Enter)"
+          >
+            <Check size={22} />
+            <span>{submitting ? 'Processing...' : 'Complete Sale'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Variant Size Picker Modal */}
+      {variantPickerProduct && (
+        <div className="modal-backdrop" onClick={() => setVariantPickerProduct(null)}>
+          <div className="modal-panel" style={{ width: 540, padding: 20 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <div>
+                <h3 style={{ fontSize: 16, fontWeight: 700 }}>{variantPickerProduct.title}</h3>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  {variantPickerProduct.category} · Select exact clothing size & color variant
+                </div>
+              </div>
+              <button type="button" className="btn btn-outline" style={{ padding: 6 }} onClick={() => setVariantPickerProduct(null)}>
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))', gap: 10 }}>
+              {(variantPickerProduct.variants || []).map((v) => {
+                const avail = Number(v.stock || 0) > 0 && v.is_available !== false;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    disabled={!avail}
+                    onClick={() => addVariantToCart(variantPickerProduct, v)}
+                    style={{
+                      padding: 10,
+                      borderRadius: 8,
+                      border: '1px solid var(--border-color)',
+                      background: avail ? 'var(--bg-card)' : 'var(--bg-subtle)',
+                      cursor: avail ? 'pointer' : 'not-allowed',
+                      opacity: avail ? 1 : 0.45,
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>{v.size}</div>
+                    {v.color && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{v.color}</div>}
+                    <div style={{ fontSize: 12, fontWeight: 700, marginTop: 4 }}>
+                      {formatINR(v.variant_price || variantPickerProduct.discount_price || variantPickerProduct.price)}
+                    </div>
+                    <div style={{ fontSize: 11, fontWeight: 600, color: avail ? '#16A34A' : '#DC2626', marginTop: 2 }}>
+                      {avail ? `${v.stock} in stock` : 'Out of Stock'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Customer Modal */}
+      {showAddCustomer && (
+        <div className="modal-backdrop" onClick={() => setShowAddCustomer(false)}>
+          <div className="modal-panel" style={{ width: 420, padding: 20 }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 12 }}>Register Customer (Central Website + POS)</h3>
+            <form onSubmit={handleCreateCustomer} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <input
+                className="input"
+                placeholder="Customer Full Name *"
+                required
+                value={newCustForm.name}
+                onChange={(e) => setNewCustForm({ ...newCustForm, name: e.target.value })}
+              />
+              <input
+                className="input"
+                placeholder="Mobile Number (+91...)"
+                value={newCustForm.phone}
+                onChange={(e) => setNewCustForm({ ...newCustForm, phone: e.target.value })}
+              />
+              <input
+                type="email"
+                className="input"
+                placeholder="Email Address (for PDF Invoice delivery)"
+                value={newCustForm.email}
+                onChange={(e) => setNewCustForm({ ...newCustForm, email: e.target.value })}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+                <button type="button" className="btn btn-outline" onClick={() => setShowAddCustomer(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-navy">
+                  Save Customer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Completed Sale Success / Invoice PDF / Email / WhatsApp Modal */}
+      {lastSaleResult && (
+        <div className="modal-backdrop" onClick={() => setLastSaleResult(null)}>
+          <div className="modal-panel" style={{ width: 520, padding: 22 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span className="badge badge-green" style={{ padding: '6px 10px', fontSize: 12 }}>
+                  <Check size={14} /> Payment Recorded
+                </span>
+                <strong style={{ fontSize: 15 }}>Invoice #{lastSaleResult.order?.invoice_number || lastSaleResult.sale?.bill_no}</strong>
+              </div>
+              <button type="button" className="btn btn-outline" style={{ padding: 5 }} onClick={() => setLastSaleResult(null)}>
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ padding: 12, background: 'var(--bg-subtle)', borderRadius: 8, fontSize: 13, marginBottom: 14 }}>
+              <div><strong>Order ID:</strong> {lastSaleResult.order?.order_id}</div>
+              <div><strong>Bill No:</strong> {lastSaleResult.sale?.bill_no}</div>
+              <div><strong>Customer:</strong> {lastSaleResult.sale?.customer_name}</div>
+              <div><strong>Total Paid:</strong> {formatINR(lastSaleResult.sale?.total)} ({String(lastSaleResult.sale?.payment_method || '').toUpperCase()})</div>
+              {Number(lastSaleResult.sale?.change_returned || 0) > 0 && (
+                <div style={{ color: '#16A34A', fontWeight: 700 }}>
+                  Change to Return: {formatINR(lastSaleResult.sale?.change_returned)}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+              <button type="button" className="btn btn-navy" onClick={() => handlePrintLastOrCurrent()}>
+                <Printer size={15} /> Print 80mm Thermal Receipt
+              </button>
+              <button
+                type="button"
+                className="btn btn-blue"
+                onClick={() => handleOpenCentralPdf(lastSaleResult.order?.order_id)}
+              >
+                <FileText size={15} /> Open A4 Central Invoice PDF
+              </button>
+              <button type="button" className="btn btn-outline" onClick={handleSendInvoiceEmail}>
+                <Mail size={15} /> Email Invoice PDF
+              </button>
+              <button type="button" className="btn btn-green" onClick={handleSendInvoiceWhatsapp}>
+                <MessageCircle size={15} /> Send Invoice on WhatsApp
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Email/WhatsApp Delivery Prompt */}
+      {deliveryModalOpen && (
+        <div className="modal-backdrop" onClick={() => setDeliveryModalOpen(false)}>
+          <div className="modal-panel" style={{ width: 400, padding: 20 }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 10 }}>Send Invoice via Email / WhatsApp</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <input
+                className="input"
+                placeholder="WhatsApp Number (+91...)"
+                value={manualWhatsapp}
+                onChange={(e) => setManualWhatsapp(e.target.value)}
+              />
+              <input
+                type="email"
+                className="input"
+                placeholder="Customer Email"
+                value={manualEmail}
+                onChange={(e) => setManualEmail(e.target.value)}
+              />
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn-outline" onClick={handleSendInvoiceEmail}>
+                  <Mail size={14} /> Send Email
+                </button>
+                <button type="button" className="btn btn-green" onClick={handleSendInvoiceWhatsapp}>
+                  <MessageCircle size={14} /> Send WhatsApp
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Holds Modal */}
+      {showHoldsModal && (
+        <div className="modal-backdrop" onClick={() => setShowHoldsModal(false)}>
+          <div className="modal-panel" style={{ width: 520, padding: 20 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
+              <h3 style={{ fontSize: 16, fontWeight: 700 }}>Held Bills</h3>
+              <button type="button" className="btn btn-outline" style={{ padding: 5 }} onClick={() => setShowHoldsModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            {holdsList.map((h) => (
+              <div
+                key={h.hold_code}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: 10,
+                  borderBottom: '1px solid var(--border-color)',
+                }}
+              >
+                <div>
+                  <strong>{h.hold_code}</strong> · {h.customer_name || 'Walk-in'}
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{new Date(h.created_at).toLocaleString('en-IN')}</div>
+                </div>
+                <button type="button" className="btn btn-blue" style={{ padding: '5px 12px' }} onClick={() => resumeHeldBill(h.hold_code)}>
+                  Resume
+                </button>
+              </div>
+            ))}
+            {!holdsList.length && <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>No held bills right now.</div>}
+          </div>
+        </div>
+      )}
+
+      {/* Customer History Modal */}
+      {custHistoryModal && (
+        <div className="modal-backdrop" onClick={() => setCustHistoryModal(null)}>
+          <div className="modal-panel" style={{ width: 640, padding: 20 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
+              <h3 style={{ fontSize: 16, fontWeight: 700 }}>
+                Customer Purchase History ({custHistoryModal.customer?.name || customer.name})
+              </h3>
+              <button type="button" className="btn btn-outline" style={{ padding: 5 }} onClick={() => setCustHistoryModal(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <table className="pos-table">
+              <thead>
+                <tr>
+                  <th>Order / Invoice</th>
+                  <th>Channel</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th style={{ textAlign: 'right' }}>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(custHistoryModal.orders || []).map((o) => (
+                  <tr key={o.order_id}>
+                    <td>
+                      <strong>{o.invoice_number || o.order_id}</strong>
+                    </td>
+                    <td>
+                      <span className={`badge ${o.sales_channel === 'POS' ? 'badge-purple' : 'badge-green'}`}>{o.sales_channel}</span>
+                    </td>
+                    <td>{new Date(o.created_at).toLocaleDateString('en-IN')}</td>
+                    <td>{o.status}</td>
+                    <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatINR(o.total)}</td>
+                  </tr>
+                ))}
+                {!(custHistoryModal.orders || []).length && (
+                  <tr>
+                    <td colSpan={5} style={{ textAlign: 'center', padding: 20 }}>
+                      No previous orders found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function KpiCard({ icon: Icon, bg, value, label }) {
+  return (
+    <div className="card" style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div
+        style={{
+          width: 42,
+          height: 42,
+          borderRadius: 10,
+          background: bg,
+          color: '#FFFFFF',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+        }}
+      >
+        <Icon size={20} />
+      </div>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.15 }}>{value}</div>
+        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>{label}</div>
+      </div>
+    </div>
+  );
+}

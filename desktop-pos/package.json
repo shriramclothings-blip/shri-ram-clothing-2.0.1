@@ -1,0 +1,77 @@
+{
+  "name": "shri-ram-clothings-pos",
+  "productName": "Shri Ram Clothings POS",
+  "version": "1.0.0",
+  "description": "Enterprise Retail POS & Store Management Desktop Application for Shri Ram Clothings",
+  "author": "Dinesh Global Enterprise Private Limited",
+  "main": "electron/main.js",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently -k \"vite\" \"wait-on http://localhost:5180 && cross-env NODE_ENV=development electron .\"",
+    "dev:vite": "vite",
+    "dev:electron": "cross-env NODE_ENV=development electron .",
+    "build:renderer": "vite build",
+    "build": "vite build && electron-builder --win",
+    "pack": "vite build && electron-builder --dir",
+    "dist:win": "vite build && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win nsis portable"
+  },
+  "dependencies": {
+    "axios": "^1.7.9",
+    "electron-updater": "^6.3.9",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "socket.io-client": "^4.8.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
+    "cross-env": "^7.0.3",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "vite": "^5.4.11",
+    "wait-on": "^8.0.1"
+  },
+  "build": {
+    "appId": "in.shriramclothings.pos.desktop",
+    "productName": "Shri Ram Clothings POS",
+    "copyright": "Copyright (c) 2026 Shri Ram Clothings | Managed by Dinesh Global Enterprise Private Limited",
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "ShriRamClothings-POS-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "artifactName": "ShriRamClothings-POS-Setup-${version}-${arch}.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Shri Ram Clothings POS",
+      "uninstallDisplayName": "Shri Ram Clothings POS"
+    },
+    "portable": {
+      "artifactName": "ShriRamClothings-POS-Portable-${version}-${arch}.exe"
+    }
+  }
+}

@@ -1,0 +1,236 @@
+/**
+ * End-to-End Integration Test Suite: Shri Ram Clothings Unified Desktop POS API
+ * Tests against running central backend & PostgreSQL database cleanly,
+ * then rolls back/cleans synthetic test records while leaving real business data intact.
+ */
+require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
+const assert = require('assert');
+const jwt = require('jsonwebtoken');
+const { pool } = require('../config/db');
+
+const BASE = `http://localhost:${process.env.PORT || 5000}/api`;
+
+async function req(method, path, { token, body, expectJson = true } = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!expectJson) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    return { status: res.status, buffer: buf, headers: res.headers };
+  }
+  const text = await res.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data, headers: res.headers };
+}
+
+(async () => {
+  const createdOrderIds = [];
+  const createdCustomerIds = [];
+  let token = null;
+  let adminUser = null;
+  let targetProduct = null;
+  let targetVariant = null;
+  let siblingVariant = null;
+  let originalStock = 0;
+
+  try {
+    console.log('1. Fetching active super_admin user for test token...');
+    const uRes = await pool.query(
+      `SELECT id, name, email, role, business_id FROM src_users WHERE role IN ('super_admin','admin') AND is_banned=FALSE LIMIT 1`
+    );
+    assert(uRes.rows.length > 0, 'No admin user found in src_users');
+    adminUser = uRes.rows[0];
+    token = jwt.sign({ id: adminUser.id, role: adminUser.role }, process.env.JWT_SECRET, { expiresIn: '2h' });
+    console.log(`   Authenticated as ${adminUser.email} (${adminUser.role})`);
+
+    console.log('2. Testing GET /api/pos/dashboard & /api/pos/catalog...');
+    const dash = await req('GET', '/pos/dashboard?range=today', { token });
+    assert.strictEqual(dash.status, 200, `Dashboard failed: ${JSON.stringify(dash.data)}`);
+    assert(dash.data.sales_overview && dash.data.payment_overview && dash.data.inventory_overview);
+
+    const cat = await req('GET', '/pos/catalog', { token });
+    assert.strictEqual(cat.status, 200);
+    assert(Array.isArray(cat.data.products) && cat.data.products.length > 0, 'Catalog must contain real central products');
+
+    targetProduct = cat.data.products.find(
+      (p) => Array.isArray(p.variants) && p.variants.filter((v) => Number(v.stock) >= 3).length >= 1
+    );
+    assert(targetProduct, 'Need a product with at least 3 stock on one variant for safe billing & oversell tests');
+    targetVariant = targetProduct.variants.find((v) => Number(v.stock) >= 3);
+    siblingVariant = targetProduct.variants.find((v) => v.id !== targetVariant.id);
+    originalStock = Number(targetVariant.stock);
+    console.log(`   Using product "${targetProduct.title}" variant #${targetVariant.id} (Size ${targetVariant.size}, Stock=${originalStock})`);
+
+    if (targetVariant.sku || targetProduct.sku) {
+      const code = targetVariant.sku || targetProduct.sku;
+      console.log(`3. Testing barcode/SKU lookup GET /api/pos/lookup/${code}...`);
+      const lkp = await req('GET', `/pos/lookup/${encodeURIComponent(code)}`, { token });
+      assert.strictEqual(lkp.status, 200);
+      assert(lkp.data.product, 'Lookup must return product');
+    }
+
+    console.log('4. Testing UPI unconfirmed guard (must reject without UTR/confirmation)...');
+    const badUpi = await req('POST', '/pos/checkout', {
+      token,
+      body: {
+        items: [{ product_id: targetProduct.id, variant_id: targetVariant.id, qty: 1 }],
+        payment_method: 'upi',
+        upi_confirmed: false,
+      },
+    });
+    assert.strictEqual(badUpi.status, 400, 'Unconfirmed UPI must be rejected with 400');
+
+    console.log('5. Testing oversell guard (must reject qty > stock)...');
+    const oversell = await req('POST', '/pos/checkout', {
+      token,
+      body: {
+        items: [{ product_id: targetProduct.id, variant_id: targetVariant.id, qty: originalStock + 50 }],
+        payment_method: 'cash',
+      },
+    });
+    assert(oversell.status >= 400 && oversell.status < 500, 'Oversell must be rejected cleanly');
+
+    console.log('6. Testing POS customer creation visible across central DB...');
+    const custPhone = `9899${Math.floor(100000 + Math.random() * 899999)}`;
+    const custRes = await req('POST', '/pos/customers', {
+      token,
+      body: { name: 'POS Integration Test Customer', phone: custPhone, email: 'pos-test@shriramclothings.in' },
+    });
+    assert(custRes.status === 200 || custRes.status === 201, `Create customer failed: ${custRes.status}`);
+    const cust = custRes.data.customer;
+    createdCustomerIds.push(cust.id);
+
+    console.log('7. Testing POST /api/pos/checkout (split Cash + UPI confirmed, exact variant deduction, idempotency)...');
+    const idemKey = `test-idem-${Date.now()}`;
+    const unitPrice = Number(targetVariant.variant_price || targetProduct.discount_price || targetProduct.price);
+    const salePayload = {
+      idempotency_key: idemKey,
+      items: [{ product_id: targetProduct.id, variant_id: targetVariant.id, qty: 1, unit_price: unitPrice }],
+      customer: { id: cust.id, name: cust.name, phone: cust.phone, email: cust.email },
+      payment_method: 'split',
+      upi_confirmed: true,
+      split_payments: [
+        { method: 'cash', amount: Math.floor(unitPrice / 2), reference: 'CASH' },
+        { method: 'upi', amount: Number((unitPrice - Math.floor(unitPrice / 2)).toFixed(2)), reference: 'UTR999888777' },
+      ],
+      expected_total: unitPrice,
+      send_email: false,
+      send_whatsapp: false,
+    };
+
+    const saleRes = await req('POST', '/pos/checkout', { token, body: salePayload });
+    assert.strictEqual(saleRes.status, 201, `Checkout failed: ${JSON.stringify(saleRes.data)}`);
+    const orderId = saleRes.data.order.order_id;
+    createdOrderIds.push({ orderId, orderDbId: saleRes.data.order.id, saleId: saleRes.data.sale.id });
+    assert.strictEqual(saleRes.data.order.sales_channel, 'POS');
+
+    // Verify exact variant stock decreased by 1, sibling unchanged
+    const postVarRes = await pool.query('SELECT stock FROM src_product_variants WHERE id=$1', [targetVariant.id]);
+    assert.strictEqual(Number(postVarRes.rows[0].stock), originalStock - 1, 'Sold variant stock must decrease by 1');
+    if (siblingVariant) {
+      const sibRes = await pool.query('SELECT stock FROM src_product_variants WHERE id=$1', [siblingVariant.id]);
+      assert.strictEqual(Number(sibRes.rows[0].stock), Number(siblingVariant.stock), 'Sibling size stock must remain unchanged');
+    }
+
+    // Verify idempotency replay does not double-deduct stock
+    const replayRes = await req('POST', '/pos/checkout', { token, body: salePayload });
+    assert.strictEqual(replayRes.data.duplicate, true, 'Duplicate idempotency_key must return duplicate=true');
+    const afterReplayRes = await pool.query('SELECT stock FROM src_product_variants WHERE id=$1', [targetVariant.id]);
+    assert.strictEqual(Number(afterReplayRes.rows[0].stock), originalStock - 1, 'Duplicate replay must not deduct stock twice');
+
+    console.log('8. Verifying POS order appears in Admin Orders filter & PDF invoice streams cleanly...');
+    const adminOrders = await req('GET', `/admin/orders?channel=POS&search=${encodeURIComponent(orderId)}`, { token });
+    assert.strictEqual(adminOrders.status, 200);
+    assert(adminOrders.data.orders.some((o) => o.order_id === orderId && o.sales_channel === 'POS'), 'POS order must appear in Admin Orders');
+
+    const pdfRes = await req('GET', `/pos/invoices/${encodeURIComponent(orderId)}/pdf`, { token, expectJson: false });
+    assert.strictEqual(pdfRes.status, 200);
+    assert.strictEqual(pdfRes.buffer.slice(0, 4).toString(), '%PDF', 'Invoice endpoint must stream valid PDF bytes');
+
+    console.log('9. Testing controlled Return & automatic Saleable Variant Restock...');
+    const lookupRet = await req('GET', `/pos/returns/lookup?q=${encodeURIComponent(orderId)}`, { token });
+    assert.strictEqual(lookupRet.status, 200);
+    const retItem = lookupRet.data.items[0];
+    const retRes = await req('POST', '/pos/returns', {
+      token,
+      body: {
+        order_id: orderId,
+        items: [{
+          order_item_id: retItem.id,
+          product_id: retItem.product_id,
+          variant_id: retItem.variant_id,
+          title: retItem.title,
+          size: retItem.size,
+          qty: 1,
+          unit_price: Number(retItem.price),
+          condition: 'saleable',
+        }],
+        reason: 'Automated size exchange test',
+        refund_method: 'cash',
+      },
+    });
+    assert.strictEqual(retRes.status, 200);
+    const afterReturnRes = await pool.query('SELECT stock FROM src_product_variants WHERE id=$1', [targetVariant.id]);
+    assert.strictEqual(Number(afterReturnRes.rows[0].stock), originalStock, 'Saleable return must restock exact variant');
+
+    console.log('10. Testing Offline Batch Sync + Conflict Detection...');
+    const conflictBatch = await req('POST', '/pos/sync/batch', {
+      token,
+      body: {
+        transactions: [
+          {
+            idempotency_key: idemKey,
+            items: [{ product_id: targetProduct.id, variant_id: targetVariant.id, qty: 1 }],
+            payment_method: 'cash',
+          },
+          {
+            idempotency_key: `conflict-${Date.now()}`,
+            items: [{ product_id: targetProduct.id, variant_id: targetVariant.id, qty: originalStock + 99 }],
+            payment_method: 'cash',
+          },
+        ],
+      },
+    });
+    assert.strictEqual(conflictBatch.status, 200);
+    assert.strictEqual(conflictBatch.data.results[0].status, 'duplicate');
+    assert.strictEqual(conflictBatch.data.results[1].status, 'conflict');
+
+    console.log('11. Testing Unified Reports & CSV Export...');
+    const rep = await req('GET', '/pos/reports?range=30d', { token });
+    assert.strictEqual(rep.status, 200);
+    assert(rep.data.summary && Array.isArray(rep.data.by_category));
+
+    const csv = await req('GET', '/pos/reports/export?range=30d&format=csv', { token, expectJson: false });
+    assert.strictEqual(csv.status, 200);
+    assert(csv.buffer.toString().includes('Order ID,Invoice Number,Sales Channel'));
+
+    console.log('\n✅ ALL 11 POS DESKTOP + CENTRAL INTEGRATION TESTS PASSED!');
+  } finally {
+    // Cleanup synthetic test records safely
+    try {
+      for (const o of createdOrderIds) {
+        await pool.query('DELETE FROM src_erp_return_items WHERE return_id IN (SELECT id FROM src_erp_returns WHERE order_id=$1 OR sale_id=$2)', [o.orderId, o.saleId]).catch(() => {});
+        await pool.query('DELETE FROM src_erp_returns WHERE order_id=$1 OR sale_id=$2', [o.orderId, o.saleId]).catch(() => {});
+        await pool.query('DELETE FROM src_pos_cash_movements WHERE sale_id=$1', [o.saleId]).catch(() => {});
+        await pool.query('DELETE FROM src_pos_sync_queue WHERE order_id=$1', [o.orderId]).catch(() => {});
+        await pool.query('DELETE FROM src_erp_sale_items WHERE sale_id=$1', [o.saleId]).catch(() => {});
+        await pool.query('DELETE FROM src_order_items WHERE order_id=$1', [o.orderDbId]).catch(() => {});
+        await pool.query('DELETE FROM src_orders WHERE id=$1', [o.orderDbId]).catch(() => {});
+        await pool.query('DELETE FROM src_erp_sales WHERE id=$1', [o.saleId]).catch(() => {});
+      }
+      for (const cid of createdCustomerIds) {
+        await pool.query('DELETE FROM src_erp_customers WHERE id=$1', [cid]).catch(() => {});
+      }
+      if (targetVariant) {
+        await pool.query('UPDATE src_product_variants SET stock=$1 WHERE id=$2', [originalStock, targetVariant.id]).catch(() => {});
+      }
+    } catch (_) {}
+    if (typeof pool.end === 'function') await pool.end().catch(() => {});
+  }
+  process.exit(0);
+})();

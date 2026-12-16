@@ -106,6 +106,8 @@ async function autoMigrate() {
       'upgrade_size_management_system.sql',
       'relax_variant_size_constraint.sql',
       'fix_payment_status_constraint.sql',
+      'upgrade_enterprise_pos_desktop.sql',
+      'upgrade_enterprise_pos_v2.sql',
     ];
 
     for (const m of MIGRATIONS) {

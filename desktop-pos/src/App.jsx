@@ -1,0 +1,707 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { io } from 'socket.io-client';
+import {
+  ShoppingCart,
+  LayoutDashboard,
+  Receipt,
+  ClipboardList,
+  Shirt,
+  Boxes,
+  Users,
+  RotateCcw,
+  CreditCard,
+  Wallet,
+  Clock,
+  BarChart3,
+  UserCheck,
+  Monitor,
+  RefreshCw,
+  Settings,
+  LogOut,
+  Menu,
+  Search,
+  Barcode,
+  Bell,
+  ChevronRight,
+  WifiOff,
+  CheckCircle2,
+  AlertCircle,
+} from 'lucide-react';
+import {
+  api,
+  initApiFromVault,
+  getApiBaseUrl,
+  setAuthToken,
+  setUnauthorizedHandler,
+  setDeviceBlockedHandler,
+} from './services/api';
+import { vault } from './services/vault';
+import { ensureDeviceRegistered, sendDeviceHeartbeat } from './services/deviceManager';
+import {
+  cacheCatalogSnapshot,
+  getCachedCatalogSnapshot,
+  getOfflineQueue,
+  syncPendingOfflineQueue,
+} from './services/syncEngine';
+import LoginScreen from './pages/LoginScreen';
+import NewSalePage from './pages/NewSalePage';
+import ProductManagementView from './pages/ProductManagementView';
+import InventoryControlView from './pages/InventoryControlView';
+import {
+  DashboardView,
+  OrdersView,
+  CustomersView,
+  ReturnsView,
+} from './pages/DashboardAndCatalogViews';
+import {
+  PaymentsView,
+  CashRegisterView,
+  ShiftManagementView,
+  SalesReportsView,
+  EmployeesView,
+  DevicesView,
+  SynchronizationView,
+  SettingsView,
+} from './pages/OperationsAndAdminViews';
+
+const NAV_ITEMS = [
+  { id: 'new_sale', label: 'New Sale', icon: ShoppingCart, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'employee'] },
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['all'] },
+  { id: 'transactions', label: 'Transactions', icon: Receipt, roles: ['all'] },
+  { id: 'orders', label: 'Orders', icon: ClipboardList, roles: ['all'] },
+  { id: 'products', label: 'Products & Upload', icon: Shirt, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager'] },
+  { id: 'inventory', label: 'Inventory Control', icon: Boxes, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager', 'auditor'] },
+  { id: 'customers', label: 'Customers', icon: Users, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'employee'] },
+  { id: 'returns', label: 'Returns & Exchanges', icon: RotateCcw, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier'] },
+  { id: 'payments', label: 'Payments', icon: CreditCard, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'auditor'] },
+  { id: 'cash_register', label: 'Cash Register', icon: Wallet, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier'] },
+  { id: 'shifts', label: 'Shift Management', icon: Clock, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier'] },
+  { id: 'reports', label: 'Sales Reports', icon: BarChart3, roles: ['all'] },
+  { id: 'employees', label: 'Employees', icon: UserCheck, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager'] },
+  { id: 'devices', label: 'Devices', icon: Monitor, roles: ['super_admin', 'admin', 'business_owner', 'store_admin'] },
+  { id: 'sync', label: 'Synchronization', icon: RefreshCw, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager'] },
+  { id: 'settings', label: 'Settings', icon: Settings, roles: ['all'] },
+];
+
+export default function App() {
+  const [booted, setBooted] = useState(false);
+  const [auth, setAuth] = useState(null);
+  const [appInfo, setAppInfo] = useState(null);
+  const [deviceInfo, setDeviceInfo] = useState(null);
+  const [deviceBlocked, setDeviceBlocked] = useState(null);
+  const [settings, setSettings] = useState({});
+  const [theme, setTheme] = useState('light');
+  const [activeNav, setActiveNav] = useState('new_sale');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
+  const [products, setProducts] = useState([]);
+  const [dashboardKpis, setDashboardKpis] = useState({});
+  const [searchQuery, setSearchQuery] = useState('');
+  const [barcodeTrigger, setBarcodeTrigger] = useState(0);
+  const [clockStr, setClockStr] = useState('');
+  const [notifications, setNotifications] = useState([]);
+  const [showNotifPanel, setShowNotifPanel] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  const socketRef = useRef(null);
+  const searchInputRef = useRef(null);
+
+  const notify = useCallback((type, message) => {
+    setToast({ type, message, id: Date.now() });
+    setNotifications((prev) => [{ id: Date.now(), type, message, time: new Date().toLocaleTimeString('en-IN') }, ...prev].slice(0, 25));
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Apply light/dark theme attribute
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
+
+  // Live clock
+  useEffect(() => {
+    const tick = () => {
+      const now = new Date();
+      const datePart = now.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+      const timePart = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+      setClockStr(`${datePart}   ${timePart}`);
+    };
+    tick();
+    const id = setInterval(tick, 15000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Boot from encrypted vault & auto-register this POS terminal installation
+  useEffect(() => {
+    (async () => {
+      const [{ auth: savedAuth, settings: savedSettings, device: savedDevice }, info] = await Promise.all([
+        initApiFromVault(),
+        window.posDesktop ? window.posDesktop.getAppInfo() : Promise.resolve({ version: '1.0.0', fingerprint: 'BROWSER-DEV' }),
+      ]);
+      setAppInfo(info);
+      setSettings(savedSettings || {});
+      if (savedDevice) setDeviceInfo(savedDevice);
+      if (savedSettings?.theme) setTheme(savedSettings.theme);
+      if (savedAuth?.token && savedAuth?.user) setAuth(savedAuth);
+
+      const registered = await ensureDeviceRegistered(info);
+      setDeviceInfo(registered);
+      if (['revoked', 'suspended', 'rejected'].includes(registered?.status)) {
+        setDeviceBlocked({ code: `DEVICE_${registered.status.toUpperCase()}`, message: `Terminal ${registered.device_code || ''} is ${registered.status} by Administrator.` });
+      } else if (registered?.status === 'pending') {
+        setDeviceBlocked({ code: 'DEVICE_PENDING_APPROVAL', message: `Terminal ${registered.device_code || ''} is registered and awaiting Administrator approval in Website Admin -> Registered Devices.` });
+      } else {
+        setDeviceBlocked(null);
+      }
+
+      const q = await getOfflineQueue();
+      setPendingOfflineCount(q.filter((x) => x.status === 'pending' || x.status === 'conflict').length);
+      setBooted(true);
+    })();
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    setAuthToken(null);
+    await vault.del('pos_auth');
+    if (socketRef.current) {
+      socketRef.current.disconnect();
+      socketRef.current = null;
+    }
+    setAuth(null);
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => handleLogout);
+    setDeviceBlockedHandler((block) => setDeviceBlocked(block));
+  }, [handleLogout]);
+
+  // Fetch central catalog & KPIs
+  const refreshCentralData = useCallback(async () => {
+    if (!auth?.token) return;
+    try {
+      const [catRes, dashRes, setRes] = await Promise.all([
+        api.get('/pos/catalog'),
+        api.get('/pos/dashboard', { params: { range: 'today' } }),
+        api.get('/pos/settings').catch(() => ({ data: null })),
+      ]);
+      const prods = catRes.data?.products || [];
+      setProducts(prods);
+      cacheCatalogSnapshot(prods);
+      setDashboardKpis({
+        ...(dashRes.data?.sales_overview || {}),
+        total_products: dashRes.data?.inventory_overview?.total_products ?? prods.length,
+      });
+      if (setRes.data?.company) {
+        setSettings((prev) => ({ ...prev, company: setRes.data.company }));
+      }
+      setIsOnline(true);
+    } catch (err) {
+      if (!err.response) {
+        setIsOnline(false);
+        const snap = await getCachedCatalogSnapshot();
+        if (snap?.products?.length) setProducts(snap.products);
+      }
+    }
+    const q = await getOfflineQueue();
+    setPendingOfflineCount(q.filter((x) => x.status === 'pending' || x.status === 'conflict').length);
+  }, [auth]);
+
+  useEffect(() => {
+    if (auth?.token) {
+      refreshCentralData();
+    }
+  }, [auth, refreshCentralData]);
+
+  // Real-time Socket.IO connection for instantaneous stock sync
+  useEffect(() => {
+    if (!auth?.token) return;
+    const baseUrl = getApiBaseUrl();
+    const socket = io(baseUrl, {
+      auth: { token: auth.token },
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+    });
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      setIsOnline(true);
+    });
+
+    socket.on('stock:updated', (ev) => {
+      refreshCentralData();
+      if (ev?.source === 'WEBSITE') {
+        notify('info', `Online order #${ev.order_id} updated live inventory.`);
+      }
+    });
+
+    socket.on('order:created', () => {
+      refreshCentralData();
+    });
+
+    socket.on('pos:sale_completed', () => {
+      refreshCentralData();
+    });
+
+    socket.on('product:updated', () => {
+      refreshCentralData();
+    });
+
+    socket.on('device:force_sync', (ev) => {
+      if (!ev?.device_code || ev.device_code === deviceInfo?.device_code) {
+        refreshCentralData();
+        notify('info', 'Central administrator triggered forced synchronization.');
+      }
+    });
+
+    socket.on('device:update_required', (ev) => {
+      if (!ev?.device_id || ev.device_id === deviceInfo?.id) {
+        notify('error', `Administrator requires POS update to v${ev.version}. Check Settings -> Updates.`);
+      }
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [auth, refreshCentralData, notify, deviceInfo]);
+
+  // Periodic connectivity, telemetry heartbeat & auto-sync check when reconnected
+  useEffect(() => {
+    if (!auth?.token) return;
+    const checkConnection = async () => {
+      try {
+        await api.get('/health', { timeout: 5000 });
+        setIsOnline(true);
+        const hb = await sendDeviceHeartbeat(appInfo).catch(() => null);
+        if (hb) {
+          setDeviceInfo(hb);
+          if (['active', 'approved'].includes(hb.status)) setDeviceBlocked(null);
+          else setDeviceBlocked({ code: `DEVICE_${hb.status.toUpperCase()}`, message: `Terminal ${hb.device_code || ''} status: ${hb.status}` });
+        }
+        const q = await getOfflineQueue();
+        const pending = q.filter((x) => x.status === 'pending');
+        if (pending.length > 0) {
+          const res = await syncPendingOfflineQueue(appInfo?.fingerprint);
+          if (res.synced > 0) notify('success', `Reconnected! Auto-synced ${res.synced} offline POS sale(s).`);
+          if (res.conflicts > 0) notify('error', `${res.conflicts} offline sale(s) had stock conflicts — review in Synchronization.`);
+          refreshCentralData();
+        }
+      } catch {
+        setIsOnline(false);
+      }
+    };
+
+    const onOnline = () => checkConnection();
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    const interval = setInterval(checkConnection, 45000);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      clearInterval(interval);
+    };
+  }, [auth, appInfo, notify, refreshCentralData]);
+
+  // Global F1 search shortcut
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'F1') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  if (!booted) {
+    return (
+      <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0F2143', color: '#fff' }}>
+        Loading Shri Ram Clothings POS...
+      </div>
+    );
+  }
+
+  if (!auth?.token) {
+    return (
+      <LoginScreen
+        initialBackendUrl={settings?.backendUrl || getApiBaseUrl()}
+        appInfo={appInfo}
+        onLoginSuccess={(data) => setAuth(data)}
+      />
+    );
+  }
+
+  const userRole = String(auth.user?.role || 'cashier').toLowerCase();
+  const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes('all') || item.roles.includes(userRole));
+
+  return (
+    <div className="pos-shell">
+      {/* LEFT DARK NAVY SIDEBAR */}
+      <aside className={`pos-sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
+        <div
+          style={{
+            padding: '14px 16px',
+            borderBottom: '1px solid rgba(255,255,255,0.1)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <img src="./logo-light.png" alt="Shri Ram Clothings" style={{ height: 34, width: sidebarCollapsed ? 34 : 'auto', objectFit: 'contain' }} />
+        </div>
+
+        <nav style={{ flex: 1, overflowY: 'auto', padding: '10px 8px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {visibleNav.map((item) => {
+            const Icon = item.icon;
+            const active = activeNav === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveNav(item.id)}
+                title={item.label}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '9px 12px',
+                  borderRadius: 8,
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: 13,
+                  fontWeight: active ? 700 : 500,
+                  background: active ? '#1D4ED8' : 'transparent',
+                  color: active ? '#FFFFFF' : '#CBD5E1',
+                  textAlign: 'left',
+                  whiteSpace: 'nowrap',
+                  transition: 'background-color 0.15s',
+                }}
+              >
+                <Icon size={17} style={{ flexShrink: 0 }} />
+                {!sidebarCollapsed && <span>{item.label}</span>}
+                {!sidebarCollapsed && item.id === 'sync' && pendingOfflineCount > 0 && (
+                  <span className="badge badge-amber" style={{ marginLeft: 'auto' }}>{pendingOfflineCount}</span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Bottom Cashier Profile & Logout */}
+        <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', padding: 12 }}>
+          {!sidebarCollapsed && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <div
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 999,
+                  background: '#1E3A8A',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontWeight: 700,
+                  color: '#fff',
+                  flexShrink: 0,
+                }}
+              >
+                {(auth.user?.name || 'S')[0].toUpperCase()}
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {auth.user?.name}
+                </div>
+                <div style={{ fontSize: 11, color: '#94A3B8', textTransform: 'capitalize' }}>{auth.user?.role}</div>
+              </div>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={handleLogout}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
+              gap: 8,
+              padding: '8px 10px',
+              background: 'rgba(255,255,255,0.06)',
+              border: 'none',
+              borderRadius: 8,
+              color: '#E2E8F0',
+              cursor: 'pointer',
+              fontSize: 12.5,
+              fontWeight: 600,
+            }}
+          >
+            <LogOut size={15} />
+            {!sidebarCollapsed && <span>Logout</span>}
+          </button>
+        </div>
+      </aside>
+
+      {/* RIGHT WORKSPACE */}
+      <div className="pos-main">
+        {/* TOP HEADER */}
+        <header className="pos-topbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1 }}>
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ padding: 7 }}
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              title="Toggle Sidebar"
+            >
+              <Menu size={17} />
+            </button>
+            <ChevronRight size={15} style={{ color: 'var(--text-muted)' }} />
+            <div style={{ position: 'relative', flex: 1, maxWidth: 460 }}>
+              <Search size={15} style={{ position: 'absolute', left: 11, top: 10, color: '#64748B' }} />
+              <input
+                ref={searchInputRef}
+                className="input"
+                style={{ paddingLeft: 34, paddingRight: 40, height: 36 }}
+                placeholder="Search products by name, SKU or barcode... (F1)"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveNav('new_sale');
+                  setBarcodeTrigger((n) => n + 1);
+                }}
+                title="Focus Barcode Input (F2)"
+                style={{
+                  position: 'absolute',
+                  right: 6,
+                  top: 5,
+                  padding: '4px 6px',
+                  borderRadius: 6,
+                  border: '1px solid var(--border-color)',
+                  background: 'var(--bg-subtle)',
+                  cursor: 'pointer',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <Barcode size={15} />
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            {deviceInfo?.device_code && (
+              <span
+                className={`badge ${['active', 'approved'].includes(deviceInfo.status) ? 'badge-blue' : 'badge-amber'}`}
+                title={`Installation UUID: ${deviceInfo.installation_id || ''}`}
+              >
+                {deviceInfo.device_code} · {String(deviceInfo.status || '').toUpperCase()}
+              </span>
+            )}
+            {pendingOfflineCount > 0 && (
+              <button
+                type="button"
+                className="badge badge-amber"
+                style={{ cursor: 'pointer', border: 'none', padding: '4px 10px' }}
+                onClick={() => setActiveNav('sync')}
+              >
+                {pendingOfflineCount} Queued
+              </button>
+            )}
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600 }}>
+              {isOnline ? (
+                <>
+                  <span style={{ width: 9, height: 9, borderRadius: 99, background: '#22C55E', display: 'inline-block' }} />
+                  <span style={{ color: '#16A34A' }}>Connected</span>
+                </>
+              ) : (
+                <>
+                  <WifiOff size={14} style={{ color: '#DC2626' }} />
+                  <span style={{ color: '#DC2626' }}>Offline Mode</span>
+                </>
+              )}
+            </div>
+
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 500, whiteSpace: 'nowrap' }}>{clockStr}</div>
+
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ padding: 7 }}
+                onClick={() => setShowNotifPanel(!showNotifPanel)}
+              >
+                <Bell size={16} />
+              </button>
+              {showNotifPanel && (
+                <div
+                  className="card"
+                  style={{
+                    position: 'absolute',
+                    right: 0,
+                    top: 42,
+                    width: 320,
+                    maxHeight: 340,
+                    overflowY: 'auto',
+                    zIndex: 90,
+                    padding: 12,
+                    boxShadow: '0 14px 36px rgba(0,0,0,0.2)',
+                  }}
+                >
+                  <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>POS Activity Notifications</div>
+                  {notifications.map((n) => (
+                    <div key={n.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border-color)', fontSize: 12 }}>
+                      <div>{n.message}</div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{n.time}</div>
+                    </div>
+                  ))}
+                  {!notifications.length && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>No notifications yet.</div>}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ padding: 7 }}
+              onClick={() => setActiveNav('settings')}
+              title="POS Settings"
+            >
+              <Settings size={16} />
+            </button>
+          </div>
+        </header>
+
+        {/* TOAST BANNER */}
+        {toast && (
+          <div
+            style={{
+              position: 'fixed',
+              bottom: 20,
+              right: 20,
+              zIndex: 2000,
+              background: toast.type === 'error' ? '#DC2626' : toast.type === 'success' ? '#16A34A' : '#0F2143',
+              color: '#FFFFFF',
+              padding: '10px 16px',
+              borderRadius: 10,
+              fontSize: 13,
+              fontWeight: 600,
+              boxShadow: '0 14px 32px rgba(0,0,0,0.28)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            {toast.type === 'error' ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
+            <span>{toast.message}</span>
+          </div>
+        )}
+
+        {/* DEVICE APPROVAL / REVOCATION GUARD BANNER */}
+        {deviceBlocked && (
+          <div
+            style={{
+              background: deviceBlocked.code === 'DEVICE_PENDING_APPROVAL' ? '#FEF3C7' : '#FEE2E2',
+              color: deviceBlocked.code === 'DEVICE_PENDING_APPROVAL' ? '#92400E' : '#991B1B',
+              borderBottom: '1px solid rgba(0,0,0,0.1)',
+              padding: '8px 18px',
+              fontSize: 12.5,
+              fontWeight: 700,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
+          >
+            <span>{deviceBlocked.message}</span>
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ padding: '4px 10px', fontSize: 11.5 }}
+              onClick={async () => {
+                const updated = await sendDeviceHeartbeat(appInfo).catch(() => null);
+                if (updated && ['active', 'approved'].includes(updated.status)) {
+                  setDeviceInfo(updated);
+                  setDeviceBlocked(null);
+                  notify('success', 'Terminal approved & unlocked!');
+                } else {
+                  notify('info', `Current status: ${updated?.status || 'still pending/blocked'}`);
+                }
+              }}
+            >
+              Re-check Approval Status
+            </button>
+          </div>
+        )}
+
+        {/* PAGE CONTENT */}
+        <main className="pos-content">
+          {activeNav === 'new_sale' && (
+            <NewSalePage
+              user={auth.user}
+              isOnline={isOnline}
+              settings={settings}
+              deviceFingerprint={appInfo?.fingerprint}
+              products={products}
+              dashboardKpis={dashboardKpis}
+              searchQuery={searchQuery}
+              barcodeTrigger={barcodeTrigger}
+              onSaleCompleted={() => refreshCentralData()}
+              notify={notify}
+            />
+          )}
+          {activeNav === 'dashboard' && <DashboardView onNavigate={setActiveNav} notify={notify} />}
+          {activeNav === 'transactions' && (
+            <OrdersView channelDefault="POS" settings={settings} cashierName={auth.user?.name} notify={notify} />
+          )}
+          {activeNav === 'orders' && (
+            <OrdersView channelDefault="all" settings={settings} cashierName={auth.user?.name} notify={notify} />
+          )}
+          {activeNav === 'products' && (
+            <ProductManagementView user={auth.user} notify={notify} onCatalogChanged={refreshCentralData} />
+          )}
+          {activeNav === 'inventory' && (
+            <InventoryControlView user={auth.user} products={products} notify={notify} onStockUpdated={refreshCentralData} />
+          )}
+          {activeNav === 'customers' && <CustomersView notify={notify} />}
+          {activeNav === 'returns' && (
+            <ReturnsView user={auth.user} notify={notify} onStockUpdated={refreshCentralData} />
+          )}
+          {activeNav === 'payments' && <PaymentsView notify={notify} />}
+          {activeNav === 'cash_register' && <CashRegisterView settings={settings} notify={notify} />}
+          {activeNav === 'shifts' && <ShiftManagementView notify={notify} />}
+          {activeNav === 'reports' && <SalesReportsView notify={notify} />}
+          {activeNav === 'employees' && <EmployeesView notify={notify} />}
+          {activeNav === 'devices' && <DevicesView appInfo={appInfo} notify={notify} />}
+          {activeNav === 'sync' && (
+            <SynchronizationView
+              isOnline={isOnline}
+              deviceFingerprint={appInfo?.fingerprint}
+              notify={notify}
+              onAfterSync={refreshCentralData}
+            />
+          )}
+          {activeNav === 'settings' && (
+            <SettingsView
+              settings={settings}
+              setSettings={setSettings}
+              appInfo={appInfo}
+              theme={theme}
+              setTheme={(t) => {
+                setTheme(t);
+                vault.set('pos_settings', { ...settings, theme: t });
+              }}
+              notify={notify}
+            />
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
