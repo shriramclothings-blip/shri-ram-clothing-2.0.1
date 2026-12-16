@@ -837,7 +837,10 @@ const autoRegisterDevice = async (req, res) => {
 
     // Look up by permanent protected installation_id ONLY (so hardware replacement doesn't orphan device)
     const existing = await client.query(
-      `SELECT d.*, s.name AS store_name, c.counter_name, c.counter_code, u.name AS assigned_employee_name
+      `SELECT d.*,
+              s.name AS store_name, s.store_code, s.address AS store_address, s.city AS store_city, s.state AS store_state, s.pincode AS store_pincode, s.phone AS store_phone,
+              c.counter_name, c.counter_code, c.billing_address AS counter_billing_address, c.city AS counter_city, c.state AS counter_state, c.pincode AS counter_pincode, c.phone AS counter_phone,
+              u.name AS assigned_employee_name
        FROM src_pos_devices d
        LEFT JOIN src_stores s ON s.id = d.store_id
        LEFT JOIN src_pos_counters c ON c.id = d.counter_id
@@ -877,8 +880,20 @@ const autoRegisterDevice = async (req, res) => {
           status: dev.status,
           store_id: dev.store_id,
           store_name: dev.store_name,
+          store_code: dev.store_code || null,
+          store_address: dev.store_address || null,
+          store_city: dev.store_city || null,
+          store_state: dev.store_state || null,
+          store_pincode: dev.store_pincode || null,
+          store_phone: dev.store_phone || null,
           counter_id: dev.counter_id,
+          counter_code: dev.counter_code || null,
           counter_name: dev.counter_name,
+          counter_billing_address: dev.counter_billing_address || null,
+          counter_city: dev.counter_city || null,
+          counter_state: dev.counter_state || null,
+          counter_pincode: dev.counter_pincode || null,
+          counter_phone: dev.counter_phone || null,
           assigned_employee_id: dev.assigned_employee_id,
           assigned_employee_name: dev.assigned_employee_name,
           app_version: app_version || dev.app_version,
@@ -1013,16 +1028,42 @@ const deviceHeartbeat = async (req, res) => {
       [dev.id, app_version || dev.app_version, os_name || dev.os_name, os_version || dev.os_version, ram_gb || dev.ram_gb, storage_gb || dev.storage_gb, connection_status, callerIp(req)]
     ).catch(() => {});
 
-    const latestRel = await pool.query(
-      `SELECT id, version, is_mandatory, release_notes, sha512_checksum, signature_verified, rollout_stage, installer_url
-       FROM src_app_releases WHERE is_active = TRUE AND rollout_stage != 'disabled' ORDER BY created_at DESC LIMIT 1`
-    );
+    const [latestRel, devMetaRes] = await Promise.all([
+      pool.query(
+        `SELECT id, version, is_mandatory, release_notes, sha512_checksum, signature_verified, rollout_stage, installer_url
+         FROM src_app_releases WHERE is_active = TRUE AND rollout_stage != 'disabled' ORDER BY created_at DESC LIMIT 1`
+      ),
+      pool.query(
+        `SELECT s.name AS store_name, s.store_code, s.address AS store_address, s.city AS store_city, s.state AS store_state, s.pincode AS store_pincode, s.phone AS store_phone,
+                c.counter_code, c.counter_name, c.billing_address AS counter_billing_address, c.city AS counter_city, c.state AS counter_state, c.pincode AS counter_pincode, c.phone AS counter_phone
+         FROM src_pos_devices d
+         LEFT JOIN src_stores s ON s.id = d.store_id
+         LEFT JOIN src_pos_counters c ON c.id = d.counter_id
+         WHERE d.id = $1 LIMIT 1`,
+        [dev.id]
+      ),
+    ]);
+    const meta = devMetaRes.rows[0] || {};
 
     res.json({
       device_code: dev.device_code,
       status: dev.status,
       store_id: dev.store_id,
+      store_name: meta.store_name || null,
+      store_code: meta.store_code || null,
+      store_address: meta.store_address || null,
+      store_city: meta.store_city || null,
+      store_state: meta.store_state || null,
+      store_pincode: meta.store_pincode || null,
+      store_phone: meta.store_phone || null,
       counter_id: dev.counter_id,
+      counter_code: meta.counter_code || null,
+      counter_name: meta.counter_name || null,
+      counter_billing_address: meta.counter_billing_address || null,
+      counter_city: meta.counter_city || null,
+      counter_state: meta.counter_state || null,
+      counter_pincode: meta.counter_pincode || null,
+      counter_phone: meta.counter_phone || null,
       force_sync_requested: Boolean(dev.force_sync_requested_at),
       required_update_version: dev.required_update_version,
       force_update: dev.force_update,
@@ -1345,12 +1386,21 @@ const listCounters = async (req, res) => {
 const createCounter = async (req, res) => {
   try {
     const businessId = getBusinessId(req);
-    const { store_id, counter_code, counter_name, shared_group = null, allow_multiple_devices = false, assigned_employee_id = null } = req.body;
+    const {
+      store_id, counter_code, counter_name, shared_group = null,
+      allow_multiple_devices = false, assigned_employee_id = null,
+      billing_address = null, city = null, state = null, pincode = null, phone = null,
+    } = req.body;
     if (!store_id || !counter_code || !counter_name) return res.status(400).json({ message: 'store_id, counter_code, and counter_name are required' });
     const r = await pool.query(
-      `INSERT INTO src_pos_counters (business_id, store_id, counter_code, counter_name, shared_group, allow_multiple_devices, assigned_employee_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [businessId, Number(store_id), counter_code.trim().toUpperCase(), counter_name.trim(), shared_group, Boolean(allow_multiple_devices), assigned_employee_id || null]
+      `INSERT INTO src_pos_counters
+         (business_id, store_id, counter_code, counter_name, shared_group, allow_multiple_devices, assigned_employee_id, billing_address, city, state, pincode, phone)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [
+        businessId, Number(store_id), counter_code.trim().toUpperCase(), counter_name.trim(), shared_group,
+        Boolean(allow_multiple_devices), assigned_employee_id || null,
+        billing_address || null, city || null, state || null, pincode || null, phone || null,
+      ]
     );
     await logAudit(pool, { adminId: req.user.id, action: 'pos_counter.created', targetType: 'pos_counter', targetId: r.rows[0].id, details: `${counter_code} @ store ${store_id}` });
     res.status(201).json({ counter: r.rows[0] });
@@ -1363,13 +1413,24 @@ const createCounter = async (req, res) => {
 const updateCounter = async (req, res) => {
   try {
     const { id } = req.params;
-    const { counter_name, allow_multiple_devices, assigned_employee_id, is_active } = req.body;
+    const { counter_name, allow_multiple_devices, assigned_employee_id, is_active, billing_address, city, state, pincode, phone } = req.body;
     const r = await pool.query(
       `UPDATE src_pos_counters
        SET counter_name=COALESCE($1, counter_name), allow_multiple_devices=COALESCE($2, allow_multiple_devices),
-           assigned_employee_id=$3, is_active=COALESCE($4, is_active), updated_at=NOW()
-       WHERE id=$5 RETURNING *`,
-      [counter_name || null, allow_multiple_devices, assigned_employee_id || null, is_active, id]
+           assigned_employee_id=$3, is_active=COALESCE($4, is_active),
+           billing_address=COALESCE($5, billing_address), city=COALESCE($6, city),
+           state=COALESCE($7, state), pincode=COALESCE($8, pincode), phone=COALESCE($9, phone),
+           updated_at=NOW()
+       WHERE id=$10 RETURNING *`,
+      [
+        counter_name || null, allow_multiple_devices, assigned_employee_id || null, is_active,
+        billing_address !== undefined ? billing_address : null,
+        city !== undefined ? city : null,
+        state !== undefined ? state : null,
+        pincode !== undefined ? pincode : null,
+        phone !== undefined ? phone : null,
+        id,
+      ]
     );
     if (!r.rows.length) return res.status(404).json({ message: 'Counter not found' });
     res.json({ counter: r.rows[0] });

@@ -14,6 +14,24 @@ const realtime = require('../realtime');
 const getBusinessId = (req) => req.tenant?.business_id || req.user?.business_id || 1;
 const getStoreId = (req) => req.tenant?.store_id || req.user?.store_id || null;
 
+function composeBillingAddress({ address, billing_address, city, state, pincode }) {
+  const street = String(billing_address || address || '').trim();
+  const c = String(city || '').trim();
+  const s = String(state || '').trim();
+  const p = String(pincode || '').trim();
+  const parts = [];
+  if (street) parts.push(street);
+  if (c && (!street || !street.toLowerCase().includes(c.toLowerCase()))) parts.push(c);
+  if (s && p) {
+    if (!street || !street.toLowerCase().includes(p.toLowerCase())) parts.push(`${s} - ${p}`);
+  } else if (s) {
+    if (!street || !street.toLowerCase().includes(s.toLowerCase())) parts.push(s);
+  } else if (p && (!street || !street.toLowerCase().includes(p.toLowerCase()))) {
+    parts.push(p);
+  }
+  return parts.join(', ');
+}
+
 const getSiteUrl = () => {
   const fb = process.env.NODE_ENV === 'production' ? 'https://www.shriramclothings.in' : 'http://localhost:5173';
   return (process.env.SITE_URL || process.env.FRONTEND_URL || fb).split(',')[0].trim().replace(/\/$/, '');
@@ -597,17 +615,25 @@ const executePosSaleTx = async (client, payload, actorUser) => {
   let finalName = String(customer_name || '').trim() || 'Walk-in Customer';
   let finalPhone = String(customer_phone || '').trim() || '';
   let finalEmail = String(customer_email || '').trim() || '';
+  let custAddr = String(payload.customer?.address || '').trim();
+  let custCity = String(payload.customer?.city || '').trim();
+  let custState = String(payload.customer?.state || '').trim();
+  let custPincode = String(payload.customer?.pincode || '').trim();
 
   if (resolvedCustomerId) {
-    const cr = await client.query('SELECT id, name, phone, email FROM src_erp_customers WHERE id=$1 LIMIT 1', [resolvedCustomerId]);
+    const cr = await client.query('SELECT id, name, phone, email, address, city, state, pincode FROM src_erp_customers WHERE id=$1 LIMIT 1', [resolvedCustomerId]);
     if (cr.rows.length) {
       finalName = cr.rows[0].name || finalName;
       finalPhone = cr.rows[0].phone || finalPhone;
       finalEmail = cr.rows[0].email || finalEmail;
+      custAddr = custAddr || String(cr.rows[0].address || '').trim();
+      custCity = custCity || String(cr.rows[0].city || '').trim();
+      custState = custState || String(cr.rows[0].state || '').trim();
+      custPincode = custPincode || String(cr.rows[0].pincode || '').trim();
     }
   } else if (finalPhone || finalEmail) {
     const matchRes = await client.query(
-      `SELECT id, name, phone, email FROM src_erp_customers
+      `SELECT id, name, phone, email, address, city, state, pincode FROM src_erp_customers
        WHERE business_id = $1 AND ((phone IS NOT NULL AND phone != '' AND phone = $2) OR (email IS NOT NULL AND email != '' AND LOWER(email) = LOWER($3)))
        LIMIT 1`,
       [businessId, finalPhone || '__none__', finalEmail || '__none__']
@@ -615,12 +641,16 @@ const executePosSaleTx = async (client, payload, actorUser) => {
     if (matchRes.rows.length) {
       resolvedCustomerId = matchRes.rows[0].id;
       finalName = matchRes.rows[0].name || finalName;
+      custAddr = custAddr || String(matchRes.rows[0].address || '').trim();
+      custCity = custCity || String(matchRes.rows[0].city || '').trim();
+      custState = custState || String(matchRes.rows[0].state || '').trim();
+      custPincode = custPincode || String(matchRes.rows[0].pincode || '').trim();
     } else if (finalName !== 'Walk-in Customer' || finalPhone || finalEmail) {
       const custCode = `CUST-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Math.floor(1000 + Math.random() * 9000))}`;
       const insCust = await client.query(
-        `INSERT INTO src_erp_customers (business_id, customer_code, name, phone, email, is_active)
-         VALUES ($1,$2,$3,$4,$5,TRUE) RETURNING id`,
-        [businessId, custCode, finalName, finalPhone || null, finalEmail || null]
+        `INSERT INTO src_erp_customers (business_id, customer_code, name, phone, email, address, city, state, pincode, is_active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE) RETURNING id`,
+        [businessId, custCode, finalName, finalPhone || null, finalEmail || null, custAddr || null, custCity || null, custState || null, custPincode || null]
       );
       resolvedCustomerId = insCust.rows[0].id;
     }
@@ -636,19 +666,59 @@ const executePosSaleTx = async (client, payload, actorUser) => {
     linkedUserId = uRes.rows[0]?.id || null;
   }
 
+  // Resolve exact Store + Billing Counter & Billing Address BEFORE creating sale/order
+  let counterInfo = {};
+  if (counter_id) {
+    const cRes = await client.query('SELECT * FROM src_pos_counters WHERE id=$1 LIMIT 1', [counter_id]).catch(() => ({ rows: [] }));
+    counterInfo = cRes.rows[0] || {};
+  }
+  const effectiveStoreId = storeId || counterInfo.store_id || null;
+  const storeRowRes = effectiveStoreId
+    ? await client.query('SELECT id, name, store_code, address, city, state, pincode, phone, email FROM src_stores WHERE id=$1 LIMIT 1', [effectiveStoreId]).catch(() => ({ rows: [] }))
+    : await client.query('SELECT id, name, store_code, address, city, state, pincode, phone, email FROM src_stores WHERE business_id=$1 ORDER BY id ASC LIMIT 1', [businessId]).catch(() => ({ rows: [] }));
+  const storeInfo = storeRowRes.rows[0] || {};
+  const coInfo = await getCompanySettings().catch(() => ({}));
+
+  const resolvedStoreId = effectiveStoreId || storeInfo.id || null;
+  const resolvedStoreName = String(payload.store_name || storeInfo.name || coInfo.company_name || 'Shri Ram Clothings').trim();
+  const resolvedCounterName = counterInfo.counter_name
+    ? (counterInfo.counter_code ? `${counterInfo.counter_code} — ${counterInfo.counter_name}` : counterInfo.counter_name)
+    : (payload.counter_name || (pos_device_code ? `POS Counter (${pos_device_code})` : 'Main Billing Counter'));
+
+  const counterBillingStreet = String(
+    counterInfo.billing_address ||
+    payload.counter_billing_address ||
+    storeInfo.address ||
+    payload.store_address ||
+    coInfo.address_line1 ||
+    coInfo.address ||
+    'Silver Square Link, Near Sravan Choukdi'
+  ).trim();
+  const counterCity = String(counterInfo.city || payload.counter_city || storeInfo.city || coInfo.city || 'Bharuch').trim();
+  const counterState = String(counterInfo.state || payload.counter_state || storeInfo.state || coInfo.state || 'Gujarat').trim();
+  const counterPincode = String(counterInfo.pincode || payload.counter_pincode || storeInfo.pincode || coInfo.pincode || '392001').trim();
+  const resolvedBillingCounterAddress = composeBillingAddress({
+    address: counterBillingStreet,
+    city: counterCity,
+    state: counterState,
+    pincode: counterPincode,
+  });
+
   const { bill_no, order_id, invoice_number } = await generateUniquePosNumbers(client);
 
   // Create canonical src_erp_sales row
   const saleRes = await client.query(
     `INSERT INTO src_erp_sales
        (business_id, store_id, customer_id, cashier_id, session_id, pos_device_id, counter_id, pos_device_code,
+        counter_name, billing_counter_address,
         bill_no, invoice_number, channel, source, payment_method, split_payment,
         discount_amount, tax_amount, round_off, total, cash_received, change_returned,
         payment_reference, notes, status, payment_status, sync_status, idempotency_key, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pos','pos',$11,$12::jsonb,$13,$14,0,$15,$16,$17,$18,$19,'completed','paid','synced',$20,COALESCE($21::timestamptz, NOW()))
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pos','pos',$13,$14::jsonb,$15,$16,0,$17,$18,$19,$20,$21,'completed','paid','synced',$22,COALESCE($23::timestamptz, NOW()))
      RETURNING *`,
     [
-      businessId, storeId, resolvedCustomerId, cashierId, session_id || null, device_id || null, counter_id || null, pos_device_code || null,
+      businessId, resolvedStoreId, resolvedCustomerId, cashierId, session_id || null, device_id || null, counter_id || null, pos_device_code || null,
+      resolvedCounterName, resolvedBillingCounterAddress,
       bill_no, invoice_number, pmLower, JSON.stringify(Array.isArray(split_payment) ? split_payment : []),
       totalDiscount, taxAmount, grandTotal, cashRecNum, changeReturned,
       payment_reference || null, notes || null, idempotency_key || null, payload.created_at || null,
@@ -656,17 +726,11 @@ const executePosSaleTx = async (client, payload, actorUser) => {
   );
   const sale = saleRes.rows[0];
 
-  const storeRowRes = storeId
-    ? await pool.query('SELECT name, address, phone, email FROM src_stores WHERE id=$1 LIMIT 1', [storeId]).catch(() => ({ rows: [] }))
-    : await pool.query('SELECT name, address, phone, email FROM src_stores WHERE business_id=$1 ORDER BY id ASC LIMIT 1', [businessId]).catch(() => ({ rows: [] }));
-  const storeInfo = storeRowRes.rows[0] || {};
-  const coInfo = await getCompanySettings().catch(() => ({}));
-
-  const ordEmail = finalEmail || storeInfo.email || coInfo.support_email || 'pos-counter@shriramclothings.in';
-  const ordAddress = storeInfo.address || coInfo.address_line1 || 'In-Store Purchase (POS Counter)';
-  const ordCity = coInfo.city || 'Surat';
-  const ordState = coInfo.state || 'Gujarat';
-  const ordPincode = coInfo.pincode || '395003';
+  const ordEmail = finalEmail || storeInfo.email || coInfo.email || coInfo.support_email || 'pos-counter@shriramclothings.in';
+  const ordAddress = custAddr || resolvedBillingCounterAddress;
+  const ordCity = custAddr ? (custCity || counterCity) : '';
+  const ordState = custAddr ? (custState || counterState) : '';
+  const ordPincode = custAddr ? (custPincode || counterPincode) : '';
 
   // Create canonical src_orders row so POS order appears in central Admin Orders + Invoice Engine
   const orderRes = await client.query(
@@ -675,14 +739,16 @@ const executePosSaleTx = async (client, payload, actorUser) => {
         free_delivery_applied, delivery_charge, payment_method, payment_status, status,
         full_name, mobile, email, address, city, state, pincode, notes,
         sales_channel, source, cashier_id, pos_device_id, counter_id, pos_device_code, pos_sale_id,
+        store_name, counter_name, billing_counter_address,
         split_payment, payment_reference, cash_received, change_returned,
         invoice_number, invoice_generated_at, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,TRUE,0,$9,'paid','delivered',$10,$11,$12,$13,$14,$15,$16,$17,'POS','POS',$18,$19,$20,$21,$22,$23::jsonb,$24,$25,$26,$27,NOW(),COALESCE($28::timestamp, NOW()),NOW())
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,TRUE,0,$9,'paid','delivered',$10,$11,$12,$13,$14,$15,$16,$17,'POS','POS',$18,$19,$20,$21,$22,$23,$24,$25,$26::jsonb,$27,$28,$29,$30,NOW(),COALESCE($31::timestamp, NOW()),NOW())
      RETURNING *`,
     [
-      order_id, linkedUserId, businessId, storeId, subtotal, totalDiscount, taxAmount, grandTotal,
+      order_id, linkedUserId, businessId, resolvedStoreId, subtotal, totalDiscount, taxAmount, grandTotal,
       pmLower, finalName, finalPhone || 'Counter Sale', ordEmail, ordAddress, ordCity, ordState, ordPincode, notes || null,
       cashierId, device_id || null, counter_id || null, pos_device_code || null, sale.id,
+      resolvedStoreName, resolvedCounterName, resolvedBillingCounterAddress,
       JSON.stringify(Array.isArray(split_payment) ? split_payment : []), payment_reference || null, cashRecNum, changeReturned,
       invoice_number, payload.created_at || null,
     ]
@@ -870,12 +936,18 @@ const getOrders = async (req, res) => {
     const [rowsRes, cntRes] = await Promise.all([
       pool.query(
         `SELECT o.*, s.bill_no, u.name AS cashier_name, d.device_name,
+                COALESCE(NULLIF(o.store_name, ''), st.name) AS store_name,
+                COALESCE(NULLIF(o.counter_name, ''), CASE WHEN pc.counter_name IS NOT NULL THEN pc.counter_code || ' — ' || pc.counter_name ELSE NULL END) AS counter_name,
+                pc.counter_code,
+                COALESCE(NULLIF(o.billing_counter_address, ''), NULLIF(pc.billing_address, ''), st.address) AS billing_counter_address,
                 (SELECT json_agg(json_build_object('id',oi.id,'product_id',oi.product_id,'variant_id',oi.variant_id,'title',oi.title,'size',oi.size,'price',oi.price,'quantity',oi.quantity,'image_url',oi.image_url) ORDER BY oi.id)
                  FROM src_order_items oi WHERE oi.order_id = o.id) AS items
          FROM src_orders o
          LEFT JOIN src_erp_sales s ON s.id = o.pos_sale_id
          LEFT JOIN src_users u ON u.id = o.cashier_id
          LEFT JOIN src_pos_devices d ON d.id = o.pos_device_id
+         LEFT JOIN src_stores st ON st.id = o.store_id
+         LEFT JOIN src_pos_counters pc ON pc.id = o.counter_id
          ${where}
          ORDER BY o.created_at DESC
          LIMIT $${idx} OFFSET $${idx + 1}`,
@@ -1009,8 +1081,19 @@ const sendInvoiceEmail = async (req, res) => {
     const dbOrderId = await resolveOrderDbId(req.params.orderId);
     await ensureOrderInvoiceReady(dbOrderId);
     const oRes = await pool.query(
-      `SELECT o.*, (SELECT json_agg(json_build_object('title',oi.title,'size',oi.size,'quantity',oi.quantity,'price',oi.price,'image_url',oi.image_url)) FROM src_order_items oi WHERE oi.order_id=o.id) AS items
-       FROM src_orders o WHERE o.id=$1`,
+      `SELECT o.*,
+              COALESCE(NULLIF(o.store_name, ''), st.name) AS resolved_store_name,
+              COALESCE(NULLIF(o.counter_name, ''), CASE WHEN pc.counter_name IS NOT NULL THEN pc.counter_code || ' — ' || pc.counter_name ELSE NULL END) AS resolved_counter_name,
+              COALESCE(
+                NULLIF(o.billing_counter_address, ''),
+                NULLIF(TRIM(CONCAT_WS(', ', NULLIF(pc.billing_address,''), NULLIF(pc.city,''), NULLIF(CONCAT_WS(' - ', NULLIF(pc.state,''), NULLIF(pc.pincode,'')),''))), ''),
+                NULLIF(TRIM(CONCAT_WS(', ', NULLIF(st.address,''), NULLIF(st.city,''), NULLIF(CONCAT_WS(' - ', NULLIF(st.state,''), NULLIF(st.pincode,'')),''))), '')
+              ) AS resolved_billing_counter_address,
+              (SELECT json_agg(json_build_object('title',oi.title,'size',oi.size,'quantity',oi.quantity,'price',oi.price,'image_url',oi.image_url)) FROM src_order_items oi WHERE oi.order_id=o.id) AS items
+       FROM src_orders o
+       LEFT JOIN src_stores st ON st.id = o.store_id
+       LEFT JOIN src_pos_counters pc ON pc.id = o.counter_id
+       WHERE o.id=$1`,
       [dbOrderId]
     );
     if (!oRes.rows.length) return res.status(404).json({ message: 'Order not found' });
@@ -1449,25 +1532,230 @@ const exportReports = async (req, res) => {
 };
 
 // ─── 12. Settings & Activity Logs ─────────────────────────────────────────────
+async function loadSettingsPayload(businessId, posDevice = null) {
+  const [co, bizRes, storesRes, countersRes] = await Promise.all([
+    getCompanySettings(),
+    pool.query('SELECT * FROM src_businesses WHERE id=$1 LIMIT 1', [businessId]),
+    pool.query(
+      'SELECT id, name, store_code, address, city, state, pincode, phone, email, currency FROM src_stores WHERE business_id=$1 ORDER BY id ASC',
+      [businessId]
+    ),
+    pool.query(
+      `SELECT c.id, c.store_id, c.counter_code, c.counter_name, c.billing_address, c.city, c.state, c.pincode, c.phone, c.is_active,
+              c.allow_multiple_devices, s.name AS store_name, s.store_code
+       FROM src_pos_counters c
+       JOIN src_stores s ON s.id = c.store_id
+       WHERE c.business_id=$1
+       ORDER BY s.name ASC, c.counter_code ASC`,
+      [businessId]
+    ),
+  ]);
+
+  let currentDevice = null;
+  if (posDevice?.id) {
+    const devRes = await pool.query(
+      `SELECT d.id, d.device_code, d.device_name, d.store_id, d.counter_id, d.status,
+              s.name AS store_name, s.store_code, s.address AS store_address, s.city AS store_city, s.state AS store_state, s.pincode AS store_pincode, s.phone AS store_phone,
+              c.counter_code, c.counter_name, c.billing_address AS counter_billing_address, c.city AS counter_city, c.state AS counter_state, c.pincode AS counter_pincode, c.phone AS counter_phone
+       FROM src_pos_devices d
+       LEFT JOIN src_stores s ON s.id = d.store_id
+       LEFT JOIN src_pos_counters c ON c.id = d.counter_id
+       WHERE d.id=$1 LIMIT 1`,
+      [posDevice.id]
+    );
+    if (devRes.rows.length) {
+      const d = devRes.rows[0];
+      const effective_billing_address = composeBillingAddress({
+        address: d.counter_billing_address || d.store_address || co.address,
+        city: d.counter_city || d.store_city || co.city || 'Bharuch',
+        state: d.counter_state || d.store_state || co.state || 'Gujarat',
+        pincode: d.counter_pincode || d.store_pincode || co.pincode || '392001',
+      });
+      currentDevice = { ...d, effective_billing_address };
+    }
+  }
+
+  return {
+    company: co,
+    business: bizRes.rows[0] || {},
+    stores: storesRes.rows,
+    counters: countersRes.rows,
+    current_device: currentDevice,
+    integrations: {
+      email_configured: Boolean(process.env.RESEND_API_KEY),
+      whatsapp_ready: Boolean(whatsappService),
+    },
+  };
+}
+
 const getSettings = async (req, res) => {
   try {
     const businessId = getBusinessId(req);
-    const [co, bizRes, storesRes] = await Promise.all([
-      getCompanySettings(),
-      pool.query('SELECT * FROM src_businesses WHERE id=$1 LIMIT 1', [businessId]),
-      pool.query('SELECT id, name, store_code, address, phone, email, currency FROM src_stores WHERE business_id=$1 ORDER BY id ASC', [businessId]),
-    ]);
-    res.json({
-      company: co,
-      business: bizRes.rows[0] || {},
-      stores: storesRes.rows,
-      integrations: {
-        email_configured: Boolean(process.env.RESEND_API_KEY),
-        whatsapp_ready: Boolean(whatsappService),
-      },
-    });
+    const data = await loadSettingsPayload(businessId, req.posDevice || null);
+    res.json(data);
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+};
+
+const updateStoreCounterAddress = async (req, res) => {
+  const businessId = getBusinessId(req);
+  const {
+    store_id,
+    store_name,
+    store_address,
+    store_city,
+    store_state,
+    store_pincode,
+    store_phone,
+    store_email,
+    counter_id,
+    create_counter = false,
+    counter_code,
+    counter_name,
+    counter_billing_address,
+    counter_city,
+    counter_state,
+    counter_pincode,
+    counter_phone,
+    assign_to_this_device = true,
+  } = req.body || {};
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    let targetStoreId = store_id ? Number(store_id) : null;
+    if (targetStoreId) {
+      await client.query(
+        `UPDATE src_stores
+         SET name = COALESCE(NULLIF($1, ''), name),
+             address = COALESCE($2, address),
+             city = COALESCE($3, city),
+             state = COALESCE($4, state),
+             pincode = COALESCE($5, pincode),
+             phone = COALESCE($6, phone),
+             email = COALESCE($7, email),
+             updated_at = NOW()
+         WHERE id = $8 AND business_id = $9`,
+        [
+          store_name || '',
+          store_address !== undefined ? store_address : null,
+          store_city !== undefined ? store_city : null,
+          store_state !== undefined ? store_state : null,
+          store_pincode !== undefined ? store_pincode : null,
+          store_phone !== undefined ? store_phone : null,
+          store_email !== undefined ? store_email : null,
+          targetStoreId,
+          businessId,
+        ]
+      );
+    }
+
+    let targetCounterId = counter_id ? Number(counter_id) : null;
+    if (create_counter && targetStoreId && counter_code && counter_name) {
+      const insC = await client.query(
+        `INSERT INTO src_pos_counters
+           (business_id, store_id, counter_code, counter_name, billing_address, city, state, pincode, phone, allow_multiple_devices, is_active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,FALSE,TRUE)
+         ON CONFLICT (store_id, counter_code)
+         DO UPDATE SET counter_name = EXCLUDED.counter_name,
+                       billing_address = COALESCE(EXCLUDED.billing_address, src_pos_counters.billing_address),
+                       city = COALESCE(EXCLUDED.city, src_pos_counters.city),
+                       state = COALESCE(EXCLUDED.state, src_pos_counters.state),
+                       pincode = COALESCE(EXCLUDED.pincode, src_pos_counters.pincode),
+                       phone = COALESCE(EXCLUDED.phone, src_pos_counters.phone),
+                       updated_at = NOW()
+         RETURNING id`,
+        [
+          businessId,
+          targetStoreId,
+          String(counter_code).trim().toUpperCase(),
+          String(counter_name).trim(),
+          counter_billing_address || null,
+          counter_city || null,
+          counter_state || null,
+          counter_pincode || null,
+          counter_phone || null,
+        ]
+      );
+      targetCounterId = insC.rows[0].id;
+    } else if (targetCounterId) {
+      await client.query(
+        `UPDATE src_pos_counters
+         SET counter_name = COALESCE(NULLIF($1, ''), counter_name),
+             billing_address = COALESCE($2, billing_address),
+             city = COALESCE($3, city),
+             state = COALESCE($4, state),
+             pincode = COALESCE($5, pincode),
+             phone = COALESCE($6, phone),
+             updated_at = NOW()
+         WHERE id = $7 AND business_id = $8`,
+        [
+          counter_name || '',
+          counter_billing_address !== undefined ? counter_billing_address : null,
+          counter_city !== undefined ? counter_city : null,
+          counter_state !== undefined ? counter_state : null,
+          counter_pincode !== undefined ? counter_pincode : null,
+          counter_phone !== undefined ? counter_phone : null,
+          targetCounterId,
+          businessId,
+        ]
+      );
+      if (!targetStoreId) {
+        const scRes = await client.query('SELECT store_id FROM src_pos_counters WHERE id=$1', [targetCounterId]);
+        if (scRes.rows.length) targetStoreId = scRes.rows[0].store_id;
+      }
+    }
+
+    if (assign_to_this_device && req.posDevice?.id && (targetStoreId || targetCounterId)) {
+      if (targetCounterId) {
+        const cChk = await client.query('SELECT allow_multiple_devices FROM src_pos_counters WHERE id=$1', [targetCounterId]);
+        if (cChk.rows.length && !cChk.rows[0].allow_multiple_devices) {
+          const conflict = await client.query(
+            `SELECT device_code FROM src_pos_devices WHERE counter_id=$1 AND id != $2 AND status IN ('active','approved') LIMIT 1`,
+            [targetCounterId, req.posDevice.id]
+          );
+          if (conflict.rows.length) {
+            throw Object.assign(
+              new Error(`Counter is already assigned to active terminal ${conflict.rows[0].device_code}`),
+              { status: 409 }
+            );
+          }
+        }
+      }
+      await client.query(
+        `UPDATE src_pos_devices
+         SET store_id = COALESCE($1, store_id),
+             counter_id = COALESCE($2, counter_id),
+             updated_at = NOW()
+         WHERE id = $3`,
+        [targetStoreId, targetCounterId, req.posDevice.id]
+      );
+      req.posDevice.store_id = targetStoreId || req.posDevice.store_id;
+      req.posDevice.counter_id = targetCounterId || req.posDevice.counter_id;
+    }
+
+    await client.query(
+      `INSERT INTO src_pos_audit_events (business_id, device_id, actor_user_id, event_type, ref_type, ref_id, detail)
+       VALUES ($1,$2,$3,'pos.billing_address_updated','store_counter',$4,$5)`,
+      [
+        businessId,
+        req.posDevice?.id || null,
+        req.user?.id || null,
+        String(targetCounterId || targetStoreId || ''),
+        `Updated billing address (Store #${targetStoreId || '-'}, Counter #${targetCounterId || '-'})`,
+      ]
+    ).catch(() => {});
+
+    await client.query('COMMIT');
+    const payload = await loadSettingsPayload(businessId, req.posDevice || null);
+    res.json({ message: 'Store & Counter billing address saved.', ...payload });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    res.status(err.status || 500).json({ message: err.message });
+  } finally {
+    client.release();
   }
 };
 
@@ -1510,5 +1798,6 @@ module.exports = {
   getReports,
   exportReports,
   getSettings,
+  updateStoreCounterAddress,
   getActivityLogs,
 };

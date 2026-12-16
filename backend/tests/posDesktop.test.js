@@ -142,6 +142,9 @@ async function req(method, path, { token, body, expectJson = true } = {}) {
     const formattedUnit = Number(saleRes.data.items[0].unit_price).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     assert(renderedEmailHtml.includes(`Rs. ${formattedUnit}`), `Email HTML must display item unit price Rs. ${formattedUnit}, not Rs. 0.00`);
     assert(!renderedEmailHtml.includes('>Rs. 0.00<'), 'Email HTML must never show Rs. 0.00 for priced line items');
+    assert(saleRes.data.order.counter_name && saleRes.data.order.billing_counter_address, 'POS order must preserve store/counter name and billing address');
+    assert(renderedEmailHtml.includes('Billing Counter') && renderedEmailHtml.includes(saleRes.data.order.billing_counter_address), 'Customer email must show Billing Counter and Counter Billing Address');
+    assert(!renderedEmailHtml.includes('In-Store Purchase (POS Counter), Surat'), 'Customer email must never fall back to legacy Surat placeholder address');
 
     // Verify exact variant stock decreased by 1, sibling unchanged
     const postVarRes = await pool.query('SELECT stock FROM src_product_variants WHERE id=$1', [targetVariant.id]);

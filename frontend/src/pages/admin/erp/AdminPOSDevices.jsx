@@ -119,6 +119,11 @@ export default function AdminPOSDevices({ initialTab = 'devices', initialFilter 
     store_id: '',
     counter_code: '',
     counter_name: '',
+    billing_address: '',
+    city: '',
+    state: '',
+    pincode: '',
+    phone: '',
     allow_multiple_devices: false,
     assigned_employee_id: '',
   });
@@ -257,7 +262,7 @@ export default function AdminPOSDevices({ initialTab = 'devices', initialFilter 
       });
       toast.success('Billing counter created');
       setShowCounterModal(false);
-      setCounterForm({ store_id: '', counter_code: '', counter_name: '', allow_multiple_devices: false, assigned_employee_id: '' });
+      setCounterForm({ store_id: '', counter_code: '', counter_name: '', billing_address: '', city: '', state: '', pincode: '', phone: '', allow_multiple_devices: false, assigned_employee_id: '' });
       loadAll();
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Failed to create counter');
@@ -544,6 +549,11 @@ export default function AdminPOSDevices({ initialTab = 'devices', initialFilter 
                         <div style={{ fontSize: 11.5, color: '#64748B' }}>
                           Staff: {c.assigned_employee_name || 'Shared'} {c.allow_multiple_devices ? '· Shared Group Allowed' : '· Single Terminal Locked'}
                         </div>
+                        {(c.billing_address || c.city || c.state) && (
+                          <div style={{ fontSize: 11.5, color: '#0F2143', marginTop: 2 }}>
+                            Billing Address: {[c.billing_address, c.city, c.state && c.pincode ? `${c.state} - ${c.pincode}` : c.state || c.pincode].filter(Boolean).join(', ')}
+                          </div>
+                        )}
                       </div>
                       <span style={{ fontSize: 11, fontWeight: 700, color: c.is_active ? '#16A34A' : '#DC2626' }}>
                         {c.is_active ? 'ACTIVE' : 'DISABLED'}
@@ -934,6 +944,13 @@ export default function AdminPOSDevices({ initialTab = 'devices', initialFilter 
               </select>
               <input style={inpStyle} required placeholder="Counter Code (e.g. CTR-01) *" value={counterForm.counter_code} onChange={(e) => setCounterForm({ ...counterForm, counter_code: e.target.value })} />
               <input style={inpStyle} required placeholder="Counter Name (e.g. Counter 01 - Menswear) *" value={counterForm.counter_name} onChange={(e) => setCounterForm({ ...counterForm, counter_name: e.target.value })} />
+              <input style={inpStyle} placeholder="Counter Billing Address (Floor / Shop / Street)" value={counterForm.billing_address} onChange={(e) => setCounterForm({ ...counterForm, billing_address: e.target.value })} />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 0.8fr', gap: 8 }}>
+                <input style={inpStyle} placeholder="City" value={counterForm.city} onChange={(e) => setCounterForm({ ...counterForm, city: e.target.value })} />
+                <input style={inpStyle} placeholder="State" value={counterForm.state} onChange={(e) => setCounterForm({ ...counterForm, state: e.target.value })} />
+                <input style={inpStyle} placeholder="Pincode" value={counterForm.pincode} onChange={(e) => setCounterForm({ ...counterForm, pincode: e.target.value })} />
+              </div>
+              <input style={inpStyle} placeholder="Counter Phone (Optional)" value={counterForm.phone} onChange={(e) => setCounterForm({ ...counterForm, phone: e.target.value })} />
               <select style={inpStyle} value={counterForm.assigned_employee_id} onChange={(e) => setCounterForm({ ...counterForm, assigned_employee_id: e.target.value })}>
                 <option value="">Default Cashier / Staff (Optional)</option>
                 {employees.map((emp) => <option key={emp.id} value={emp.id}>{emp.name}</option>)}

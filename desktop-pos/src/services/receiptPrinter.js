@@ -1,14 +1,33 @@
 import { resolveImageUrl } from './api';
 
-export function buildThermalReceiptHtml({ sale, order, items, settings, cashierName }) {
+export function buildThermalReceiptHtml({ sale, order, items, settings, cashierName, deviceInfo }) {
   const company = settings?.company || {};
-  const brandName = company.brand_name || 'SHRI RAM CLOTHINGS';
+  const activeDev = deviceInfo || settings?.current_device || {};
+  const brandName = company.brand_name || company.company_name || 'SHRI RAM CLOTHINGS';
+  const storeName =
+    order?.store_name ||
+    sale?.store_name ||
+    settings?.active_store_name ||
+    activeDev?.store_name ||
+    '';
+  const counterName =
+    order?.counter_name ||
+    sale?.counter_name ||
+    settings?.active_counter_name ||
+    (activeDev?.counter_name ? (activeDev.counter_code ? `${activeDev.counter_code} — ${activeDev.counter_name}` : activeDev.counter_name) : '') ||
+    'Main Billing Counter';
   const partner = company.legal_partner || 'Managed by Dinesh Global Enterprise Private Limited';
-  const address = [company.address_line1, company.address_line2, company.city, company.state, company.pincode]
+  const fallbackCoAddr = [company.address_line1 || company.address, company.address_line2, company.city, company.state, company.pincode]
     .filter(Boolean)
     .join(', ');
-  const phone = company.support_phone || '';
-  const email = company.support_email || '';
+  const address =
+    order?.billing_counter_address ||
+    sale?.billing_counter_address ||
+    settings?.active_counter_billing_address ||
+    activeDev?.effective_billing_address ||
+    fallbackCoAddr;
+  const phone = activeDev?.counter_phone || activeDev?.store_phone || company.support_phone || company.phone || '';
+  const email = company.support_email || company.email || '';
   const gstin = company.gstin || '';
   const billNo = sale?.bill_no || order?.invoice_number || order?.order_id || '';
   const dateStr = new Date(sale?.created_at || order?.created_at || Date.now()).toLocaleString('en-IN');
@@ -60,6 +79,7 @@ export function buildThermalReceiptHtml({ sale, order, items, settings, cashierN
   <div class="center">
     <img src="${resolveImageUrl('./logo-dark.png')}" alt="Shri Ram Clothings" style="max-height:38px;margin-bottom:4px;" />
     <div style="font-size:15px;font-weight:800;letter-spacing:0.5px;">${escapeHtml(brandName)}</div>
+    ${storeName ? `<div style="font-size:11px;font-weight:700;margin-top:1px;">${escapeHtml(storeName)}</div>` : ''}
     <div style="font-size:9px;color:#444;">${escapeHtml(partner)}</div>
     ${address ? `<div style="font-size:10px;margin-top:2px;">${escapeHtml(address)}</div>` : ''}
     ${phone || email ? `<div style="font-size:10px;">${escapeHtml([phone, email].filter(Boolean).join(' | '))}</div>` : ''}
@@ -71,6 +91,7 @@ export function buildThermalReceiptHtml({ sale, order, items, settings, cashierN
     ${order?.order_id ? `<div><strong>Order ID:</strong> ${escapeHtml(order.order_id)}</div>` : ''}
     <div><strong>Date:</strong> ${escapeHtml(dateStr)}</div>
     <div><strong>Channel:</strong> IN-STORE POS</div>
+    <div><strong>Billing Counter:</strong> ${escapeHtml(counterName)}</div>
     <div><strong>Cashier:</strong> ${escapeHtml(cashierName || sale?.cashier_name || 'Staff')}</div>
     <div><strong>Customer:</strong> ${escapeHtml(sale?.customer_name || order?.full_name || 'Walk-in Customer')} ${sale?.customer_phone || order?.mobile ? '(' + escapeHtml(sale?.customer_phone || order?.mobile) + ')' : ''}</div>
   </div>

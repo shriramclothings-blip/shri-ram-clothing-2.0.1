@@ -250,9 +250,19 @@ const generateInvoicePDF = async (orderId) => {
        WHERE oi.order_id = o.id) AS items,
       u.name  AS user_name,
       u.email AS user_email,
-      u.phone AS user_phone
+      u.phone AS user_phone,
+      COALESCE(NULLIF(o.store_name, ''), st.name) AS resolved_store_name,
+      COALESCE(NULLIF(o.counter_name, ''), CASE WHEN pc.counter_name IS NOT NULL THEN pc.counter_code || ' — ' || pc.counter_name ELSE NULL END) AS resolved_counter_name,
+      COALESCE(
+        NULLIF(o.billing_counter_address, ''),
+        NULLIF(TRIM(CONCAT_WS(', ', NULLIF(pc.billing_address,''), NULLIF(pc.city,''), NULLIF(CONCAT_WS(' - ', NULLIF(pc.state,''), NULLIF(pc.pincode,'')),''))), ''),
+        NULLIF(TRIM(CONCAT_WS(', ', NULLIF(st.address,''), NULLIF(st.city,''), NULLIF(CONCAT_WS(' - ', NULLIF(st.state,''), NULLIF(st.pincode,'')),''))), '')
+      ) AS resolved_billing_counter_address,
+      COALESCE(NULLIF(pc.phone, ''), NULLIF(st.phone, '')) AS resolved_store_phone
     FROM src_orders o
     LEFT JOIN src_users u ON u.id = o.user_id
+    LEFT JOIN src_stores st ON st.id = o.store_id
+    LEFT JOIN src_pos_counters pc ON pc.id = o.counter_id
     WHERE o.id = $1
   `, [orderId]);
 
@@ -432,6 +442,10 @@ const generateInvoicePDF = async (orderId) => {
   metaRow('Invoice No.', '#' + order.invoice_number);
   metaRow('Order ID', '#' + order.order_id);
   metaRow('Invoice Date', fmtDate(order.created_at));
+  const isPosInvoice = String(order.sales_channel || '').toUpperCase() === 'POS' || Boolean(order.pos_sale_id || order.resolved_counter_name);
+  if (isPosInvoice) {
+    metaRow('Billing Counter', pdfSafe(order.resolved_counter_name || order.pos_device_code || 'Main Billing Counter'));
+  }
   metaRow('Payment Method', payMethod);
   metaRow('Payment Status', statusText, true);
 
@@ -439,13 +453,13 @@ const generateInvoicePDF = async (orderId) => {
   hline(doc, y, PAD, W - PAD, 1, '#1E1B18');
 
   // ══════════════════════════════════════════════════════════════════════════
-  // SECTION 3 – BILL TO / SHIP TO
+  // SECTION 3 – BILL TO / SHIP TO (OR BILLING COUNTER & STORE FOR POS)
   // ══════════════════════════════════════════════════════════════════════════
   y += 10;
   const colMid = PAD + INN / 2;
   const halfW  = INN / 2 - 18;
 
-  const drawAddr = (label, name, phone, addr, bx, startY) => {
+  const drawAddr = (label, name, phone, addr, bx, startY, extraLine = '') => {
     let ay = startY;
     doc.font('Helvetica-Bold').fontSize(6.8).fillColor('#8C6D46');
     put(doc, label, bx, ay, { width: halfW });
@@ -453,6 +467,11 @@ const generateInvoicePDF = async (orderId) => {
 
     doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#1E1B18');
     ay = putWrapped(doc, name, bx, ay, halfW) + 2;
+
+    if (extraLine) {
+      doc.font('Helvetica-Bold').fontSize(8).fillColor('#8C6D46');
+      ay = putWrapped(doc, extraLine, bx, ay, halfW) + 2;
+    }
 
     if (phone) {
       doc.font('Helvetica').fontSize(8).fillColor('#5A5750');
@@ -465,8 +484,39 @@ const generateInvoicePDF = async (orderId) => {
     return addrEndY + 6;
   };
 
-  const leftEnd  = drawAddr('BILL TO', customerName, customerPhone, customerAddr, PAD, y);
-  const rightEnd = drawAddr('SHIP TO', customerName, customerPhone, customerAddr, colMid + 14, y);
+  const counterAddrResolved = pdfSafe(order.resolved_billing_counter_address || addrStr);
+  const storeLabelResolved = pdfSafe(order.resolved_store_name || 'Shri Ram Clothings');
+  const counterLabelResolved = pdfSafe(order.resolved_counter_name || order.pos_device_code || 'Main Billing Counter');
+  const counterPhoneResolved = pdfSafe(order.resolved_store_phone || coPhone);
+
+  let leftEnd;
+  let rightEnd;
+  if (isPosInvoice) {
+    const cleanRawAddr = pdfSafe(order.address || '');
+    const cleanCounterStreet = counterAddrResolved.toLowerCase();
+    const isLegacyOrCounterSame =
+      !cleanRawAddr ||
+      /in-store purchase \(pos counter\)/i.test(cleanRawAddr) ||
+      cleanCounterStreet.includes(cleanRawAddr.toLowerCase()) ||
+      customerAddr.toLowerCase() === cleanCounterStreet;
+    const customerPosAddr = isLegacyOrCounterSame
+      ? `In-Store Counter Purchase (${storeLabelResolved})`
+      : customerAddr;
+
+    leftEnd = drawAddr('BILL TO (CUSTOMER)', customerName, customerPhone, customerPosAddr, PAD, y);
+    rightEnd = drawAddr(
+      'BILLING COUNTER & STORE',
+      storeLabelResolved,
+      counterPhoneResolved,
+      counterAddrResolved,
+      colMid + 14,
+      y,
+      `Billing Counter: ${counterLabelResolved}`
+    );
+  } else {
+    leftEnd  = drawAddr('BILL TO', customerName, customerPhone, customerAddr, PAD, y);
+    rightEnd = drawAddr('SHIP TO', customerName, customerPhone, customerAddr, colMid + 14, y);
+  }
   const addrBottom = Math.max(leftEnd, rightEnd);
 
   doc.save().strokeColor('#D6D0C8').lineWidth(0.7)

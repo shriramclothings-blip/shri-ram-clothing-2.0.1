@@ -42,12 +42,14 @@ export default function NewSalePage({
   user,
   isOnline,
   settings,
+  deviceInfo,
   deviceFingerprint,
   products,
   dashboardKpis,
   searchQuery,
   barcodeTrigger,
   onSaleCompleted,
+  onNavigate,
   notify,
 }) {
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -55,6 +57,26 @@ export default function NewSalePage({
   const [cart, setCart] = useState([]);
   const [invoiceDiscount, setInvoiceDiscount] = useState(0);
   const gstRate = 0;
+
+  const billingCounterMeta = useMemo(() => {
+    const dev = deviceInfo || settings?.current_device || {};
+    const co = settings?.company || {};
+    const storeId = dev.store_id || settings?.active_store_id || null;
+    const counterId = dev.counter_id || settings?.active_counter_id || null;
+    const storeName = dev.store_name || settings?.active_store_name || co.company_name || 'Shri Ram Clothings';
+    const counterLabel =
+      (dev.counter_name ? (dev.counter_code ? `${dev.counter_code} — ${dev.counter_name}` : dev.counter_name) : null) ||
+      settings?.active_counter_name ||
+      (dev.device_code ? `POS Counter (${dev.device_code})` : 'Main Billing Counter');
+    const addr =
+      dev.effective_billing_address ||
+      settings?.active_counter_billing_address ||
+      [dev.counter_billing_address || dev.store_address || co.address, dev.counter_city || dev.store_city || co.city, dev.counter_state || dev.store_state || co.state, dev.counter_pincode || dev.store_pincode || co.pincode]
+        .filter(Boolean)
+        .join(', ') ||
+      'Silver Square Link, Near Sravan Choukdi, Bharuch, Gujarat - 392001';
+    return { storeId, counterId, storeName, counterLabel, address: addr };
+  }, [deviceInfo, settings]);
 
   // Customer
   const [customer, setCustomer] = useState({ name: 'Walk-in Customer', phone: '', email: '', id: null, is_walkin: true });
@@ -530,6 +552,11 @@ export default function NewSalePage({
       discount: Number(invoiceDiscount || 0),
       expected_total: totals.netPayable,
       tax_rate: gstRate,
+      store_id: billingCounterMeta.storeId || undefined,
+      counter_id: billingCounterMeta.counterId || undefined,
+      store_name: billingCounterMeta.storeName,
+      counter_name: billingCounterMeta.counterLabel,
+      counter_billing_address: billingCounterMeta.address,
       device_fingerprint: deviceFingerprint,
       send_email: opts.send_email ?? Boolean(customer.email && settings?.auto_email_invoice !== false),
       send_whatsapp: opts.send_whatsapp ?? Boolean(customer.phone && settings?.auto_whatsapp_invoice === true),
@@ -561,6 +588,7 @@ export default function NewSalePage({
           order: result.order,
           items: result.items,
           settings,
+          deviceInfo,
           cashierName: user?.name,
         });
         window.posDesktop.printHtml({
@@ -599,6 +627,7 @@ export default function NewSalePage({
           order: target.order,
           items: target.items,
           settings,
+          deviceInfo,
           cashierName: user?.name,
         })
       : buildThermalReceiptHtml({
@@ -606,14 +635,18 @@ export default function NewSalePage({
             bill_no: 'PROFORMA-DRAFT',
             customer_name: customer.name,
             customer_phone: customer.phone,
+            store_name: billingCounterMeta.storeName,
+            counter_name: billingCounterMeta.counterLabel,
+            billing_counter_address: billingCounterMeta.address,
             subtotal: totals.rawSubtotal,
-            discount: totals.totalDiscount,
+            discount_amount: totals.totalDiscount,
             tax_amount: totals.gstIncluded,
             total: totals.netPayable,
             payment_method: paymentMethod,
           },
           items: cart,
           settings,
+          deviceInfo,
           cashierName: user?.name,
         });
 
@@ -839,8 +872,52 @@ export default function NewSalePage({
           </div>
         </div>
 
-        {/* RIGHT PANEL: Cart Table & Totals */}
+        {/* RIGHT PANEL: Active Billing Counter Header + Cart Table & Totals */}
         <div className="card" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
+          <div
+            style={{
+              padding: '8px 12px',
+              background: 'var(--bg-subtle)',
+              borderBottom: '1px solid var(--border-color)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <Store size={13} style={{ color: '#1D63EB', flexShrink: 0 }} />
+                <span>{billingCounterMeta.storeName}</span>
+                <span className="badge badge-blue" style={{ fontSize: 10.5, padding: '2px 7px' }}>
+                  {billingCounterMeta.counterLabel}
+                </span>
+              </div>
+              <div
+                style={{
+                  fontSize: 11,
+                  color: 'var(--text-muted)',
+                  marginTop: 2,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+                title={billingCounterMeta.address}
+              >
+                Billing Address: {billingCounterMeta.address}
+              </div>
+            </div>
+            {onNavigate && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ padding: '4px 9px', fontSize: 11, whiteSpace: 'nowrap' }}
+                onClick={() => onNavigate('settings')}
+              >
+                Edit Address
+              </button>
+            )}
+          </div>
           <div style={{ flex: 1, overflowY: 'auto' }}>
             <table className="pos-table">
               <thead>
@@ -1376,6 +1453,8 @@ export default function NewSalePage({
             <div style={{ padding: 12, background: 'var(--bg-subtle)', borderRadius: 8, fontSize: 13, marginBottom: 14 }}>
               <div><strong>Order ID:</strong> {lastSaleResult.order?.order_id}</div>
               <div><strong>Bill No:</strong> {lastSaleResult.sale?.bill_no}</div>
+              <div><strong>Store &amp; Billing Counter:</strong> {lastSaleResult.order?.store_name || billingCounterMeta.storeName} · {lastSaleResult.order?.counter_name || billingCounterMeta.counterLabel}</div>
+              <div><strong>Counter Address:</strong> {lastSaleResult.order?.billing_counter_address || billingCounterMeta.address}</div>
               <div><strong>Customer:</strong> {lastSaleResult.sale?.customer_name}</div>
               <div><strong>Total Paid:</strong> {formatINR(lastSaleResult.sale?.total)} ({String(lastSaleResult.sale?.payment_method || '').toUpperCase()})</div>
               {Number(lastSaleResult.sale?.change_returned || 0) > 0 && (

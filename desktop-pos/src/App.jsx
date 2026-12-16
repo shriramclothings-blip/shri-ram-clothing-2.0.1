@@ -197,8 +197,35 @@ export default function App() {
         ...(dashRes.data?.sales_overview || {}),
         total_products: dashRes.data?.inventory_overview?.total_products ?? prods.length,
       });
-      if (setRes.data?.company) {
-        setSettings((prev) => ({ ...prev, company: setRes.data.company }));
+      if (setRes.data) {
+        setSettings((prev) => {
+          const curDev = setRes.data.current_device;
+          const fbStore = setRes.data.stores?.[0];
+          const fbCounter = setRes.data.counters?.find((c) => c.id === (curDev?.counter_id || prev.active_counter_id));
+          return {
+            ...prev,
+            company: setRes.data.company || prev.company,
+            stores: setRes.data.stores || prev.stores || [],
+            counters: setRes.data.counters || prev.counters || [],
+            current_device: curDev || prev.current_device || null,
+            active_store_id: curDev?.store_id || prev.active_store_id || fbStore?.id || null,
+            active_store_name: curDev?.store_name || prev.active_store_name || fbStore?.name || null,
+            active_counter_id: curDev?.counter_id || prev.active_counter_id || fbCounter?.id || null,
+            active_counter_name:
+              (curDev?.counter_name ? (curDev.counter_code ? `${curDev.counter_code} — ${curDev.counter_name}` : curDev.counter_name) : null) ||
+              prev.active_counter_name ||
+              (fbCounter ? `${fbCounter.counter_code} — ${fbCounter.counter_name}` : null),
+            active_counter_billing_address:
+              curDev?.effective_billing_address ||
+              prev.active_counter_billing_address ||
+              fbCounter?.billing_address ||
+              fbStore?.address ||
+              null,
+          };
+        });
+        if (setRes.data.current_device) {
+          setDeviceInfo((prev) => ({ ...(prev || {}), ...setRes.data.current_device }));
+        }
       }
       setIsOnline(true);
     } catch (err) {
@@ -497,6 +524,17 @@ export default function App() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            {(deviceInfo?.counter_name || settings?.active_counter_name || deviceInfo?.store_name || settings?.active_store_name) && (
+              <button
+                type="button"
+                className="badge badge-slate"
+                style={{ cursor: 'pointer', border: '1px solid var(--border-color)', padding: '4px 10px' }}
+                onClick={() => setActiveNav('settings')}
+                title={settings?.active_counter_billing_address || 'Configure Store & Billing Counter Address'}
+              >
+                {deviceInfo?.store_name || settings?.active_store_name || 'Store'} · {deviceInfo?.counter_name || settings?.active_counter_name || 'Counter'}
+              </button>
+            )}
             {deviceInfo?.device_code && (
               <span
                 className={`badge ${['active', 'approved'].includes(deviceInfo.status) ? 'badge-blue' : 'badge-amber'}`}
@@ -647,21 +685,23 @@ export default function App() {
               user={auth.user}
               isOnline={isOnline}
               settings={settings}
+              deviceInfo={deviceInfo}
               deviceFingerprint={appInfo?.fingerprint}
               products={products}
               dashboardKpis={dashboardKpis}
               searchQuery={searchQuery}
               barcodeTrigger={barcodeTrigger}
               onSaleCompleted={() => refreshCentralData()}
+              onNavigate={setActiveNav}
               notify={notify}
             />
           )}
           {activeNav === 'dashboard' && <DashboardView onNavigate={setActiveNav} notify={notify} />}
           {activeNav === 'transactions' && (
-            <OrdersView channelDefault="POS" settings={settings} cashierName={auth.user?.name} notify={notify} />
+            <OrdersView channelDefault="POS" settings={settings} deviceInfo={deviceInfo} cashierName={auth.user?.name} notify={notify} />
           )}
           {activeNav === 'orders' && (
-            <OrdersView channelDefault="all" settings={settings} cashierName={auth.user?.name} notify={notify} />
+            <OrdersView channelDefault="all" settings={settings} deviceInfo={deviceInfo} cashierName={auth.user?.name} notify={notify} />
           )}
           {activeNav === 'products' && (
             <ProductManagementView user={auth.user} notify={notify} onCatalogChanged={refreshCentralData} />
@@ -691,12 +731,15 @@ export default function App() {
             <SettingsView
               settings={settings}
               setSettings={setSettings}
+              deviceInfo={deviceInfo}
+              setDeviceInfo={setDeviceInfo}
               appInfo={appInfo}
               theme={theme}
               setTheme={(t) => {
                 setTheme(t);
                 vault.set('pos_settings', { ...settings, theme: t });
               }}
+              onSettingsSynced={refreshCentralData}
               notify={notify}
             />
           )}

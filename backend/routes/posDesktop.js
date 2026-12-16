@@ -53,6 +53,7 @@ router.get('/reports/export', ...readGuard, ctrl.exportReports);
 
 // Central Settings & Activity Audit Log
 router.get('/settings', ...readGuard, ctrl.getSettings);
+router.put('/settings/billing-address', ...posGuard, ctrl.updateStoreCounterAddress);
 router.get('/activity-logs', ...managerGuard, ctrl.getActivityLogs);
 
 module.exports = router;

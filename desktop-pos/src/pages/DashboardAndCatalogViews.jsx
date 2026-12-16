@@ -167,7 +167,7 @@ export function DashboardView({ onNavigate, notify }) {
   );
 }
 
-export function OrdersView({ channelDefault = 'all', settings, cashierName, notify }) {
+export function OrdersView({ channelDefault = 'all', settings, deviceInfo, cashierName, notify }) {
   const [channel, setChannel] = useState(channelDefault);
   const [search, setSearch] = useState('');
   const [orders, setOrders] = useState([]);
@@ -225,6 +225,7 @@ export function OrdersView({ channelDefault = 'all', settings, cashierName, noti
       order: o,
       items: o.items || [],
       settings,
+      deviceInfo,
       cashierName: o.cashier_name || cashierName,
     });
     if (window.posDesktop) {
@@ -325,7 +326,14 @@ export function OrdersView({ channelDefault = 'all', settings, cashierName, noti
                   {o.payment_method}
                   <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{o.payment_status}</div>
                 </td>
-                <td style={{ fontSize: 12 }}>{o.cashier_name || (o.sales_channel === 'WEBSITE' ? 'Online Checkout' : 'POS Staff')}</td>
+                <td style={{ fontSize: 12 }}>
+                  <div>{o.cashier_name || (o.sales_channel === 'WEBSITE' ? 'Online Checkout' : 'POS Staff')}</div>
+                  {o.counter_name && (
+                    <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                      {o.store_name ? `${o.store_name} · ` : ''}{o.counter_name}
+                    </div>
+                  )}
+                </td>
                 <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatINR(o.total)}</td>
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                   <div style={{ display: 'inline-flex', gap: 4 }}>

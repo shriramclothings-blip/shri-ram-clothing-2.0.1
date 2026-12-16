@@ -108,6 +108,7 @@ async function autoMigrate() {
       'fix_payment_status_constraint.sql',
       'upgrade_enterprise_pos_desktop.sql',
       'upgrade_enterprise_pos_v2.sql',
+      'add_store_counter_billing_addresses.sql',
     ];
 
     for (const m of MIGRATIONS) {

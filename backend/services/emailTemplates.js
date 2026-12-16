@@ -693,6 +693,44 @@ module.exports = {
       order.city,
       order.state ? `${order.state} - ${order.pincode || ''}` : order.pincode,
     ].filter(Boolean).join(', ');
+    const isPosOrder = String(order.sales_channel || '').toUpperCase() === 'POS' || Boolean(order.pos_sale_id || order.counter_name || order.billing_counter_address);
+    const storeName = order.resolved_store_name || order.store_name || company.company_name || 'Shri Ram Clothings';
+    const counterName = order.resolved_counter_name || order.counter_name || order.pos_device_code || 'Main Billing Counter';
+    const counterAddr = order.resolved_billing_counter_address || order.billing_counter_address || [company.address_line1 || company.address, company.city, company.state, company.pincode].filter(Boolean).join(', ');
+    const isSameOrLegacyPosAddr =
+      !deliveryAddr ||
+      /in-store purchase \(pos counter\)/i.test(deliveryAddr) ||
+      (counterAddr && counterAddr.toLowerCase().includes(String(order.address || '').trim().toLowerCase()));
+    const customerAddressHtml = isPosOrder && isSameOrLegacyPosAddr
+      ? `In-Store Counter Purchase`
+      : deliveryAddr;
+
+    const deliveryAddrBlock = isPosOrder ? `
+      <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:20px;">
+        <tr>
+          <td style="width:48%;background:#f5f0e8;padding:14px 16px;border-left:3px solid #c9a96e;vertical-align:top;">
+            <div style="font-size:10px;font-weight:700;color:#8f6e33;letter-spacing:0.14em;text-transform:uppercase;margin-bottom:6px;">Bill To (Customer)</div>
+            <div style="font-size:14px;font-weight:700;color:#1e1b18;">${order.full_name || order.user_name || 'Customer'}</div>
+            ${order.mobile ? `<div style="font-size:12px;color:#5a5750;margin-top:3px;">${order.mobile}</div>` : ''}
+            ${customerAddressHtml ? `<div style="font-size:12px;color:#5a5750;margin-top:3px;line-height:1.5;word-break:break-word;">${customerAddressHtml}</div>` : ''}
+          </td>
+          <td style="width:4%;"></td>
+          <td style="width:48%;background:#f5f0e8;padding:14px 16px;border-left:3px solid #1e1b18;vertical-align:top;">
+            <div style="font-size:10px;font-weight:700;color:#8f6e33;letter-spacing:0.14em;text-transform:uppercase;margin-bottom:6px;">Billing Counter &amp; Store</div>
+            <div style="font-size:14px;font-weight:700;color:#1e1b18;">${storeName}</div>
+            <div style="font-size:12px;font-weight:600;color:#8f6e33;margin-top:3px;">Counter: ${counterName}</div>
+            ${counterAddr ? `<div style="font-size:12px;color:#5a5750;margin-top:3px;line-height:1.5;word-break:break-word;">${counterAddr}</div>` : ''}
+          </td>
+        </tr>
+      </table>
+    ` : `
+      <div style="background:#f5f0e8;padding:16px 18px;margin-bottom:20px;border-left:3px solid #c9a96e;">
+        <div style="font-size:10px;font-weight:700;color:#8f6e33;letter-spacing:0.14em;text-transform:uppercase;margin-bottom:6px;">Deliver To</div>
+        <div style="font-size:14px;font-weight:700;color:#1e1b18;">${order.full_name || order.user_name || 'Customer'}</div>
+        ${order.mobile ? `<div style="font-size:12px;color:#5a5750;margin-top:3px;">${order.mobile}</div>` : ''}
+        ${deliveryAddr ? `<div style="font-size:12px;color:#5a5750;margin-top:3px;line-height:1.5;word-break:break-word;">${deliveryAddr}</div>` : ''}
+      </div>
+    `;
 
     const itemsRows = items.map((item) => {
       const qty = Number(item.quantity ?? item.qty ?? 1);
@@ -734,6 +772,11 @@ module.exports = {
                 <td style="color:#7a7267;text-align:right;white-space:nowrap;">Date :</td>
                 <td style="color:#1e1b18;text-align:right;white-space:nowrap;">${orderDate}</td>
               </tr>
+              ${isPosOrder ? `
+              <tr>
+                <td style="color:#7a7267;text-align:right;white-space:nowrap;">Billing Counter :</td>
+                <td style="color:#1e1b18;font-weight:600;text-align:right;word-break:break-word;">${counterName}</td>
+              </tr>` : ''}
               <tr>
                 <td style="color:#7a7267;text-align:right;white-space:nowrap;">Payment :</td>
                 <td style="color:#1e1b18;text-align:right;white-space:nowrap;">${payMethod}</td>
@@ -747,12 +790,7 @@ module.exports = {
         </tr>
       </table>
 
-      <div style="background:#f5f0e8;padding:16px 18px;margin-bottom:20px;border-left:3px solid #c9a96e;">
-        <div style="font-size:10px;font-weight:700;color:#8f6e33;letter-spacing:0.14em;text-transform:uppercase;margin-bottom:6px;">Deliver To</div>
-        <div style="font-size:14px;font-weight:700;color:#1e1b18;">${order.full_name || order.user_name || 'Customer'}</div>
-        ${order.mobile ? `<div style="font-size:12px;color:#5a5750;margin-top:3px;">${order.mobile}</div>` : ''}
-        ${deliveryAddr ? `<div style="font-size:12px;color:#5a5750;margin-top:3px;line-height:1.5;word-break:break-word;">${deliveryAddr}</div>` : ''}
-      </div>
+      ${deliveryAddrBlock}
 
       <table width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed;border-collapse:collapse;margin-bottom:16px;">
         <thead>

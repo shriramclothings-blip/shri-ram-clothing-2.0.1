@@ -17,6 +17,9 @@ import {
   Sun,
   Moon,
   FolderOpen,
+  Store,
+  MapPin,
+  Save,
 } from 'lucide-react';
 import { api, formatINR, getApiBaseUrl, setApiBaseUrl, DEFAULT_CLOUD_BACKEND, DEFAULT_LOCAL_BACKEND } from '../services/api';
 import { vault } from '../services/vault';
@@ -666,16 +669,102 @@ export function SynchronizationView({ isOnline, deviceFingerprint, notify, onAft
   );
 }
 
-export function SettingsView({ settings, setSettings, appInfo, theme, setTheme, notify }) {
+export function SettingsView({ settings, setSettings, deviceInfo, setDeviceInfo, appInfo, theme, setTheme, onSettingsSynced, notify }) {
   const [printers, setPrinters] = useState([]);
   const [backendInput, setBackendInput] = useState(settings?.backendUrl || getApiBaseUrl());
   const [updateInfo, setUpdateInfo] = useState(null);
   const [logsPreview, setLogsPreview] = useState('');
 
+  // Store & POS Counter Billing Address state
+  const [stores, setStores] = useState(settings?.stores || []);
+  const [counters, setCounters] = useState(settings?.counters || []);
+  const [selectedStoreId, setSelectedStoreId] = useState('');
+  const [selectedCounterId, setSelectedCounterId] = useState('');
+  const [createNewCounter, setCreateNewCounter] = useState(false);
+  const [bindTerminal, setBindTerminal] = useState(true);
+  const [savingAddr, setSavingAddr] = useState(false);
+
+  const [storeForm, setStoreForm] = useState({
+    store_name: '',
+    store_address: '',
+    store_city: '',
+    store_state: '',
+    store_pincode: '',
+    store_phone: '',
+    store_email: '',
+  });
+  const [counterForm, setCounterForm] = useState({
+    counter_code: '',
+    counter_name: '',
+    counter_billing_address: '',
+    counter_city: '',
+    counter_state: '',
+    counter_pincode: '',
+    counter_phone: '',
+  });
+
+  const hydrateStoreFields = (stList, stId) => {
+    const st = stList.find((s) => String(s.id) === String(stId));
+    if (!st) return;
+    setStoreForm({
+      store_name: st.name || '',
+      store_address: st.address || '',
+      store_city: st.city || '',
+      store_state: st.state || '',
+      store_pincode: st.pincode || '',
+      store_phone: st.phone || '',
+      store_email: st.email || '',
+    });
+  };
+
+  const hydrateCounterFields = (ctList, ctId) => {
+    const ct = ctList.find((c) => String(c.id) === String(ctId));
+    if (!ct) {
+      setCounterForm({
+        counter_code: '',
+        counter_name: '',
+        counter_billing_address: '',
+        counter_city: '',
+        counter_state: '',
+        counter_pincode: '',
+        counter_phone: '',
+      });
+      return;
+    }
+    setCounterForm({
+      counter_code: ct.counter_code || '',
+      counter_name: ct.counter_name || '',
+      counter_billing_address: ct.billing_address || '',
+      counter_city: ct.city || '',
+      counter_state: ct.state || '',
+      counter_pincode: ct.pincode || '',
+      counter_phone: ct.phone || '',
+    });
+  };
+
   useEffect(() => {
     if (window.posDesktop) {
       window.posDesktop.listPrinters().then(setPrinters).catch(() => {});
     }
+    api.get('/pos/settings').then((res) => {
+      const stList = res.data?.stores || [];
+      const ctList = res.data?.counters || [];
+      const curDev = res.data?.current_device || deviceInfo || {};
+      setStores(stList);
+      setCounters(ctList);
+
+      const initialStoreId = String(curDev.store_id || settings?.active_store_id || stList[0]?.id || '');
+      const initialCounterId = String(
+        curDev.counter_id ||
+        settings?.active_counter_id ||
+        ctList.find((c) => String(c.store_id) === initialStoreId)?.id ||
+        ''
+      );
+      setSelectedStoreId(initialStoreId);
+      setSelectedCounterId(initialCounterId);
+      if (initialStoreId) hydrateStoreFields(stList, initialStoreId);
+      if (initialCounterId) hydrateCounterFields(ctList, initialCounterId);
+    }).catch(() => {});
   }, []);
 
   const updateField = async (patch) => {
@@ -684,6 +773,79 @@ export function SettingsView({ settings, setSettings, appInfo, theme, setTheme, 
     await vault.set('pos_settings', next);
     notify('success', 'POS setting saved.');
   };
+
+  const handleSaveStoreCounterAddress = async (e) => {
+    e.preventDefault();
+    if (!selectedStoreId) return notify('error', 'Select a store first.');
+    if (createNewCounter && (!counterForm.counter_code.trim() || !counterForm.counter_name.trim())) {
+      return notify('error', 'Counter Code and Counter Name are required to create a billing counter.');
+    }
+    setSavingAddr(true);
+    try {
+      const res = await api.put('/pos/settings/billing-address', {
+        store_id: Number(selectedStoreId),
+        ...storeForm,
+        counter_id: !createNewCounter && selectedCounterId ? Number(selectedCounterId) : null,
+        create_counter: createNewCounter,
+        ...counterForm,
+        assign_to_this_device: bindTerminal,
+      });
+
+      const stList = res.data?.stores || [];
+      const ctList = res.data?.counters || [];
+      const curDev = res.data?.current_device;
+      setStores(stList);
+      setCounters(ctList);
+      setCreateNewCounter(false);
+
+      const nextCounterId = String(
+        curDev?.counter_id ||
+        (createNewCounter
+          ? ctList.find((c) => c.counter_code === counterForm.counter_code.trim().toUpperCase() && String(c.store_id) === String(selectedStoreId))?.id
+          : selectedCounterId) ||
+        ''
+      );
+      setSelectedCounterId(nextCounterId);
+      hydrateStoreFields(stList, selectedStoreId);
+      if (nextCounterId) hydrateCounterFields(ctList, nextCounterId);
+
+      if (curDev && setDeviceInfo) {
+        setDeviceInfo((prev) => ({ ...(prev || {}), ...curDev }));
+      }
+
+      const activeCt = ctList.find((c) => String(c.id) === String(nextCounterId));
+      const activeSt = stList.find((s) => String(s.id) === String(selectedStoreId));
+      const formattedCounterAddr = [
+        activeCt?.billing_address || activeSt?.address,
+        activeCt?.city || activeSt?.city,
+        (activeCt?.state || activeSt?.state) && (activeCt?.pincode || activeSt?.pincode)
+          ? `${activeCt?.state || activeSt?.state} - ${activeCt?.pincode || activeSt?.pincode}`
+          : (activeCt?.state || activeSt?.state || activeCt?.pincode || activeSt?.pincode),
+      ].filter(Boolean).join(', ');
+
+      const nextSettings = {
+        ...settings,
+        stores: stList,
+        counters: ctList,
+        current_device: curDev || settings?.current_device || null,
+        active_store_id: Number(selectedStoreId),
+        active_store_name: activeSt?.name || storeForm.store_name,
+        active_counter_id: nextCounterId ? Number(nextCounterId) : null,
+        active_counter_name: activeCt ? `${activeCt.counter_code} — ${activeCt.counter_name}` : settings?.active_counter_name,
+        active_counter_billing_address: curDev?.effective_billing_address || formattedCounterAddr,
+      };
+      setSettings(nextSettings);
+      await vault.set('pos_settings', nextSettings);
+      onSettingsSynced && onSettingsSynced();
+      notify('success', 'Store & Billing Counter addresses saved and synced to Customer Invoices.');
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'Failed to save billing address settings');
+    } finally {
+      setSavingAddr(false);
+    }
+  };
+
+  const storeCounters = counters.filter((c) => !selectedStoreId || String(c.store_id) === String(selectedStoreId));
 
   const testPrint = async () => {
     if (!window.posDesktop) return;
@@ -696,8 +858,9 @@ export function SettingsView({ settings, setSettings, appInfo, theme, setTheme, 
         total: 999,
         payment_method: 'cash',
       },
-      items: [{ title: 'Shri Ram Clothings Test Item', size: 'L', qty: 1, line_total: 999 }],
+      items: [{ title: 'Shri Ram Clothings Test Item', size: 'L', qty: 1, price: 999, line_total: 999 }],
       settings,
+      deviceInfo,
       cashierName: 'System Test',
     });
     const res = await window.posDesktop.previewHtml({ html, pageType: 'thermal80' });
@@ -705,7 +868,193 @@ export function SettingsView({ settings, setSettings, appInfo, theme, setTheme, 
   };
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* STORE & POS BILLING COUNTER ADDRESS SETTINGS */}
+      <form onSubmit={handleSaveStoreCounterAddress} className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h2 style={{ fontSize: 16, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <MapPin size={17} style={{ color: '#1D63EB' }} /> Store &amp; POS Billing Counter Address Settings
+            </h2>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+              Configure separate billing addresses for every Store and every POS Counter. Shown on Billing Counter &amp; Customer Invoices (PDF, Email &amp; Receipt).
+            </div>
+          </div>
+          <button type="submit" disabled={savingAddr} className="btn btn-navy">
+            <Save size={14} /> {savingAddr ? 'Saving...' : 'Save Store & Counter Address'}
+          </button>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+          {/* LEFT: Store Address */}
+          <div style={{ padding: 12, background: 'var(--bg-subtle)', borderRadius: 10, border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: 9 }}>
+            <div style={{ fontSize: 13, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Store size={14} /> Store / Branch Details
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Select Store</label>
+              <select
+                className="select"
+                value={selectedStoreId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedStoreId(id);
+                  hydrateStoreFields(stores, id);
+                  const firstCt = counters.find((c) => String(c.store_id) === String(id));
+                  setSelectedCounterId(firstCt ? String(firstCt.id) : '');
+                  hydrateCounterFields(counters, firstCt ? String(firstCt.id) : '');
+                }}
+              >
+                {stores.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name} ({s.store_code || `Store #${s.id}`})</option>
+                ))}
+              </select>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Store Name</label>
+                <input className="input" value={storeForm.store_name} onChange={(e) => setStoreForm({ ...storeForm, store_name: e.target.value })} placeholder="Shri Ram Clothings - Main Store" />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Store Phone</label>
+                <input className="input" value={storeForm.store_phone} onChange={(e) => setStoreForm({ ...storeForm, store_phone: e.target.value })} placeholder="+91 79846 26447" />
+              </div>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Store Street / Shop Address</label>
+              <input className="input" value={storeForm.store_address} onChange={(e) => setStoreForm({ ...storeForm, store_address: e.target.value })} placeholder="Shop No / Market / Street..." />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 0.8fr', gap: 8 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>City</label>
+                <input className="input" value={storeForm.store_city} onChange={(e) => setStoreForm({ ...storeForm, store_city: e.target.value })} placeholder="Bharuch" />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>State</label>
+                <input className="input" value={storeForm.store_state} onChange={(e) => setStoreForm({ ...storeForm, store_state: e.target.value })} placeholder="Gujarat" />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Pincode</label>
+                <input className="input" value={storeForm.store_pincode} onChange={(e) => setStoreForm({ ...storeForm, store_pincode: e.target.value })} placeholder="392001" />
+              </div>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Store Email</label>
+              <input type="email" className="input" value={storeForm.store_email} onChange={(e) => setStoreForm({ ...storeForm, store_email: e.target.value })} placeholder="support@shriramclothings.in" />
+            </div>
+          </div>
+
+          {/* RIGHT: Per-Counter Billing Address */}
+          <div style={{ padding: 12, background: 'var(--bg-subtle)', borderRadius: 10, border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: 9 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: 13, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Monitor size={14} /> Billing Counter Address (Per Counter)
+              </span>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ padding: '3px 8px', fontSize: 11 }}
+                onClick={() => {
+                  const next = !createNewCounter;
+                  setCreateNewCounter(next);
+                  if (next) {
+                    setCounterForm({
+                      counter_code: '',
+                      counter_name: '',
+                      counter_billing_address: storeForm.store_address || '',
+                      counter_city: storeForm.store_city || '',
+                      counter_state: storeForm.store_state || '',
+                      counter_pincode: storeForm.store_pincode || '',
+                      counter_phone: storeForm.store_phone || '',
+                    });
+                  } else if (selectedCounterId) {
+                    hydrateCounterFields(counters, selectedCounterId);
+                  }
+                }}
+              >
+                {createNewCounter ? 'Select Existing Counter' : '+ New Billing Counter'}
+              </button>
+            </div>
+
+            {!createNewCounter ? (
+              <div>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Select POS Billing Counter</label>
+                <select
+                  className="select"
+                  value={selectedCounterId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSelectedCounterId(id);
+                    hydrateCounterFields(counters, id);
+                  }}
+                >
+                  <option value="">-- Use Store Default Address Only --</option>
+                  {storeCounters.map((c) => (
+                    <option key={c.id} value={c.id}>{c.counter_code} — {c.counter_name}</option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: '0.8fr 1.2fr', gap: 8 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>New Counter Code *</label>
+                  <input className="input" value={counterForm.counter_code} onChange={(e) => setCounterForm({ ...counterForm, counter_code: e.target.value })} placeholder="CTR-01" />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Counter Name *</label>
+                  <input className="input" value={counterForm.counter_name} onChange={(e) => setCounterForm({ ...counterForm, counter_name: e.target.value })} placeholder="Ground Floor Counter 1" />
+                </div>
+              </div>
+            )}
+
+            {!createNewCounter && selectedCounterId && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 8 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Counter Display Name</label>
+                  <input className="input" value={counterForm.counter_name} onChange={(e) => setCounterForm({ ...counterForm, counter_name: e.target.value })} placeholder="Counter 01 - Menswear" />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Counter Phone</label>
+                  <input className="input" value={counterForm.counter_phone} onChange={(e) => setCounterForm({ ...counterForm, counter_phone: e.target.value })} placeholder="Counter contact number" />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Counter-Specific Billing Address</label>
+              <input
+                className="input"
+                value={counterForm.counter_billing_address}
+                onChange={(e) => setCounterForm({ ...counterForm, counter_billing_address: e.target.value })}
+                placeholder="Floor / Desk / Wing / Separate Counter Address..."
+                disabled={!createNewCounter && !selectedCounterId}
+              />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 0.8fr', gap: 8 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Counter City</label>
+                <input className="input" value={counterForm.counter_city} onChange={(e) => setCounterForm({ ...counterForm, counter_city: e.target.value })} placeholder="Bharuch" disabled={!createNewCounter && !selectedCounterId} />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Counter State</label>
+                <input className="input" value={counterForm.counter_state} onChange={(e) => setCounterForm({ ...counterForm, counter_state: e.target.value })} placeholder="Gujarat" disabled={!createNewCounter && !selectedCounterId} />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>Pincode</label>
+                <input className="input" value={counterForm.counter_pincode} onChange={(e) => setCounterForm({ ...counterForm, counter_pincode: e.target.value })} placeholder="392001" disabled={!createNewCounter && !selectedCounterId} />
+              </div>
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, marginTop: 2, cursor: 'pointer' }}>
+              <input type="checkbox" checked={bindTerminal} onChange={(e) => setBindTerminal(e.target.checked)} />
+              Assign this POS Terminal ({deviceInfo?.device_code || appInfo?.fingerprint || 'Current Device'}) to selected Store &amp; Billing Counter
+            </label>
+          </div>
+        </div>
+      </form>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
       <div className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <h2 style={{ fontSize: 16, fontWeight: 800 }}>Hardware, Printers & Billing Configuration</h2>
         <div>
@@ -839,6 +1188,7 @@ export function SettingsView({ settings, setSettings, appInfo, theme, setTheme, 
             {logsPreview}
           </pre>
         )}
+      </div>
       </div>
     </div>
   );

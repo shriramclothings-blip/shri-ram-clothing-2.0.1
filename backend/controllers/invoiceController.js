@@ -207,12 +207,21 @@ const emailInvoice = async (req, res) => {
     // Get full order details + company settings for branded email
     const fullOrderRes = await pool.query(
       `SELECT o.*,
+         COALESCE(NULLIF(o.store_name, ''), st.name) AS resolved_store_name,
+         COALESCE(NULLIF(o.counter_name, ''), CASE WHEN pc.counter_name IS NOT NULL THEN pc.counter_code || ' — ' || pc.counter_name ELSE NULL END) AS resolved_counter_name,
+         COALESCE(
+           NULLIF(o.billing_counter_address, ''),
+           NULLIF(TRIM(CONCAT_WS(', ', NULLIF(pc.billing_address,''), NULLIF(pc.city,''), NULLIF(CONCAT_WS(' - ', NULLIF(pc.state,''), NULLIF(pc.pincode,'')),''))), ''),
+           NULLIF(TRIM(CONCAT_WS(', ', NULLIF(st.address,''), NULLIF(st.city,''), NULLIF(CONCAT_WS(' - ', NULLIF(st.state,''), NULLIF(st.pincode,'')),''))), '')
+         ) AS resolved_billing_counter_address,
          (SELECT json_agg(json_build_object(
            'title', oi.title, 'size', oi.size, 'quantity', oi.quantity, 'price', oi.price, 'image_url', oi.image_url
          ) ORDER BY oi.id) FROM src_order_items oi WHERE oi.order_id = o.id) AS items,
          u.name AS user_name
        FROM src_orders o
        LEFT JOIN src_users u ON u.id = o.user_id
+       LEFT JOIN src_stores st ON st.id = o.store_id
+       LEFT JOIN src_pos_counters pc ON pc.id = o.counter_id
        WHERE o.id = $1`,
       [orderId]
     );

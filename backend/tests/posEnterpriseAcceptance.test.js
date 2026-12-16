@@ -115,11 +115,27 @@ async function apiReq(method, path, { token, deviceHeaders = {}, body, expectJso
 
     const c1 = await apiReq('POST', '/pos/enterprise/counters', {
       token: adminToken,
-      body: { store_id: storeId, counter_code: `T-C1-${Date.now().toString().slice(-4)}`, counter_name: 'Acceptance Counter 1' },
+      body: {
+        store_id: storeId,
+        counter_code: `T-C1-${Date.now().toString().slice(-4)}`,
+        counter_name: 'Acceptance Counter 1',
+        billing_address: 'Shop 101 Ground Floor, Silver Square',
+        city: 'Bharuch',
+        state: 'Gujarat',
+        pincode: '392001',
+      },
     });
     const c2 = await apiReq('POST', '/pos/enterprise/counters', {
       token: adminToken,
-      body: { store_id: storeId, counter_code: `T-C2-${Date.now().toString().slice(-4)}`, counter_name: 'Acceptance Counter 2' },
+      body: {
+        store_id: storeId,
+        counter_code: `T-C2-${Date.now().toString().slice(-4)}`,
+        counter_name: 'Acceptance Counter 2',
+        billing_address: 'Shop 202 First Floor, Zadeshwar Road',
+        city: 'Bharuch',
+        state: 'Gujarat',
+        pincode: '392011',
+      },
     });
     assert.strictEqual(c1.status, 201);
     assert.strictEqual(c2.status, 201);
@@ -140,6 +156,23 @@ async function apiReq(method, path, { token, deviceHeaders = {}, body, expectJso
       token: adminToken, body: { action: 'assign', store_id: storeId, counter_id: c2.data.counter.id },
     });
     assert.strictEqual(as2.status, 200);
+
+    // Verify per-counter address update via POS Settings endpoint
+    const addrUpd = await apiReq('PUT', '/pos/settings/billing-address', {
+      token: adminToken,
+      deviceHeaders: dev1Headers,
+      body: {
+        store_id: storeId,
+        counter_id: c1.data.counter.id,
+        counter_billing_address: 'Unit 101 Wing A, Silver Square Link',
+        counter_city: 'Bharuch',
+        counter_state: 'Gujarat',
+        counter_pincode: '392001',
+        assign_to_this_device: false,
+      },
+    });
+    assert.strictEqual(addrUpd.status, 200, `Billing address settings update failed: ${JSON.stringify(addrUpd.data)}`);
+    assert(addrUpd.data.current_device?.effective_billing_address?.includes('Unit 101 Wing A'), 'Current device should reflect updated counter billing address');
 
     // Refresh dev1/dev2 status after approve/assign
     // ── Scenarios 1, 2, 3, 4: Direct POS Product Creation, Website Publishing & Inventory Control
@@ -222,6 +255,7 @@ async function apiReq(method, path, { token, deviceHeaders = {}, body, expectJso
     assert(winner.sale.pos_device_id && winner.sale.pos_device_code, 'Winning sale must preserve source device identity');
     assert.strictEqual(Number(winner.sale.tax_amount), 0, 'POS sale tax_amount must always be 0');
     assert.strictEqual(Number(winner.order.tax_amount), 0, 'POS order tax_amount must always be 0');
+    assert(winner.order.counter_name && winner.order.billing_counter_address, 'Winning POS order must capture assigned counter name and counter-specific billing address');
 
     // Confirm central variant M stock = 0 (never negative)
     const mStockCheck = await pool.query('SELECT stock FROM src_product_variants WHERE id=$1', [varM.id]);
