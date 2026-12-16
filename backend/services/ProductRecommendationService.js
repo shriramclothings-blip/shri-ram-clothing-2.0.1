@@ -1,4 +1,4 @@
-/**
+﻿/**
  * ProductRecommendationService
  * Core fashion recommendation orchestrator combining:
  *  - Manual admin priority pairings
@@ -18,27 +18,45 @@ const { getCustomerProfile } = require('./CustomerPreferenceService');
 const { buildOutfitsForProduct, enrichOutfitPiece } = require('./OutfitCombinationService');
 const { getResolvedCategorySettings } = require('../controllers/homepageController');
 
+const DEFAULT_REC_CONFIG = {
+  business_id: 1,
+  weight_colour: 35,
+  weight_category: 25,
+  weight_style: 15,
+  weight_occasion: 10,
+  weight_pattern: 5,
+  weight_preference: 10,
+  max_sections_pdp: 7,
+  items_per_section: 8,
+  enable_complete_look: true,
+  enable_fbt: true,
+  enable_similar: true,
+  enable_recommended: true,
+  enable_other_categories: true,
+  enable_trending: true,
+  enable_recently_viewed: true,
+};
+
 async function getRecommendationConfig(businessId = 1) {
-  const res = await pool.query(`SELECT * FROM src_recommendation_config WHERE business_id = $1 LIMIT 1`, [businessId || 1]);
-  if (res.rows.length) return res.rows[0];
-  return {
-    business_id: businessId || 1,
-    weight_colour: 35,
-    weight_category: 25,
-    weight_style: 15,
-    weight_occasion: 10,
-    weight_pattern: 5,
-    weight_preference: 10,
-    max_sections_pdp: 7,
-    items_per_section: 8,
-    enable_complete_look: true,
-    enable_fbt: true,
-    enable_similar: true,
-    enable_recommended: true,
-    enable_other_categories: true,
-    enable_trending: true,
-    enable_recently_viewed: true,
-  };
+  try {
+    const res = await pool.query(
+      `SELECT * FROM src_recommendation_config WHERE business_id = $1 LIMIT 1`,
+      [businessId || 1]
+    );
+    if (res.rows.length) return res.rows[0];
+    return { ...DEFAULT_REC_CONFIG, business_id: businessId || 1 };
+  } catch (err) {
+    // Table may not exist yet on this database â€” return safe defaults
+    if (err.message && (err.message.includes('does not exist') || err.message.includes('relation'))) {
+      console.warn('[RecommendationService] src_recommendation_config table missing â€” using defaults. Run migrations to fix.');
+      // Trigger background broadcast migration
+      try {
+        const { broadcastMigrations } = require('../migrations/broadcastMigrations');
+        broadcastMigrations().catch(() => {});
+      } catch {}
+    }
+    return { ...DEFAULT_REC_CONFIG, business_id: businessId || 1 };
+  }
 }
 
 async function getDisabledGenders(businessId = null) {
@@ -507,89 +525,84 @@ async function getAnalyticsSummary({ days = 30 } = {}) {
   const safeDays = Math.min(365, Math.max(1, Number(days) || 30));
   const since = new Date(Date.now() - safeDays * 86400 * 1000).toISOString();
 
-  const [totalsRes, sectionsRes, colourPairsRes, pairingsRes, combosRes] = await Promise.all([
-    pool.query(
-      `SELECT
-         COUNT(*) FILTER (WHERE event_type = 'impression')::int AS impressions,
-         COUNT(*) FILTER (WHERE event_type = 'click')::int AS clicks,
-         COUNT(*) FILTER (WHERE event_type = 'outfit_view')::int AS outfit_views,
-         COUNT(*) FILTER (WHERE event_type = 'outfit_add_to_cart')::int AS outfit_add_to_cart,
-         COUNT(*) FILTER (WHERE event_type = 'outfit_purchase')::int AS outfit_purchases,
-         COALESCE(SUM(revenue_amount) FILTER (WHERE event_type IN ('outfit_purchase', 'purchase_attributed')), 0)::numeric(12,2) AS attributed_revenue
-       FROM src_recommendation_events
-       WHERE created_at >= $1`,
-      [since]
-    ),
-    pool.query(
-      `SELECT section_key,
-         COUNT(*) FILTER (WHERE event_type = 'impression')::int AS impressions,
-         COUNT(*) FILTER (WHERE event_type = 'click')::int AS clicks,
-         COUNT(*) FILTER (WHERE event_type = 'outfit_add_to_cart')::int AS add_to_cart
-       FROM src_recommendation_events
-       WHERE created_at >= $1 AND section_key IS NOT NULL
-       GROUP BY section_key
-       ORDER BY clicks DESC, impressions DESC`,
-      [since]
-    ),
-    pool.query(
-      `SELECT colour_pair,
-         COUNT(*)::int AS events,
-         COUNT(*) FILTER (WHERE event_type IN ('outfit_add_to_cart','outfit_purchase','click'))::int AS engagements
-       FROM src_recommendation_events
-       WHERE created_at >= $1 AND colour_pair IS NOT NULL AND colour_pair != ''
-       GROUP BY colour_pair
-       ORDER BY engagements DESC, events DESC
-       LIMIT 10`,
-      [since]
-    ),
-    pool.query(
-      `SELECT e.source_product_id, sp.title AS source_title,
-              e.target_product_id, tp.title AS target_title,
-              COUNT(*)::int AS events
-       FROM src_recommendation_events e
-       LEFT JOIN src_products sp ON sp.id = e.source_product_id
-       LEFT JOIN src_products tp ON tp.id = e.target_product_id
-       WHERE e.created_at >= $1 AND e.source_product_id IS NOT NULL AND e.target_product_id IS NOT NULL
-       GROUP BY e.source_product_id, sp.title, e.target_product_id, tp.title
-       ORDER BY events DESC
-       LIMIT 10`,
-      [since]
-    ),
-    pool.query(
-      `SELECT c.id, c.name, c.occasion,
-         COUNT(e.id)::int AS interactions,
-         COUNT(*) FILTER (WHERE e.event_type = 'outfit_add_to_cart')::int AS cart_adds,
-         COALESCE(SUM(e.revenue_amount), 0)::numeric(12,2) AS revenue
-       FROM src_outfit_combos c
-       LEFT JOIN src_recommendation_events e ON e.combo_id = c.id AND e.created_at >= $1
-       GROUP BY c.id
-       ORDER BY cart_adds DESC, interactions DESC
-       LIMIT 10`,
-      [since]
-    ),
-  ]);
-
-  const t = totalsRes.rows[0] || {};
-  const ctr = t.impressions > 0 ? Number(((t.clicks / t.impressions) * 100).toFixed(2)) : 0;
-  const outfitConv = t.outfit_views > 0 ? Number(((t.outfit_add_to_cart / t.outfit_views) * 100).toFixed(2)) : 0;
-
-  return {
+  const EMPTY = {
     period_days: safeDays,
-    summary: {
-      impressions: t.impressions || 0,
-      clicks: t.clicks || 0,
-      ctr_percent: ctr,
-      outfit_views: t.outfit_views || 0,
-      outfit_add_to_cart: t.outfit_add_to_cart || 0,
-      outfit_purchases: t.outfit_purchases || 0,
-      outfit_conversion_percent: outfitConv,
-      attributed_revenue: Number(t.attributed_revenue || 0),
-    },
-    section_performance: sectionsRes.rows,
-    popular_colour_combinations: colourPairsRes.rows,
-    popular_product_pairings: pairingsRes.rows,
-    top_combos: combosRes.rows,
+    summary: { impressions: 0, clicks: 0, ctr_percent: 0, outfit_views: 0, outfit_add_to_cart: 0, outfit_purchases: 0, outfit_conversion_percent: 0, attributed_revenue: 0 },
+    section_performance: [], popular_colour_combinations: [], popular_product_pairings: [], top_combos: [],
   };
+
+  try {
+    const [totalsRes, sectionsRes, colourPairsRes, pairingsRes, combosRes] = await Promise.all([
+      pool.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE event_type = 'impression')::int AS impressions,
+           COUNT(*) FILTER (WHERE event_type = 'click')::int AS clicks,
+           COUNT(*) FILTER (WHERE event_type = 'outfit_view')::int AS outfit_views,
+           COUNT(*) FILTER (WHERE event_type = 'outfit_add_to_cart')::int AS outfit_add_to_cart,
+           COUNT(*) FILTER (WHERE event_type = 'outfit_purchase')::int AS outfit_purchases,
+           COALESCE(SUM(revenue_amount) FILTER (WHERE event_type IN ('outfit_purchase','purchase_attributed')),0)::numeric(12,2) AS attributed_revenue
+         FROM src_recommendation_events WHERE created_at >= $1`, [since]
+      ).catch(() => ({ rows: [{}] })),
+      pool.query(
+        `SELECT section_key,
+           COUNT(*) FILTER (WHERE event_type = 'impression')::int AS impressions,
+           COUNT(*) FILTER (WHERE event_type = 'click')::int AS clicks,
+           COUNT(*) FILTER (WHERE event_type = 'outfit_add_to_cart')::int AS add_to_cart
+         FROM src_recommendation_events
+         WHERE created_at >= $1 AND section_key IS NOT NULL
+         GROUP BY section_key ORDER BY clicks DESC`, [since]
+      ).catch(() => ({ rows: [] })),
+      pool.query(
+        `SELECT colour_pair,
+           COUNT(*)::int AS events,
+           COUNT(*) FILTER (WHERE event_type IN ('outfit_add_to_cart','outfit_purchase','click'))::int AS engagements
+         FROM src_recommendation_events
+         WHERE created_at >= $1 AND colour_pair IS NOT NULL AND colour_pair != ''
+         GROUP BY colour_pair ORDER BY engagements DESC LIMIT 10`, [since]
+      ).catch(() => ({ rows: [] })),
+      pool.query(
+        `SELECT e.source_product_id, sp.title AS source_title, e.target_product_id, tp.title AS target_title, COUNT(*)::int AS events
+         FROM src_recommendation_events e
+         LEFT JOIN src_products sp ON sp.id = e.source_product_id
+         LEFT JOIN src_products tp ON tp.id = e.target_product_id
+         WHERE e.created_at >= $1 AND e.source_product_id IS NOT NULL AND e.target_product_id IS NOT NULL
+         GROUP BY e.source_product_id, sp.title, e.target_product_id, tp.title
+         ORDER BY events DESC LIMIT 10`, [since]
+      ).catch(() => ({ rows: [] })),
+      pool.query(
+        `SELECT c.id, c.name, c.occasion,
+           COUNT(e.id)::int AS interactions,
+           COUNT(*) FILTER (WHERE e.event_type = 'outfit_add_to_cart')::int AS cart_adds,
+           COALESCE(SUM(e.revenue_amount),0)::numeric(12,2) AS revenue
+         FROM src_outfit_combos c
+         LEFT JOIN src_recommendation_events e ON e.combo_id = c.id AND e.created_at >= $1
+         GROUP BY c.id ORDER BY cart_adds DESC LIMIT 10`, [since]
+      ).catch(() => ({ rows: [] })),
+    ]);
+
+    const t = totalsRes.rows[0] || {};
+    const ctr = t.impressions > 0 ? Number(((t.clicks / t.impressions) * 100).toFixed(2)) : 0;
+    const outfitConv = t.outfit_views > 0 ? Number(((t.outfit_add_to_cart / t.outfit_views) * 100).toFixed(2)) : 0;
+
+    return {
+      period_days: safeDays,
+      summary: {
+        impressions: t.impressions || 0, clicks: t.clicks || 0, ctr_percent: ctr,
+        outfit_views: t.outfit_views || 0, outfit_add_to_cart: t.outfit_add_to_cart || 0,
+        outfit_purchases: t.outfit_purchases || 0, outfit_conversion_percent: outfitConv,
+        attributed_revenue: Number(t.attributed_revenue || 0),
+      },
+      section_performance: sectionsRes.rows,
+      popular_colour_combinations: colourPairsRes.rows,
+      popular_product_pairings: pairingsRes.rows,
+      top_combos: combosRes.rows,
+    };
+  } catch (err) {
+    if (err.message && (err.message.includes('does not exist') || err.message.includes('relation'))) {
+      console.warn('[ProductRecommendationService] Analytics tables missing on this DB — returning zeros. Migrations will fix this.');
+    }
+    return EMPTY;
+  }
 }
 
 module.exports = {

@@ -17,6 +17,8 @@ services:
         value: "true"
       - key: AUTO_SYNC_ENABLED
         value: "true"
+      - key: RENDER_EXTERNAL_URL
+        value: https://shri-ram-clothing-2-0-1.onrender.com
 
       # Multi-Database PostgreSQL (Neon)
       - key: DATABASE_URL_1

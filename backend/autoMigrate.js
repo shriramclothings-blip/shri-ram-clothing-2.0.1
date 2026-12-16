@@ -94,7 +94,7 @@ async function autoMigrate() {
       );
     `);
 
-    // ── Ordered list of all migrations ────────────────────────────────────
+    // ── Ordered list of all migrations (run on primary DB) ────────────────
     const MIGRATIONS = [
       'fix_sequence_sync.sql',          // must run first — resets all PK sequences
       'expand_segment_gender_columns.sql',
@@ -105,12 +105,24 @@ async function autoMigrate() {
       'upgrade_fashion_commerce_engine.sql',
       'upgrade_size_management_system.sql',
       'relax_variant_size_constraint.sql',
+      'fix_payment_status_constraint.sql',
     ];
 
     for (const m of MIGRATIONS) {
       await runMigrationFile(m).catch(err =>
         console.warn(`⚠️  Migration ${m} skipped:`, err.message)
       );
+    }
+
+    // ── CRITICAL: Broadcast new-feature tables to ALL databases ───────────
+    // The 3-DB failover means any of DB1/DB2/DB3 can become active at any
+    // time. New tables (recommendation engine, homepage CMS, outfit combos,
+    // etc.) must exist on EVERY database or the app crashes on failover.
+    try {
+      const { broadcastMigrations } = require('./migrations/broadcastMigrations');
+      await broadcastMigrations();
+    } catch (broadcastErr) {
+      console.warn('⚠️  Broadcast migrations warning (non-fatal):', broadcastErr.message);
     }
 
     return true;

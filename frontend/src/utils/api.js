@@ -20,9 +20,9 @@ const api = axios.create({
 console.log('API Base URL:', baseURL);
 console.log('Environment Mode:', import.meta.env.MODE);
 
-// Attach token to every request
+// Attach token to every request — check both key names for compatibility
 api.interceptors.request.use(config => {
-  const token = localStorage.getItem(TOKEN_KEY);
+  const token = localStorage.getItem(TOKEN_KEY) || localStorage.getItem('src_token');
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });

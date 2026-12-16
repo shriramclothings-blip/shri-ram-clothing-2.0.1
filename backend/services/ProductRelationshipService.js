@@ -65,45 +65,59 @@ function getCategoryCompatibilityScore(srcProduct, tgtProduct) {
 }
 
 async function getManualTargetsForProduct(sourceProductId) {
-  const res = await pool.query(
-    `SELECT r.*, p.title AS target_title, p.price, p.discount_percent, p.gender,
-            c.name AS category_name, c.slug AS category_slug,
-            (SELECT image_url FROM src_product_images WHERE product_id=p.id AND is_primary=TRUE LIMIT 1) AS primary_image
-     FROM src_product_relationships r
-     JOIN src_products p ON p.id = r.target_product_id
-     LEFT JOIN src_categories c ON c.id = p.category_id
-     WHERE r.source_product_id = $1 AND r.is_active = TRUE AND p.deleted_at IS NULL AND p.status = 'approved'
-     ORDER BY r.priority DESC, r.id ASC`,
-    [sourceProductId]
-  );
-  return res.rows;
+  try {
+    const res = await pool.query(
+      `SELECT r.*, p.title AS target_title, p.price, p.discount_percent, p.gender,
+              c.name AS category_name, c.slug AS category_slug,
+              (SELECT image_url FROM src_product_images WHERE product_id=p.id AND is_primary=TRUE LIMIT 1) AS primary_image
+       FROM src_product_relationships r
+       JOIN src_products p ON p.id = r.target_product_id
+       LEFT JOIN src_categories c ON c.id = p.category_id
+       WHERE r.source_product_id = $1 AND r.is_active = TRUE AND p.deleted_at IS NULL AND p.status = 'approved'
+       ORDER BY r.priority DESC, r.id ASC`,
+      [sourceProductId]
+    );
+    return res.rows;
+  } catch (err) {
+    if (err.message && (err.message.includes('does not exist') || err.message.includes('relation'))) {
+      console.warn('[ProductRelationshipService] src_product_relationships table missing — returning empty. Run migrations to fix.');
+    }
+    return [];
+  }
 }
 
 async function listManualRelationships({ sourceProductId, type, limit = 100 } = {}) {
-  const conditions = ['1=1'];
-  const values = [];
-  let idx = 1;
-  if (sourceProductId) { conditions.push(`r.source_product_id = $${idx++}`); values.push(sourceProductId); }
-  if (type) { conditions.push(`r.relationship_type = $${idx++}`); values.push(type); }
-  values.push(Math.min(200, Math.max(1, Number(limit) || 100)));
+  try {
+    const conditions = ['1=1'];
+    const values = [];
+    let idx = 1;
+    if (sourceProductId) { conditions.push(`r.source_product_id = $${idx++}`); values.push(sourceProductId); }
+    if (type) { conditions.push(`r.relationship_type = $${idx++}`); values.push(type); }
+    values.push(Math.min(200, Math.max(1, Number(limit) || 100)));
 
-  const res = await pool.query(
-    `SELECT r.*,
-            sp.title AS source_title, sc.name AS source_category,
-            (SELECT image_url FROM src_product_images WHERE product_id=sp.id AND is_primary=TRUE LIMIT 1) AS source_image,
-            tp.title AS target_title, tp.price AS target_price, tc.name AS target_category,
-            (SELECT image_url FROM src_product_images WHERE product_id=tp.id AND is_primary=TRUE LIMIT 1) AS target_image
-     FROM src_product_relationships r
-     JOIN src_products sp ON sp.id = r.source_product_id
-     LEFT JOIN src_categories sc ON sc.id = sp.category_id
-     JOIN src_products tp ON tp.id = r.target_product_id
-     LEFT JOIN src_categories tc ON tc.id = tp.category_id
-     WHERE ${conditions.join(' AND ')}
-     ORDER BY r.priority DESC, r.created_at DESC
-     LIMIT $${idx}`,
-    values
-  );
-  return res.rows;
+    const res = await pool.query(
+      `SELECT r.*,
+              sp.title AS source_title, sc.name AS source_category,
+              (SELECT image_url FROM src_product_images WHERE product_id=sp.id AND is_primary=TRUE LIMIT 1) AS source_image,
+              tp.title AS target_title, tp.price AS target_price, tc.name AS target_category,
+              (SELECT image_url FROM src_product_images WHERE product_id=tp.id AND is_primary=TRUE LIMIT 1) AS target_image
+       FROM src_product_relationships r
+       JOIN src_products sp ON sp.id = r.source_product_id
+       LEFT JOIN src_categories sc ON sc.id = sp.category_id
+       JOIN src_products tp ON tp.id = r.target_product_id
+       LEFT JOIN src_categories tc ON tc.id = tp.category_id
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY r.priority DESC, r.created_at DESC
+       LIMIT $${idx}`,
+      values
+    );
+    return res.rows;
+  } catch (err) {
+    if (err.message && (err.message.includes('does not exist') || err.message.includes('relation'))) {
+      console.warn('[ProductRelationshipService] src_product_relationships table missing — returning empty. Run migrations to fix.');
+    }
+    return [];
+  }
 }
 
 async function upsertManualRelationship({ sourceProductId, targetProductId, relationshipType = 'complementary', priority = 100, notes = '', createdBy = null }) {

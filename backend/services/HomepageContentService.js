@@ -28,23 +28,43 @@ async function getPublishedSections() {
 }
 
 async function ensureDraftState(businessId = 1) {
-  const existing = await pool.query(
-    `SELECT * FROM src_homepage_draft_state WHERE business_id = $1 LIMIT 1`,
-    [businessId || 1]
-  );
-  if (existing.rows.length && Array.isArray(existing.rows[0].sections_draft) && existing.rows[0].sections_draft.length) {
-    return existing.rows[0];
+  try {
+    const existing = await pool.query(
+      `SELECT * FROM src_homepage_draft_state WHERE business_id = $1 LIMIT 1`,
+      [businessId || 1]
+    );
+    if (existing.rows.length && Array.isArray(existing.rows[0].sections_draft) && existing.rows[0].sections_draft.length) {
+      return existing.rows[0];
+    }
+    const live = await getPublishedSections();
+    const normalized = live.map(normalizeSectionItem);
+    const upserted = await pool.query(
+      `INSERT INTO src_homepage_draft_state (business_id, sections_draft, has_unpublished_changes, updated_at)
+       VALUES ($1, $2::jsonb, FALSE, NOW())
+       ON CONFLICT (business_id) DO UPDATE SET sections_draft = $2::jsonb
+       RETURNING *`,
+      [businessId || 1, JSON.stringify(normalized)]
+    );
+    return upserted.rows[0];
+  } catch (err) {
+    if (err.message && (err.message.includes('does not exist') || err.message.includes('relation'))) {
+      console.warn('[HomepageContentService] src_homepage_draft_state table missing — triggering migration...');
+      try {
+        const { broadcastMigrations } = require('../migrations/broadcastMigrations');
+        broadcastMigrations().catch(() => {});
+      } catch {}
+      // Return a safe in-memory default
+      const live = await getPublishedSections().catch(() => []);
+      return {
+        business_id: businessId || 1,
+        sections_draft: live.map(normalizeSectionItem),
+        has_unpublished_changes: false,
+        updated_at: new Date(),
+        published_at: null,
+      };
+    }
+    throw err;
   }
-  const live = await getPublishedSections();
-  const normalized = live.map(normalizeSectionItem);
-  const upserted = await pool.query(
-    `INSERT INTO src_homepage_draft_state (business_id, sections_draft, has_unpublished_changes, updated_at)
-     VALUES ($1, $2::jsonb, FALSE, NOW())
-     ON CONFLICT (business_id) DO UPDATE SET sections_draft = $2::jsonb
-     RETURNING *`,
-    [businessId || 1, JSON.stringify(normalized)]
-  );
-  return upserted.rows[0];
 }
 
 async function getBuilderState(businessId = 1) {

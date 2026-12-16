@@ -63,7 +63,15 @@ async function trackActivity({
     );
     return res.rows[0]?.id || null;
   } catch (err) {
-    console.warn('[CustomerPreferenceService] trackActivity skipped:', err.message);
+    if (err.message && (err.message.includes('does not exist') || err.message.includes('relation'))) {
+      // Table missing on this DB — trigger background migration broadcast
+      console.warn('[CustomerPreferenceService] src_customer_activity table missing — activity not recorded. Triggering migration...');
+      try {
+        const { broadcastMigrations } = require('../migrations/broadcastMigrations');
+        broadcastMigrations().catch(() => {});
+      } catch {}
+    }
+    // Always non-fatal — analytics must never break the main request
     return null;
   }
 }

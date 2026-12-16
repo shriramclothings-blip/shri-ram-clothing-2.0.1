@@ -371,14 +371,18 @@ const removeRelationship = async (req, res) => {
 
 const listOutfits = async (req, res) => {
   try {
-    const combos = await pool.query(`SELECT * FROM src_outfit_combos ORDER BY priority DESC, id DESC`);
+    const combos = await pool.query(`SELECT * FROM src_outfit_combos ORDER BY priority DESC, id DESC`).catch(err => {
+      if (err.message.includes('does not exist')) return { rows: [] };
+      throw err;
+    });
+    if (!combos.rows.length) return res.json([]);
     const items = await pool.query(
       `SELECT ci.*, p.title, p.price, p.discount_percent,
               (SELECT image_url FROM src_product_images WHERE product_id=p.id AND is_primary=TRUE LIMIT 1) AS primary_image
        FROM src_outfit_combo_items ci
        JOIN src_products p ON p.id = ci.product_id
        ORDER BY ci.sort_order ASC`
-    );
+    ).catch(() => ({ rows: [] }));
     const enriched = combos.rows.map(c => ({
       ...c,
       items: items.rows.filter(i => i.combo_id === c.id),
@@ -451,6 +455,9 @@ const listComboDiscounts = async (req, res) => {
     const r = await pool.query(`SELECT * FROM src_combo_discounts ORDER BY min_items ASC, priority DESC`);
     res.json(r.rows);
   } catch (err) {
+    if (err.message && (err.message.includes('does not exist') || err.message.includes('relation'))) {
+      return res.json([]); // Table not yet created on this DB — return empty safely
+    }
     res.status(500).json({ message: err.message });
   }
 };

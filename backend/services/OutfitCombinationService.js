@@ -149,34 +149,48 @@ function calculateComboPricing(selectedItems = [], comboDiscounts = [], customCo
 }
 
 async function getComboDiscounts() {
-  const res = await pool.query(
-    `SELECT * FROM src_combo_discounts WHERE is_active = TRUE ORDER BY min_items DESC, priority DESC`
-  );
-  return res.rows;
+  try {
+    const res = await pool.query(
+      `SELECT * FROM src_combo_discounts WHERE is_active = TRUE ORDER BY min_items DESC, priority DESC`
+    );
+    return res.rows;
+  } catch (err) {
+    if (err.message && (err.message.includes('does not exist') || err.message.includes('relation'))) {
+      console.warn('[OutfitCombinationService] src_combo_discounts table missing — returning empty. Run migrations to fix.');
+    }
+    return [];
+  }
 }
 
 async function getCuratedCombosForProduct(productId) {
-  const combosRes = await pool.query(
-    `SELECT DISTINCT c.*
-     FROM src_outfit_combos c
-     LEFT JOIN src_outfit_combo_items ci ON ci.combo_id = c.id
-     WHERE c.is_active = TRUE
-       AND (c.primary_product_id = $1 OR ci.product_id = $1)
-     ORDER BY c.priority DESC, c.id DESC
-     LIMIT 5`,
-    [productId]
-  );
-  if (!combosRes.rows.length) return [];
+  try {
+    const combosRes = await pool.query(
+      `SELECT DISTINCT c.*
+       FROM src_outfit_combos c
+       LEFT JOIN src_outfit_combo_items ci ON ci.combo_id = c.id
+       WHERE c.is_active = TRUE
+         AND (c.primary_product_id = $1 OR ci.product_id = $1)
+       ORDER BY c.priority DESC, c.id DESC
+       LIMIT 5`,
+      [productId]
+    );
+    if (!combosRes.rows.length) return [];
 
-  const comboIds = combosRes.rows.map(c => c.id);
-  const itemsRes = await pool.query(
-    `SELECT * FROM src_outfit_combo_items WHERE combo_id = ANY($1) ORDER BY sort_order ASC, id ASC`,
-    [comboIds]
-  );
-  return combosRes.rows.map(c => ({
-    ...c,
-    items: itemsRes.rows.filter(i => i.combo_id === c.id),
-  }));
+    const comboIds = combosRes.rows.map(c => c.id);
+    const itemsRes = await pool.query(
+      `SELECT * FROM src_outfit_combo_items WHERE combo_id = ANY($1) ORDER BY sort_order ASC, id ASC`,
+      [comboIds]
+    );
+    return combosRes.rows.map(c => ({
+      ...c,
+      items: itemsRes.rows.filter(i => i.combo_id === c.id),
+    }));
+  } catch (err) {
+    if (err.message && (err.message.includes('does not exist') || err.message.includes('relation'))) {
+      console.warn('[OutfitCombinationService] outfit combo tables missing — returning empty. Run migrations to fix.');
+    }
+    return [];
+  }
 }
 
 /**

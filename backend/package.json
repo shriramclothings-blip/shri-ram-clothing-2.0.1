@@ -10,6 +10,7 @@
     "dev": "nodemon server.js",
     "migrate": "node migrations/runMigrations.js",
     "migrate:test": "node migrations/testMigrations.js",
+    "migrate:broadcast": "node migrations/broadcastMigrations.js",
     "db:sync": "node sync-databases.js",
     "db:monitor": "node database-monitor.js status",
     "db:watch": "node database-monitor.js watch",
