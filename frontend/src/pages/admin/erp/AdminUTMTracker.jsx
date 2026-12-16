@@ -3,8 +3,9 @@ import { Link2, Plus, Trash2, BarChart2, Copy, Check, RefreshCw, X, Monitor, Sma
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
 import LiveVisitorMap from './LiveVisitorMap/LiveVisitorMap.jsx';
+import { getBackendConfig } from '../../../config/apiConfig';
 
-const BACKEND = import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:5000';
+const BACKEND = getBackendConfig().url;
 const SITE    = import.meta.env.VITE_SITE_URL || 'https://www.shriramclothings.in';
 
 const SOURCES = ['whatsapp', 'instagram', 'facebook', 'email', 'sms', 'telegram', 'youtube', 'twitter', 'google', 'other'];

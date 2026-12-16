@@ -7,8 +7,9 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import axios from 'axios';
+import { getApiUrl } from '../../config/apiConfig';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const API_URL = getApiUrl();
 
 export default function DigitalInvoice() {
   const { token } = useParams();

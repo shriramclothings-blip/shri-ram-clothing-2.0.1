@@ -1,4 +1,8 @@
 {
+  "framework": "vite",
+  "installCommand": "npm install --legacy-peer-deps",
+  "buildCommand": "npm run build:production",
+  "outputDirectory": "dist",
   "headers": [
     {
       "source": "/sw.js",

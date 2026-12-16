@@ -12,7 +12,7 @@ const { pool } = require('../config/db');
 
 const isProd      = process.env.NODE_ENV === 'production';
 const SITE_URL    = (process.env.SITE_URL || (isProd ? 'https://www.shriramclothings.in' : 'http://localhost:5173')).split(',')[0].trim();
-const BACKEND_URL = process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || (isProd ? 'https://shri-ram-clothings.onrender.com' : `http://localhost:${process.env.PORT || 5000}`);
+const BACKEND_URL = process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || (isProd ? 'https://shri-ram-clothing-2-0-1.onrender.com' : `http://localhost:${process.env.PORT || 5000}`);
 
 // ── Token generation ──────────────────────────────────────────────────────────
 function generateToken() {

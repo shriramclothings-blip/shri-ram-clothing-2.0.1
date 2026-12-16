@@ -6,9 +6,10 @@ import {
   FileText, Share2, Copy, XCircle
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { getApiUrl } from '../config/apiConfig';
 
 // Always use the backend API URL — this page is public, no auth needed
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const API_BASE = getApiUrl();
 
 const STAGES = [
   { key: 'confirmed',  label: 'Order Confirmed',  icon: CheckCircle },

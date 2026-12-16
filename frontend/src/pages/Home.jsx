@@ -9,16 +9,8 @@ import api from '../utils/api';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { getGuestSessionId } from '../utils/sessionTracking';
 
-// ── Reference Hero (uses official logo + real catalog product photos, zero AI images) ──
+// ── Fallback Hero (uses official Brand Logo cleanly, zero product photos) ──
 function StaticHero({ settings, menEnabled = true, womenEnabled = true, customSegments = [] }) {
-  const [heroProducts, setHeroProducts] = useState([]);
-
-  useEffect(() => {
-    api.get('/products?limit=4&sort=newest')
-      .then(r => setHeroProducts((r.data?.products || []).filter(p => p.primary_image || p.image_url)))
-      .catch(() => setHeroProducts([]));
-  }, [menEnabled, womenEnabled]);
-
   const onlyMen = menEnabled && !womenEnabled;
   const onlyWomen = womenEnabled && !menEnabled;
   const defaultSub = onlyMen
@@ -31,9 +23,6 @@ function StaticHero({ settings, menEnabled = true, womenEnabled = true, customSe
     ? defaultSub
     : rawSub;
 
-  const firstProdImg = heroProducts[0]?.primary_image || heroProducts[0]?.image_url || '';
-  const secondProdImg = heroProducts[1]?.primary_image || heroProducts[1]?.image_url || '';
-
   const allSlides = [
     {
       kicker: 'WEAR THE ELEGANCE',
@@ -42,7 +31,6 @@ function StaticHero({ settings, menEnabled = true, womenEnabled = true, customSe
       sub: safeSub,
       cta: settings.hero_cta_text || 'Shop Now',
       ctaLink: settings.hero_cta_link || '/shop',
-      img: firstProdImg,
       forMen: false, forWomen: false,
     },
     {
@@ -52,7 +40,6 @@ function StaticHero({ settings, menEnabled = true, womenEnabled = true, customSe
       sub: 'Handpicked Kurtis, Kurta Sets & Anarkalis\ndesigned for effortless everyday elegance.',
       cta: 'Explore Ethnic',
       ctaLink: '/shop?gender=women&category=kurtis',
-      img: '',
       forMen: false, forWomen: true,
     },
     {
@@ -62,7 +49,6 @@ function StaticHero({ settings, menEnabled = true, womenEnabled = true, customSe
       sub: 'Tailored shirts, polos, denim & ethnic wear\nbuilt for work, weekends & occasions.',
       cta: "Shop Men's",
       ctaLink: '/shop?gender=men',
-      img: secondProdImg || firstProdImg,
       forMen: true, forWomen: false,
     },
     ...customSegments.filter(s => s.show_on_home !== false).map(seg => ({
@@ -72,7 +58,6 @@ function StaticHero({ settings, menEnabled = true, womenEnabled = true, customSe
       sub: seg.description || `Explore curated ${seg.label} styles from Shri Ram Clothings.`,
       cta: `Shop ${seg.label}`,
       ctaLink: `/shop?gender=${seg.slug}`,
-      img: seg.image_url && !String(seg.image_url).includes('/images/') ? seg.image_url : '',
       forMen: false, forWomen: false,
     })),
   ];
@@ -101,41 +86,22 @@ function StaticHero({ settings, menEnabled = true, womenEnabled = true, customSe
         display: 'flex',
         alignItems: 'center',
       }}>
-        {/* Background: real store product photography or luxury dark logo lockup */}
-        {active.img ? (
+        {/* Official Brand Logo ambient backdrop */}
+        <div style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          paddingRight: '8%',
+          pointerEvents: 'none',
+        }}>
           <img
-            src={active.img}
-            alt={active.heading}
-            style={{
-              position: 'absolute',
-              right: 0,
-              top: 0,
-              bottom: 0,
-              width: 'min(58%, 740px)',
-              height: '100%',
-              objectFit: 'cover',
-              objectPosition: 'center top',
-              opacity: 0.72,
-              transition: 'opacity 0.5s ease',
-            }}
+            src="/logo-light.png"
+            alt="Shri Ram Clothings"
+            style={{ width: 'clamp(220px, 30vw, 420px)', height: 'auto', opacity: 0.22, objectFit: 'contain' }}
           />
-        ) : (
-          <div style={{
-            position: 'absolute',
-            inset: 0,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            paddingRight: '8%',
-            pointerEvents: 'none',
-          }}>
-            <img
-              src="/logo-light.png"
-              alt="Shri Ram Clothings"
-              style={{ width: 'clamp(220px, 30vw, 420px)', height: 'auto', opacity: 0.16, objectFit: 'contain' }}
-            />
-          </div>
-        )}
+        </div>
 
         {/* Editorial Left-to-Right Gradient Scrim matching reference */}
         <div style={{
@@ -252,8 +218,9 @@ function StaticHero({ settings, menEnabled = true, womenEnabled = true, customSe
 }
 
 // ── CMS Hero Banner Slider ──
-function HeroBanner({ banners, settings, menEnabled, womenEnabled, customSegments = [] }) {
+function HeroBanner({ banners, loading = false, settings, menEnabled, womenEnabled, customSegments = [] }) {
   const [current, setCurrent] = useState(0);
+  const [loadedImgs, setLoadedImgs] = useState({});
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth < 640
   );
@@ -277,6 +244,48 @@ function HeroBanner({ banners, settings, menEnabled, womenEnabled, customSegment
     return () => clearInterval(t);
   }, [visibleBanners.length]);
 
+  // While banners API is loading, show the official Brand Logo on a calm dark editorial canvas (never product photos)
+  if (loading) {
+    return (
+      <section style={{ position: 'relative', background: '#141412', overflow: 'hidden' }}>
+        <div
+          aria-label="Loading banner"
+          style={{
+            position: 'relative',
+            width: '100%',
+            aspectRatio: isMobile ? '16/9' : '16/6.5',
+            maxHeight: isMobile ? 340 : 560,
+            minHeight: isMobile ? 220 : 420,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 16,
+            padding: '24px 16px',
+            background: 'radial-gradient(ellipse 65% 65% at 50% 45%, rgba(201,169,110,0.09) 0%, #141412 72%)',
+          }}
+        >
+          <img
+            src="/logo-light.png"
+            alt="Shri Ram Clothings"
+            style={{
+              width: 'clamp(170px, 28vw, 310px)',
+              height: 'auto',
+              objectFit: 'contain',
+              opacity: 0.92,
+            }}
+          />
+          <div style={{ width: 96, height: 2, borderRadius: 2, background: 'rgba(201,169,110,0.22)', overflow: 'hidden' }}>
+            <div style={{ width: '55%', height: '100%', background: '#c9a96e', borderRadius: 2 }} />
+          </div>
+          <span style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: '0.24em', textTransform: 'uppercase', color: 'rgba(201,169,110,0.85)' }}>
+            Style &middot; Comfort &middot; Confidence
+          </span>
+        </div>
+      </section>
+    );
+  }
+
   if (!visibleBanners.length) {
     return <StaticHero settings={settings} menEnabled={menEnabled} womenEnabled={womenEnabled} customSegments={customSegments} />;
   }
@@ -289,11 +298,13 @@ function HeroBanner({ banners, settings, menEnabled, womenEnabled, customSegment
         height: isMobile ? 'auto' : undefined,
         aspectRatio: isMobile ? 'auto' : '16/6.5',
         maxHeight: isMobile ? 'none' : 560,
-        minHeight: isMobile ? 'auto' : 420,
+        minHeight: isMobile ? 220 : 420,
       }}>
         {visibleBanners.map((ban, i) => {
           const bgImg = (isMobile && ban.mobile_image) ? ban.mobile_image : ban.desktop_image;
           const isActive = i === (current % visibleBanners.length);
+          const isImgReady = !bgImg || Boolean(loadedImgs[ban.id]);
+          const markLoaded = () => setLoadedImgs(prev => (prev[ban.id] ? prev : { ...prev, [ban.id]: true }));
           return (
             <div key={ban.id} style={{
               position: isMobile ? 'relative' : 'absolute',
@@ -304,12 +315,43 @@ function HeroBanner({ banners, settings, menEnabled, womenEnabled, customSegment
               pointerEvents: isActive ? 'auto' : 'none',
               width: '100%',
               height: isMobile ? 'auto' : '100%',
+              background: '#141412',
             }}>
+              {/* Brand logo shown cleanly behind uploaded banner until the image finishes loading */}
+              {bgImg && !ban.video_url && !isImgReady && (
+                <div style={{
+                  position: 'absolute',
+                  inset: 0,
+                  minHeight: isMobile ? 220 : undefined,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'radial-gradient(ellipse 65% 65% at 50% 45%, rgba(201,169,110,0.08) 0%, #141412 72%)',
+                  zIndex: 1,
+                }}>
+                  <img
+                    src="/logo-light.png"
+                    alt="Shri Ram Clothings"
+                    style={{ width: 'clamp(160px, 24vw, 260px)', height: 'auto', opacity: 0.85, objectFit: 'contain' }}
+                  />
+                </div>
+              )}
               {bgImg && !ban.video_url && (
                 <img
                   src={bgImg}
                   alt={ban.heading || 'Shri Ram Clothings'}
-                  style={{ width: '100%', height: '100%', objectFit: isMobile ? 'contain' : 'cover', objectPosition: ban.focal_point || 'center center', display: 'block', background: '#1a1a18' }}
+                  onLoad={markLoaded}
+                  onError={markLoaded}
+                  style={{
+                    width: '100%',
+                    height: isMobile ? (isImgReady ? 'auto' : 220) : '100%',
+                    objectFit: isMobile ? 'contain' : 'cover',
+                    objectPosition: ban.focal_point || 'center center',
+                    display: 'block',
+                    background: '#141412',
+                    opacity: isImgReady ? 1 : 0,
+                    transition: 'opacity 0.35s ease',
+                  }}
                   loading={i === 0 ? 'eager' : 'lazy'}
                 />
               )}
@@ -468,32 +510,19 @@ function BrandPromise() {
   );
 }
 
-// ── Category Promo Banner Cards (real product photography or branded logo card, zero AI images) ──
+// ── Category Promo Banner Cards (fixed curated aesthetic menswear photography matching site theme) ──
+const FIXED_PROMO_PHOTOS = {
+  shirts:  { src: '/images/promo-shirts.jpg',  pos: 'center 18%' },
+  tshirts: { src: '/images/promo-tshirts.jpg', pos: '55% 68%' },
+  jeans:   { src: '/images/promo-jeans.jpg',   pos: 'center center' },
+  popular: { src: '/images/promo-offers.jpg',  pos: 'center center' },
+  men:     { src: '/images/promo-shirts.jpg',  pos: 'center 18%' },
+  women:   { src: '/images/promo-women.jpg',   pos: 'center 18%' },
+  kurtis:  { src: '/images/promo-kurtis.jpg',  pos: 'center 18%' },
+};
+
 function CategoryPromoGrid({ menEnabled, womenEnabled, activeSegments = [] }) {
   const customSegments = activeSegments.filter(s => !s.is_core && s.show_on_home !== false);
-  const [cardImgs, setCardImgs] = useState({});
-
-  useEffect(() => {
-    const queries = [
-      ['men', '/products?limit=1&gender=men&sort=popular'],
-      ['shirts', '/products?limit=1&gender=men&category=shirts'],
-      ['tshirts', '/products?limit=1&gender=men&category=t-shirts'],
-      ['jeans', '/products?limit=1&gender=men&category=jeans'],
-      ...(womenEnabled ? [
-        ['women', '/products?limit=1&gender=women&sort=popular'],
-        ['kurtis', '/products?limit=1&gender=women&category=kurtis'],
-      ] : []),
-      ['popular', '/products?limit=1&sort=popular'],
-      ...customSegments.map(s => [s.slug, `/products?limit=1&gender=${encodeURIComponent(s.slug)}`]),
-    ];
-    Promise.all(
-      queries.map(([k, url]) =>
-        api.get(url)
-          .then(r => [k, r.data?.products?.[0]?.primary_image || r.data?.products?.[0]?.image_url || ''])
-          .catch(() => [k, ''])
-      )
-    ).then(entries => setCardImgs(Object.fromEntries(entries)));
-  }, [menEnabled, womenEnabled, customSegments.map(s => s.slug).join(',')]);
 
   const baseCards = menEnabled && !womenEnabled && customSegments.length === 0
     ? [
@@ -514,12 +543,17 @@ function CategoryPromoGrid({ menEnabled, womenEnabled, activeSegments = [] }) {
       if (c.forMen   && !menEnabled)   return false;
       if (c.forWomen && !womenEnabled) return false;
       return true;
-    }).map(c => ({ ...c, img: cardImgs[c.key] || '' })),
+    }).map(c => ({
+      ...c,
+      img: FIXED_PROMO_PHOTOS[c.key]?.src || '/images/promo-offers.jpg',
+      objPos: FIXED_PROMO_PHOTOS[c.key]?.pos || 'center center',
+    })),
     ...customSegments.map(seg => ({
       key: seg.slug,
       title: seg.label,
       to: `/shop?gender=${seg.slug}`,
-      img: cardImgs[seg.slug] || (seg.image_url && !String(seg.image_url).includes('/images/') ? seg.image_url : ''),
+      img: seg.image_url || '/images/promo-shirts.jpg',
+      objPos: 'center top',
     })),
   ];
 
@@ -534,26 +568,29 @@ function CategoryPromoGrid({ menEnabled, womenEnabled, activeSegments = [] }) {
               style={{
                 position: 'relative',
                 display: 'block',
+                width: '100%',
+                minWidth: 0,
                 borderRadius: 10,
                 overflow: 'hidden',
                 aspectRatio: '16 / 10',
-                minHeight: 165,
-                background: 'linear-gradient(135deg, #1a1a18 0%, #2b2722 100%)',
+                background: '#1a1a18',
                 textDecoration: 'none',
-                boxShadow: '0 4px 16px rgba(26,26,24,0.06)',
+                border: '1px solid rgba(26,26,24,0.08)',
+                boxShadow: '0 6px 20px rgba(26,26,24,0.08)',
               }}
             >
               {card.img ? (
                 <img
                   src={card.img}
                   alt={card.title}
-                  loading="lazy"
+                  loading="eager"
                   style={{
                     width: '100%',
                     height: '100%',
                     objectFit: 'cover',
-                    objectPosition: 'center top',
-                    transition: 'transform 0.5s ease',
+                    objectPosition: card.objPos || 'center center',
+                    display: 'block',
+                    transition: 'transform 0.55s cubic-bezier(0.22, 1, 0.36, 1)',
                   }}
                   onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.06)'}
                   onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}
@@ -579,16 +616,17 @@ function CategoryPromoGrid({ menEnabled, womenEnabled, activeSegments = [] }) {
               <div style={{
                 position: 'absolute',
                 inset: 0,
-                background: 'linear-gradient(90deg, rgba(24,22,20,0.82) 0%, rgba(24,22,20,0.42) 52%, transparent 100%)',
+                background: 'linear-gradient(95deg, rgba(18,17,15,0.82) 0%, rgba(18,17,15,0.44) 48%, rgba(18,17,15,0.08) 100%)',
                 pointerEvents: 'none',
               }} />
               <div style={{
                 position: 'absolute',
                 left: 20,
                 bottom: 20,
+                right: 16,
                 pointerEvents: 'none',
               }}>
-                <h3 style={{ fontSize: 20, fontWeight: 600, color: '#ffffff', marginBottom: 6, lineHeight: 1.15 }}>
+                <h3 style={{ fontSize: 19, fontWeight: 700, color: '#ffffff', marginBottom: 6, lineHeight: 1.15, textShadow: '0 2px 8px rgba(0,0,0,0.45)' }}>
                   {card.title}
                 </h3>
                 <span style={{
@@ -596,9 +634,9 @@ function CategoryPromoGrid({ menEnabled, womenEnabled, activeSegments = [] }) {
                   alignItems: 'center',
                   gap: 6,
                   fontSize: 12.5,
-                  fontWeight: 500,
-                  color: '#f5f0e8',
-                  borderBottom: '1px solid rgba(255,255,255,0.65)',
+                  fontWeight: 600,
+                  color: '#e5d4b3',
+                  borderBottom: '1px solid rgba(201,169,110,0.72)',
                   paddingBottom: 2,
                 }}>
                   Shop Now <ArrowRight size={12} />
@@ -1391,6 +1429,7 @@ export default function Home() {
   const isDraftPreview = searchParams.get('preview') === 'draft';
   const { settings, activeSegments, menEnabled, womenEnabled } = useSiteSettings();
   const [banners, setBanners]             = useState([]);
+  const [bannersLoading, setBannersLoading] = useState(true);
   const [midBanners, setMidBanners]       = useState([]);
   const [sections, setSections]           = useState([]);
   const [reels, setReels]                 = useState([]);
@@ -1401,14 +1440,18 @@ export default function Home() {
   useEffect(() => {
     const sid = getGuestSessionId();
     const secUrl = isDraftPreview ? '/homepage/sections?preview=draft' : '/homepage/sections';
+    setBannersLoading(true);
+    api.get('/homepage/banners')
+      .then(b => setBanners(b.data || []))
+      .catch(() => setBanners([]))
+      .finally(() => setBannersLoading(false));
+
     Promise.all([
-      api.get('/homepage/banners').catch(() => ({ data: [] })),
       api.get('/homepage/mid-banners').catch(() => ({ data: [] })),
       api.get(secUrl).catch(() => ({ data: [] })),
       api.get('/homepage/reels').catch(() => ({ data: [] })),
       api.get('/recommendations/personalized?limit=8', { headers: { 'X-Session-Id': sid } }).catch(() => ({ data: null })),
-    ]).then(([b, mb, s, r, p]) => {
-      setBanners(b.data || []);
+    ]).then(([mb, s, r, p]) => {
       setMidBanners(mb.data || []);
       setSections(s.data || []);
       setReels(r.data || []);
@@ -1517,8 +1560,8 @@ export default function Home() {
         </div>
       )}
 
-      {/* Reference Hero */}
-      <HeroBanner banners={banners} settings={settings} menEnabled={menEnabled} womenEnabled={womenEnabled} customSegments={customSegments} />
+      {/* Reference Hero — shows Brand Logo during loading, then admin-uploaded banners */}
+      <HeroBanner banners={banners} loading={bannersLoading} settings={settings} menEnabled={menEnabled} womenEnabled={womenEnabled} customSegments={customSegments} />
 
       {/* Reference 4-Pillar Trust Strip */}
       <BrandPromise />

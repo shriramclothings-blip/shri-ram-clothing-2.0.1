@@ -2,8 +2,9 @@ import { useState, useEffect } from 'react';
 import { Link2, Copy, Check, BarChart2, ExternalLink, X } from 'lucide-react';
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
+import { getBackendConfig } from '../../../config/apiConfig';
 
-const BACKEND = import.meta.env.VITE_API_URL?.replace('/api','') || 'http://localhost:5000';
+const BACKEND = getBackendConfig().url;
 
 function CopyBtn({ text, label='Copy Link' }) {
   const [copied, setCopied] = useState(false);

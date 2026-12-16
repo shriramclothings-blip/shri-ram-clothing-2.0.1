@@ -2,8 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link2, Plus, X, Copy, Check, BarChart2, ToggleLeft, ToggleRight, Trash2, QrCode } from 'lucide-react';
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
+import { getBackendConfig } from '../../../config/apiConfig';
 
-const BACKEND = import.meta.env.VITE_API_URL?.replace('/api','') || 'http://localhost:5000';
+const BACKEND = getBackendConfig().url;
 const inp = (e={}) => ({ width:'100%', padding:'8px 12px', fontSize:13, border:'1.5px solid #e5e7eb', borderRadius:8, outline:'none', fontFamily:'inherit', color:'#111827', background:'#fff', boxSizing:'border-box', ...e });
 
 function CopyBtn({ text }) {

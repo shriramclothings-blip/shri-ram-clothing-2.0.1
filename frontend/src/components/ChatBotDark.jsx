@@ -3,8 +3,9 @@ import { useState, useRef, useEffect } from 'react';
 import { X, Send, Package, Edit3, RefreshCw, TrendingUp, MapPin, ChevronRight, Paperclip } from 'lucide-react';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
+import { getApiUrl } from '../config/apiConfig';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const API_URL = getApiUrl();
 
 // Dark Product Card for Carousel
 const DarkProductCard = ({ product }) => {

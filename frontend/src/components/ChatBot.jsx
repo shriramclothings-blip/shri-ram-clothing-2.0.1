@@ -2,8 +2,9 @@ import { useState, useRef, useEffect } from 'react';
 import { X, Send, Sparkles, ShoppingBag, Package, ExternalLink, Star, ChevronRight, MapPin, Edit3, RefreshCw, TrendingUp, CheckCircle, Mail } from 'lucide-react';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
+import { getApiUrl } from '../config/apiConfig';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const API_URL = getApiUrl();
 
 // AI Avatar Component - Elegant animated assistant
 const AIAvatar = ({ isTyping }) => (

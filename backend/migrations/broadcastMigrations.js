@@ -46,6 +46,8 @@ function makeDirectPool(url) {
 // ── The migrations to broadcast to every database ──────────────────────────────
 const BROADCAST_MIGRATIONS = [
   'ensure_fashion_tables_all_dbs.sql',
+  'upgrade_size_management_system.sql',
+  'relax_variant_size_constraint.sql',
 ];
 
 async function runSqlOnPool(sql, dbPool, label) {
