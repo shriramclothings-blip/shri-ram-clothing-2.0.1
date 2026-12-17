@@ -4,11 +4,14 @@
  * and notifies the live website backend (/api/pos-releases/ci-publish) so every
  * online POS device receives Check -> Download -> Update App immediately.
  */
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
-const { execFileSync, execSync } = require('child_process');
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import { execFileSync, execSync } from 'child_process';
+import { fileURLToPath } from 'url';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const ROOT = path.join(__dirname, '..');
 const REPO_ROOT = path.join(ROOT, '..');
 const RELEASE_DIR = path.join(ROOT, 'release');
