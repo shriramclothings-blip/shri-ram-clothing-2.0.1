@@ -28,12 +28,18 @@ router.post('/instances/:instanceName/disconnect', auth, requireRole('admin', 's
 // Reset instance (clear session)
 router.post('/instances/:instanceName/reset', auth, requireRole('admin', 'super_admin'), whatsappController.resetInstance);
 
+// Promote any connected instance as System Default
+router.post('/instances/:instanceName/set-default', auth, requireRole('admin', 'super_admin'), whatsappController.setDefaultInstance);
+
 // ═══════════════════════════════════════════════════════════════
 // Messaging Routes
 // ═══════════════════════════════════════════════════════════════
 
 // Send manual message
 router.post('/send', auth, requireRole('admin', 'super_admin'), whatsappController.sendMessage);
+
+// Test WhatsApp connectivity & real send
+router.post('/test', auth, requireRole('admin', 'super_admin'), whatsappController.testConnection);
 
 // Send template message
 router.post('/send-template', auth, requireRole('admin', 'super_admin'), whatsappController.sendTemplateMessage);

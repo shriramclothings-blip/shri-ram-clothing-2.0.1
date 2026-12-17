@@ -862,7 +862,14 @@ const checkoutSale = async (req, res) => {
     });
 
     // Optional instant Email / WhatsApp invoice delivery (non-blocking response status included)
-    const commStatus = { email: false, whatsapp: false };
+    const commStatus = {
+      email: false,
+      whatsapp: false,
+      whatsapp_error: null,
+      whatsapp_mode_used: null,
+      whatsapp_sender_phone: null,
+      wa_me_url: null,
+    };
     if ((req.body.send_email && out.finalEmail) || (req.body.send_whatsapp && out.finalPhone)) {
       try {
         const { pdfBuffer } = await (async () => {
@@ -886,11 +893,39 @@ const checkoutSale = async (req, res) => {
           ).catch(() => false);
         }
         if (req.body.send_whatsapp && out.finalPhone) {
-          const waMsg = `Namaste *${finalOrder.full_name}*! Thank you for shopping at *Shri Ram Clothings*.\n🧾 Invoice: *${finalOrder.invoice_number}*\nOrder: *${finalOrder.order_id}*\nAmount Paid: *₹${Number(finalOrder.total).toLocaleString('en-IN')}*\nView Invoice: ${finalOrder.invoice_qr_data || baseUrl}`;
-          const waRes = await whatsappService.sendDocument(out.finalPhone, pdfBuffer, `Invoice_${finalOrder.invoice_number}.pdf`, waMsg).catch(() => null);
-          commStatus.whatsapp = Boolean(waRes);
+          const devCtx = resolvePosDeviceWaContext(req);
+          const formattedPhone = whatsappService.formatPhoneNumber(out.finalPhone);
+          const waMsg = `Namaste *${finalOrder.full_name}*! Thank you for shopping at *Shri Ram Clothings*.\n🧾 Invoice: *${finalOrder.invoice_number}*\nOrder: *${finalOrder.order_id}*\nAmount Paid: *₹${Number(finalOrder.total).toLocaleString('en-IN')}*\nDownload Invoice PDF: ${finalOrder.invoice_qr_data || baseUrl}`;
+          commStatus.wa_me_url = formattedPhone ? `https://wa.me/${formattedPhone}?text=${encodeURIComponent(waMsg)}` : null;
+          try {
+            const waRes = await whatsappService.sendDocument(
+              out.finalPhone,
+              pdfBuffer,
+              `Invoice_${finalOrder.invoice_number}.pdf`,
+              waMsg,
+              {
+                deviceInstanceName: devCtx.deviceInstanceName,
+                mode: req.body.whatsapp_mode || devCtx.mode,
+                recipientName: finalOrder.full_name || '',
+                metadata: {
+                  order_id: finalOrder.order_id,
+                  bill_no: out.sale.bill_no,
+                  source: 'pos_checkout',
+                  device_code: devCtx.deviceCode,
+                },
+              }
+            );
+            commStatus.whatsapp = Boolean(waRes?.success);
+            commStatus.whatsapp_mode_used = waRes?.modeUsed || null;
+            commStatus.whatsapp_sender_phone = waRes?.senderPhone || null;
+          } catch (waErr) {
+            commStatus.whatsapp = false;
+            commStatus.whatsapp_error = waErr.message;
+            console.warn('[POS checkout WhatsApp failed]', waErr.message);
+          }
         }
       } catch (commErr) {
+        commStatus.whatsapp_error = commErr.message;
         console.warn('[POS checkout comm]', commErr.message);
       }
     }
@@ -1122,28 +1157,74 @@ const sendInvoiceEmail = async (req, res) => {
 };
 
 const sendInvoiceWhatsapp = async (req, res) => {
+  let targetPhone = '';
+  let caption = '';
+  let waMeUrl = null;
+  let invoiceNumber = '';
   try {
     const dbOrderId = await resolveOrderDbId(req.params.orderId);
     await ensureOrderInvoiceReady(dbOrderId);
     const oRes = await pool.query('SELECT * FROM src_orders WHERE id=$1', [dbOrderId]);
     if (!oRes.rows.length) return res.status(404).json({ message: 'Order not found' });
     const order = oRes.rows[0];
-    const targetPhone = req.body.phone || order.mobile;
+    targetPhone = String(req.body.phone || order.mobile || '').trim();
     if (!targetPhone || targetPhone === 'Counter Sale') {
       return res.status(400).json({ message: 'Valid customer WhatsApp number is required' });
     }
 
-    const { doc, invoiceNumber } = await generateInvoicePDF(dbOrderId);
+    const { doc, invoiceNumber: genInvNo } = await generateInvoicePDF(dbOrderId);
+    invoiceNumber = genInvNo;
     const chunks = [];
     doc.on('data', c => chunks.push(c));
     await new Promise((r, j) => { doc.on('end', r); doc.on('error', j); doc.end(); });
     const pdfBuffer = Buffer.concat(chunks);
 
-    const caption = `Namaste *${order.full_name}*! Thank you for shopping with *Shri Ram Clothings*.\n🧾 Invoice: *${invoiceNumber}*\nOrder ID: *${order.order_id}*\nTotal Paid: *₹${Number(order.total).toLocaleString('en-IN')}*\nDownload: ${order.invoice_qr_data || getSiteUrl()}`;
-    const result = await whatsappService.sendDocument(targetPhone, pdfBuffer, `Invoice_${invoiceNumber}.pdf`, caption);
-    res.json({ sent: true, phone: targetPhone, invoice_number: invoiceNumber, provider_result: result });
+    const viewUrl = order.invoice_qr_data || (order.invoice_token ? `${getSiteUrl()}/invoice/${order.invoice_token}` : getSiteUrl());
+    caption = `Namaste *${order.full_name}*! Thank you for shopping with *Shri Ram Clothings*.\n🧾 Invoice: *${invoiceNumber}*\nOrder ID: *${order.order_id}*\nTotal Paid: *₹${Number(order.total).toLocaleString('en-IN')}*\nDownload Invoice PDF: ${viewUrl}`;
+
+    const formatted = whatsappService.formatPhoneNumber(targetPhone);
+    waMeUrl = formatted ? `https://wa.me/${formatted}?text=${encodeURIComponent(caption)}` : null;
+
+    const devCtx = resolvePosDeviceWaContext(req);
+    const mode = req.body.whatsapp_mode || devCtx.mode || 'auto_fallback';
+
+    const result = await whatsappService.sendDocument(
+      targetPhone,
+      pdfBuffer,
+      `Invoice_${invoiceNumber}.pdf`,
+      caption,
+      {
+        deviceInstanceName: devCtx.deviceInstanceName,
+        mode,
+        recipientName: order.full_name || '',
+        metadata: {
+          order_id: order.order_id,
+          invoice_number: invoiceNumber,
+          source: 'pos_manual_whatsapp',
+          device_code: devCtx.deviceCode,
+        },
+      }
+    );
+
+    res.json({
+      sent: true,
+      phone: targetPhone,
+      invoice_number: invoiceNumber,
+      mode_used: result.modeUsed,
+      sender_instance: result.instanceName,
+      sender_phone: result.senderPhone,
+      wa_me_url: waMeUrl,
+      message: `Invoice PDF sent via ${result.modeUsed === 'device_own' ? 'POS Device WhatsApp' : 'System WhatsApp'} (+${result.senderPhone || result.instanceName})`,
+      provider_result: result,
+    });
   } catch (err) {
-    res.status(err.status || 500).json({ message: err.message });
+    res.status(err.status || 500).json({
+      sent: false,
+      message: err.message,
+      code: err.code || null,
+      invoice_number: invoiceNumber || null,
+      wa_me_url: waMeUrl,
+    });
   }
 };
 
@@ -1777,6 +1858,227 @@ const getActivityLogs = async (req, res) => {
   }
 };
 
+// ─── 13. Dual-Mode POS WhatsApp (Per-Device QR + System Server Fallback) ──────
+function resolvePosDeviceWaContext(req) {
+  const dev = req.posDevice || null;
+  const rawCode = dev?.device_code || req.headers['x-pos-device-code'] || req.body?.device_code || req.query?.device_code || '';
+  const cleanCode = String(rawCode).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+  const deviceInstanceName = dev?.wa_instance_name || (cleanCode ? `pos-${cleanCode}` : (req.user?.id ? `pos-user-${req.user.id}` : null));
+  const mode = ['device_own', 'system_default', 'auto_fallback'].includes(dev?.wa_mode)
+    ? dev.wa_mode
+    : 'auto_fallback';
+  return {
+    device: dev,
+    deviceCode: dev?.device_code || rawCode || null,
+    deviceInstanceName,
+    mode,
+    autoSendInvoice: Boolean(dev?.wa_auto_send_invoice),
+    customFooter: dev?.wa_custom_footer || '',
+  };
+}
+
+const getPosWhatsappStatus = async (req, res) => {
+  try {
+    const ctx = resolvePosDeviceWaContext(req);
+    const sysName = whatsappService.getSystemDefaultInstance() || process.env.WA_DEFAULT_INSTANCE || 'default';
+    const [devStatusRes, sysStatusRes] = await Promise.all([
+      ctx.deviceInstanceName ? whatsappService.getInstanceStatus(ctx.deviceInstanceName) : Promise.resolve({ instance: null }),
+      whatsappService.getInstanceStatus(sysName),
+    ]);
+
+    const sysConnected = sysStatusRes?.instance?.status === 'connected';
+    const devConnected = devStatusRes?.instance?.status === 'connected';
+
+    res.json({
+      success: true,
+      device_code: ctx.deviceCode,
+      device_instance_name: ctx.deviceInstanceName,
+      system_instance_name: sysName,
+      preferences: {
+        wa_mode: ctx.mode,
+        wa_auto_send_invoice: ctx.autoSendInvoice,
+        wa_custom_footer: ctx.customFooter,
+      },
+      device_whatsapp: devStatusRes?.instance || {
+        name: ctx.deviceInstanceName,
+        status: 'disconnected',
+        phoneNumber: null,
+        qrCode: null,
+        isActive: false,
+      },
+      system_whatsapp: {
+        name: sysName,
+        status: sysStatusRes?.instance?.status || 'disconnected',
+        phoneNumber: sysStatusRes?.instance?.phoneNumber || null,
+        readyForMessages: Boolean(sysStatusRes?.instance?.readyForMessages),
+        lastError: sysStatusRes?.instance?.lastError || null,
+      },
+      effective_ready:
+        ctx.mode === 'device_own'
+          ? devConnected
+          : ctx.mode === 'system_default'
+          ? sysConnected
+          : devConnected || sysConnected,
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const connectPosDeviceWhatsapp = async (req, res) => {
+  try {
+    const ctx = resolvePosDeviceWaContext(req);
+    if (!ctx.deviceInstanceName) {
+      return res.status(400).json({ message: 'POS Device identifier is required to generate a device WhatsApp QR.' });
+    }
+    const result = await whatsappService.createInstance(ctx.deviceInstanceName, {
+      instanceType: 'pos_device',
+      deviceCode: ctx.deviceCode,
+      storeId: ctx.device?.store_id || null,
+      counterId: ctx.device?.counter_id || null,
+      ownerName: ctx.device?.device_name || req.user?.name || 'POS Terminal',
+    });
+    if (ctx.device?.id) {
+      await pool.query(
+        'UPDATE src_pos_devices SET wa_instance_name = $1, updated_at = NOW() WHERE id = $2',
+        [ctx.deviceInstanceName, ctx.device.id]
+      ).catch(() => {});
+    }
+    const st = await whatsappService.getInstanceStatus(ctx.deviceInstanceName);
+    res.json({ ...result, instance: st.instance });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const resetPosDeviceWhatsapp = async (req, res) => {
+  try {
+    const ctx = resolvePosDeviceWaContext(req);
+    if (!ctx.deviceInstanceName) {
+      return res.status(400).json({ message: 'POS Device identifier is required.' });
+    }
+    await whatsappService.createInstance(ctx.deviceInstanceName, {
+      instanceType: 'pos_device',
+      deviceCode: ctx.deviceCode,
+      storeId: ctx.device?.store_id || null,
+      counterId: ctx.device?.counter_id || null,
+      ownerName: ctx.device?.device_name || req.user?.name || 'POS Terminal',
+    }).catch(() => {});
+    const result = await whatsappService.resetInstance(ctx.deviceInstanceName);
+    if (ctx.device?.id) {
+      await pool.query(
+        'UPDATE src_pos_devices SET wa_instance_name = $1, updated_at = NOW() WHERE id = $2',
+        [ctx.deviceInstanceName, ctx.device.id]
+      ).catch(() => {});
+    }
+    res.json({ ...result, device_instance_name: ctx.deviceInstanceName });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const disconnectPosDeviceWhatsapp = async (req, res) => {
+  try {
+    const ctx = resolvePosDeviceWaContext(req);
+    if (!ctx.deviceInstanceName) {
+      return res.status(400).json({ message: 'POS Device identifier is required.' });
+    }
+    const result = await whatsappService.disconnectInstance(ctx.deviceInstanceName);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const updatePosWhatsappPreferences = async (req, res) => {
+  try {
+    const ctx = resolvePosDeviceWaContext(req);
+    const { wa_mode, wa_auto_send_invoice, wa_custom_footer } = req.body;
+    const validMode = ['device_own', 'system_default', 'auto_fallback'].includes(wa_mode) ? wa_mode : ctx.mode;
+
+    if (ctx.device?.id) {
+      await pool.query(
+        `UPDATE src_pos_devices
+         SET wa_mode = $1,
+             wa_auto_send_invoice = COALESCE($2, wa_auto_send_invoice),
+             wa_custom_footer = COALESCE($3, wa_custom_footer),
+             wa_instance_name = COALESCE(wa_instance_name, $4),
+             updated_at = NOW()
+         WHERE id = $5`,
+        [
+          validMode,
+          wa_auto_send_invoice !== undefined ? Boolean(wa_auto_send_invoice) : null,
+          wa_custom_footer !== undefined ? String(wa_custom_footer) : null,
+          ctx.deviceInstanceName,
+          ctx.device.id,
+        ]
+      );
+      ctx.device.wa_mode = validMode;
+      if (wa_auto_send_invoice !== undefined) ctx.device.wa_auto_send_invoice = Boolean(wa_auto_send_invoice);
+    }
+
+    res.json({
+      success: true,
+      preferences: {
+        wa_mode: validMode,
+        wa_auto_send_invoice: wa_auto_send_invoice !== undefined ? Boolean(wa_auto_send_invoice) : ctx.autoSendInvoice,
+        wa_custom_footer: wa_custom_footer !== undefined ? String(wa_custom_footer) : ctx.customFooter,
+      },
+      message: `WhatsApp delivery mode updated to "${validMode.replace('_', ' ')}".`,
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const testPosWhatsappSend = async (req, res) => {
+  try {
+    const ctx = resolvePosDeviceWaContext(req);
+    const { phone, mode, message } = req.body;
+    if (!phone) return res.status(400).json({ message: 'Test recipient phone number is required.' });
+    const useMode = mode || ctx.mode || 'auto_fallback';
+    const text = String(message || '').trim() || `✅ *Shri Ram Clothings POS — WhatsApp Test*\nTerminal: *${ctx.deviceCode || 'Counter POS'}*\nMode: *${useMode}*\nStatus: Online & ready for Invoice PDFs!\n🕒 ${new Date().toLocaleString('en-IN')}`;
+
+    const result = await whatsappService.sendText(phone, text, {
+      deviceInstanceName: ctx.deviceInstanceName,
+      mode: useMode,
+      messageType: 'pos_connectivity_test',
+      metadata: { device_code: ctx.deviceCode, triggered_by: req.user?.id || null },
+    });
+    res.json({
+      success: true,
+      message: `Test sent successfully via ${result.modeUsed === 'device_own' ? 'Device QR WhatsApp' : 'System WhatsApp'} (+${result.senderPhone || result.instanceName})`,
+      data: result,
+    });
+  } catch (err) {
+    res.status(err.status || 500).json({
+      success: false,
+      message: err.message,
+      code: err.code || null,
+    });
+  }
+};
+
+const getPosWhatsappLogs = async (req, res) => {
+  try {
+    const ctx = resolvePosDeviceWaContext(req);
+    const r = await pool.query(
+      `SELECT l.id, l.message_type, l.recipient_phone, l.recipient_name, l.message_content,
+              l.status, l.error_message, l.sent_at, l.delivered_at, l.read_at, l.failed_at, l.created_at,
+              l.metadata, i.instance_name, i.phone_number AS sender_phone, i.instance_type
+       FROM wa_message_logs l
+       LEFT JOIN wa_instances i ON i.id = l.instance_id
+       WHERE ($1::text IS NULL OR i.instance_name = $1 OR i.instance_name = 'default' OR l.metadata->>'device_code' = $2)
+       ORDER BY l.created_at DESC
+       LIMIT 60`,
+      [ctx.deviceInstanceName || null, ctx.deviceCode || null]
+    );
+    res.json({ success: true, logs: r.rows });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
 module.exports = {
   getDashboard,
   getCatalog,
@@ -1800,4 +2102,11 @@ module.exports = {
   getSettings,
   updateStoreCounterAddress,
   getActivityLogs,
+  getPosWhatsappStatus,
+  connectPosDeviceWhatsapp,
+  resetPosDeviceWhatsapp,
+  disconnectPosDeviceWhatsapp,
+  updatePosWhatsappPreferences,
+  testPosWhatsappSend,
+  getPosWhatsappLogs,
 };

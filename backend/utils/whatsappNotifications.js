@@ -442,6 +442,16 @@ async function sendBulkPromotional(templateName, targetAudience = {}, variables 
     }
 }
 
+async function sendWhatsAppMessage(phone, message, options = {}) {
+    const whatsappService = getWhatsAppService();
+    return whatsappService.sendText(phone, message, options);
+}
+
+async function sendWhatsAppDocument(phone, pdfBuffer, fileName, caption = '', options = {}) {
+    const whatsappService = getWhatsAppService();
+    return whatsappService.sendDocument(phone, pdfBuffer, fileName, caption, options);
+}
+
 module.exports = {
     sendOrderConfirmation,
     sendOrderShipped,
@@ -450,6 +460,8 @@ module.exports = {
     sendLoginAlert,
     sendPromotionalMessage,
     sendBulkPromotional,
+    sendWhatsAppMessage,
+    sendWhatsAppDocument,
     isWhatsAppEnabled,
     getUserPhone
 };

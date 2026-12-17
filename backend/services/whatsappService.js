@@ -60,8 +60,12 @@ class WhatsAppService {
             
             this.initialized = true;
             console.log('✅ WhatsApp Service timers started');
-            // Give DB pool 5 s to settle before restoring sessions
-            setTimeout(() => this.restoreSessionsFromDB(), 5000);
+            // Give DB pool 5 s to settle before restoring sessions unless disabled for isolated tests
+            if (process.env.WA_NO_AUTOCONNECT !== '1' && process.env.NODE_ENV !== 'test') {
+                setTimeout(() => this.restoreSessionsFromDB(), 5000);
+            } else {
+                console.log('⏸️  WhatsApp auto-connect skipped (WA_NO_AUTOCONNECT/test mode)');
+            }
         } catch (err) {
             console.error('⚠️ WhatsApp Service init error (non-fatal):', err.message);
         }
@@ -108,49 +112,64 @@ class WhatsAppService {
     // Instance lifecycle
     // ─────────────────────────────────────────────────────────────────────────
 
-    async createInstance(instanceName) {
+    async createInstance(instanceName, meta = {}) {
         try {
             if (this.instances.has(instanceName)) {
                 const inst = this.instances.get(instanceName);
-                // If already connected, just return success
                 if (inst.state === 'connected') {
                     console.log(`⚠️  Instance ${instanceName} already connected — skipping`);
-                    return { success: false, message: 'Instance already connected' };
+                    return {
+                        success: true,
+                        alreadyConnected: true,
+                        instanceName,
+                        phoneNumber: inst.phoneNumber,
+                        message: 'WhatsApp instance already connected',
+                    };
                 }
-                // If in-memory but NOT connected (stuck), remove it and recreate
                 console.log(`♻️  Instance ${instanceName} in memory but not connected (state: ${inst.state}) — removing and recreating`);
                 try { inst.socket?.end(undefined); } catch (_) {}
                 this.instances.delete(instanceName);
             }
 
-            // Upsert DB row
-            const existing = await pool.query(
-                'SELECT id FROM wa_instances WHERE instance_name = $1',
-                [instanceName]
-            );
-            if (existing.rows.length === 0) {
-                await pool.query(
-                    `INSERT INTO wa_instances (instance_name, status)
-                     VALUES ($1, 'connecting')`,
-                    [instanceName]
-                );
-            } else {
-                await pool.query(
-                    `UPDATE wa_instances
-                     SET status = 'connecting', updated_at = CURRENT_TIMESTAMP
-                     WHERE instance_name = $1`,
-                    [instanceName]
-                );
-            }
+            const instType = meta.instanceType || (String(instanceName).startsWith('pos-') ? 'pos_device' : 'system');
+            const deviceCode = meta.deviceCode || (String(instanceName).startsWith('pos-') ? String(instanceName).slice(4) : null);
+            const storeId = meta.storeId || null;
+            const counterId = meta.counterId || null;
+            const ownerName = meta.ownerName || null;
 
-            // ── Auth state: DB-only (no filesystem backup) ───────────────────
-            // useDatabaseAuthState stores each key individually on every write.
-            // No monolithic JSON blob = no corruption = no Bad MAC loops.
+            await pool.query(
+                `INSERT INTO wa_instances (instance_name, status, is_active, is_default, instance_type, device_code, store_id, counter_id, owner_name, last_error, updated_at)
+                 VALUES ($1, 'connecting', TRUE, $2, $3, $4, $5, $6, $7, NULL, CURRENT_TIMESTAMP)
+                 ON CONFLICT (instance_name) DO UPDATE SET
+                   status = 'connecting',
+                   is_active = TRUE,
+                   instance_type = COALESCE(EXCLUDED.instance_type, wa_instances.instance_type),
+                   device_code = COALESCE(EXCLUDED.device_code, wa_instances.device_code),
+                   store_id = COALESCE(EXCLUDED.store_id, wa_instances.store_id),
+                   counter_id = COALESCE(EXCLUDED.counter_id, wa_instances.counter_id),
+                   owner_name = COALESCE(EXCLUDED.owner_name, wa_instances.owner_name),
+                   last_error = NULL,
+                   updated_at = CURRENT_TIMESTAMP`,
+                [instanceName, instanceName === 'default', instType, deviceCode, storeId, counterId, ownerName]
+            );
+
+            // ── Auth state: DB-only with serialized writes ───────────────────
             const dbAuth = await useDatabaseAuthState(instanceName);
 
-            // Fetch latest WA Web version from Baileys
-            const { version, isLatest } = await fetchLatestBaileysVersion();
-            console.log(`📋 Using WA Web version: ${version.join('.')} (isLatest: ${isLatest})`);
+            // Fetch latest WA Web version with resilient fallback if remote fetch fails
+            let version = [2, 3000, 1020608152];
+            try {
+                const fetched = await Promise.race([
+                    fetchLatestBaileysVersion(),
+                    new Promise((_, rej) => setTimeout(() => rej(new Error('version fetch timeout')), 6000)),
+                ]);
+                if (Array.isArray(fetched?.version)) {
+                    version = fetched.version;
+                    console.log(`📋 Using WA Web version: ${version.join('.')} (isLatest: ${fetched.isLatest})`);
+                }
+            } catch (vErr) {
+                console.warn(`⚠️ [${instanceName}] fetchLatestBaileysVersion fallback (${vErr.message}): ${version.join('.')}`);
+            }
 
             console.log(`🔧 Creating WhatsApp socket for ${instanceName}…`);
 
@@ -204,43 +223,29 @@ class WhatsAppService {
 
             // Register in memory BEFORE attaching event listeners
             this.instances.set(instanceName, {
-                socket:      sock,
-                dbAuth,                 // DB-backed auth state
-                state:       'connecting',
-                qr:          null,
-                phoneNumber: null,
-                connectedAt: null,
-                lastError:   null,
-                badMacCount: 0
+                socket:           sock,
+                dbAuth,
+                state:            'connecting',
+                readyForMessages: false,
+                qr:               null,
+                phoneNumber:      null,
+                connectedAt:      null,
+                lastError:        null,
+                badMacCount:      0
             });
 
             console.log(`✅ WhatsApp socket created for ${instanceName}`);
-            console.log(`🔌 Socket methods available: ${Object.keys(sock).filter(k => typeof sock[k] === 'function').slice(0, 10).join(', ')}...`);
-            console.log(`📢 Socket events available: ${sock.ev ? 'YES' : 'NO'}`);
 
-            sock.ev.on('connection.update', update => {
-                console.log(`🎯 [${instanceName}] connection.update fired with keys: ${Object.keys(update).join(', ')}`);
-                this.handleConnectionUpdate(instanceName, update);
-            });
-            
-            // Catch WebSocket errors before they crash
-            sock.ev.on('connection.update', async (update) => {
+            sock.ev.on('connection.update', (update) => {
                 if (update.lastDisconnect?.error) {
                     const error = update.lastDisconnect.error;
                     console.log(`⚠️  [${instanceName}] Connection error details:`, {
                         name: error.name,
                         message: error.message,
                         code: error.output?.statusCode,
-                        payload: error.output?.payload
                     });
                 }
-                
-                // If connection opens, wait a bit before processing messages
-                if (update.connection === 'open') {
-                    console.log(`⏳ [${instanceName}] Connection opened, waiting for initialization...`);
-                    await delay(3000); // Give time for signal key exchange
-                    console.log(`✅ [${instanceName}] Ready to process messages`);
-                }
+                this.handleConnectionUpdate(instanceName, update);
             });
             
             sock.ev.on('error', async err => {
@@ -377,15 +382,19 @@ class WhatsAppService {
                 console.log(`✅✅✅ WhatsApp CONNECTED: ${instanceName} ✅✅✅`);
                 this.reconnectAttempts.delete(instanceName);
 
-                instance.state       = 'connected';
-                instance.connectedAt = new Date();
-                instance.qr          = null;
-                instance.lastError   = null;
+                instance.state            = 'connected';
+                instance.connectedAt      = new Date();
+                instance.qr               = null;
+                instance.lastError        = null;
+                instance.readyForMessages = false;
 
-                const phoneNumber    = instance.socket.user?.id?.split(':')[0] || null;
+                const phoneNumber    = instance.socket.user?.id?.split(':')[0]?.split('@')[0] || null;
                 instance.phoneNumber = phoneNumber;
 
                 console.log(`📞 Phone number: ${phoneNumber}`);
+
+                // Persist credentials cleanly upon link completion
+                try { await instance.dbAuth.saveCreds(); } catch (_) {}
 
                 await pool.query(
                     `UPDATE wa_instances
@@ -393,12 +402,23 @@ class WhatsAppService {
                          phone_number        = $1,
                          connected_at        = CURRENT_TIMESTAMP,
                          qr_code             = NULL,
+                         last_error          = NULL,
                          session_restored_at = CURRENT_TIMESTAMP,
                          updated_at          = CURRENT_TIMESTAMP
                      WHERE instance_name     = $2`,
                     [phoneNumber, instanceName]
                 );
                 console.log(`💾 DB updated — ${instanceName} CONNECTED`);
+
+                // Allow Signal pre-keys 1.5s to settle before marking readyForMessages
+                setTimeout(() => {
+                    const liveInst = this.instances.get(instanceName);
+                    if (liveInst && liveInst.state === 'connected') {
+                        liveInst.readyForMessages = true;
+                        console.log(`🚀 [${instanceName}] Socket ready for outbound messaging & PDF documents`);
+                        this.processQueue().catch(() => {});
+                    }
+                }, 1500);
             }
 
             // ── Disconnected ──────────────────────────────────────────────────
@@ -416,14 +436,42 @@ class WhatsAppService {
                 });
 
                 instance.lastError = `Disconnected: ${errorMessage} (code: ${statusCode ?? 'N/A'})`;
+                pool.query(
+                    'UPDATE wa_instances SET last_error = $1, updated_at = CURRENT_TIMESTAMP WHERE instance_name = $2',
+                    [instance.lastError, instanceName]
+                ).catch(() => {});
 
                 // Hard-reject — session invalid, needs fresh QR
                 // 405 = WA server rejected the connection (outdated version or IP issue)
-                const HARD_REJECT = [401, 403, 405, 428, 440];
+                // NOTE: 440 = Stream Errored (conflict — another server/instance holds this session);
+                // NEVER wipe session_data on 440 so Render zero-downtime deploys preserve pairing!
+                const HARD_REJECT = [401, 403, 405, 428];
                 // Transient — safe to retry
                 // 515 is "restart required" but if we're still in QR phase (no keys saved yet),
                 // treat it as a hard reject to avoid infinite reconnect loops.
                 const TRANSIENT   = [500, 503];
+
+                if (statusCode === 440) {
+                    const msg = 'Session active on another server instance (code 440) — session preserved cleanly.';
+                    console.warn(`⚠️  [${instanceName}] ${msg}`);
+                    instance.state = 'disconnected';
+                    instance.lastError = msg;
+                    if (instance.socket) {
+                        try { instance.socket.end(undefined); } catch (_) {}
+                    }
+                    this.instances.delete(instanceName);
+                    this.reconnectAttempts.delete(instanceName);
+                    await pool.query(
+                        `UPDATE wa_instances
+                         SET status = 'disconnected',
+                             last_error = $1,
+                             disconnected_at = CURRENT_TIMESTAMP,
+                             updated_at = CURRENT_TIMESTAMP
+                         WHERE instance_name = $2`,
+                        [msg, instanceName]
+                    ).catch(() => {});
+                    return;
+                }
 
                 if (HARD_REJECT.includes(statusCode) || !shouldReconnect) {
                     await this._clearSessionFully(instanceName, statusCode);
@@ -836,52 +884,263 @@ class WhatsAppService {
     async sendMessage(instanceName, recipientPhone, message, options = {}) {
         const instance = this.instances.get(instanceName);
         if (!instance || instance.state !== 'connected') {
-            throw new Error('WhatsApp instance not connected');
+            throw new Error(`WhatsApp instance "${instanceName}" is not connected`);
         }
 
-        console.log(`🔵 ===== sendMessage() called =====`);
-        console.log(`🔵 Input recipientPhone: "${recipientPhone}"`);
+        // Wait briefly if socket just opened and Signal keys are settling
+        if (!instance.readyForMessages) {
+            for (let i = 0; i < 8; i++) {
+                await delay(450);
+                if (instance.readyForMessages || instance.state !== 'connected') break;
+            }
+            if (instance.state !== 'connected') {
+                throw new Error(`WhatsApp instance "${instanceName}" disconnected during initialization`);
+            }
+        }
 
         const phone = this.formatPhoneNumber(recipientPhone);
-        console.log(`🔵 After formatPhoneNumber: "${phone}"`);
+        if (!phone || phone.length < 10) {
+            throw new Error(`Invalid recipient phone number: "${recipientPhone}"`);
+        }
 
         // ── CRITICAL GUARD: Never send to our own number ──────────────────
         const myRawId = instance.socket?.user?.id || '';
         const myPhone = myRawId.split(':')[0].split('@')[0];
-        
-        console.log(`🔵 My WhatsApp number: "${myPhone}"`);
-        console.log(`🔵 Recipient last 10: "${phone.slice(-10)}"`);
-        console.log(`🔵 My last 10: "${myPhone.slice(-10)}"`);
-        console.log(`🔵 Match? ${phone.slice(-10) === myPhone.slice(-10)}`);
-        
+
         if (myPhone && phone.slice(-10) === myPhone.slice(-10)) {
-            console.error(`🚫 BLOCKED: Refusing to send message to own number (${phone}). myPhone=${myPhone}`);
-            throw new Error(`Cannot send message to own WhatsApp number (${phone}). Check the recipient phone.`);
+            throw new Error(`Cannot send message to own WhatsApp number (+${phone}). Enter a different customer WhatsApp number.`);
         }
 
-        const jid  = `${phone}@s.whatsapp.net`;
-        console.log(`🔵 Final JID to send: "${jid}"`);
-        console.log(`🔵 ===== SENDING TO CUSTOMER =====`);
-        
+        const jid = `${phone}@s.whatsapp.net`;
+
+        // Pre-flight check whether the recipient is on WhatsApp (skip if network call errs)
+        try {
+            if (typeof instance.socket.onWhatsApp === 'function') {
+                const results = await instance.socket.onWhatsApp(jid);
+                const waCheck = Array.isArray(results) ? results[0] : null;
+                if (waCheck && waCheck.exists === false) {
+                    throw Object.assign(
+                        new Error(`Phone number +${phone} is not registered on WhatsApp.`),
+                        { status: 400, code: 'NOT_ON_WHATSAPP' }
+                    );
+                }
+            }
+        } catch (preflightErr) {
+            if (preflightErr?.code === 'NOT_ON_WHATSAPP') throw preflightErr;
+        }
+
         const payload = options && options.document
             ? {
-                document: options.document,
+                document: Buffer.isBuffer(options.document) ? options.document : Buffer.from(options.document),
                 mimetype: options.mimetype || 'application/pdf',
-                fileName: options.fileName || 'document.pdf',
+                fileName: options.fileName || 'Invoice.pdf',
                 caption: options.caption !== undefined ? options.caption : (message || ''),
               }
             : { text: message, ...options };
 
-        const sent = await instance.socket.sendMessage(jid, payload);
+        let sent = null;
+        let fallbackTextSent = false;
+        let documentAttached = Boolean(options && options.document);
+        let mediaError = null;
+
+        try {
+            sent = await instance.socket.sendMessage(jid, payload);
+        } catch (sendErr) {
+            const msgText = String(sendErr?.message || '');
+            // If PDF/document upload rejected by WhatsApp media relay, gracefully send text + invoice link
+            if (options && options.document && (payload.caption || message)) {
+                mediaError = msgText;
+                console.warn(`⚠️  [${instanceName}] Document send failed (${msgText}) — falling back to text message for ${jid}`);
+                try {
+                    const textBody = String(payload.caption || message || '').trim();
+                    sent = await instance.socket.sendMessage(jid, { text: textBody });
+                    fallbackTextSent = true;
+                    documentAttached = false;
+                } catch (fallbackErr) {
+                    const code = fallbackErr?.output?.statusCode;
+                    if (!fallbackErr.status) {
+                        fallbackErr.status = (code && code >= 400 && code < 500) || /bad-request/i.test(fallbackErr.message) ? 400 : 502;
+                    }
+                    fallbackErr.code = fallbackErr.code || 'WA_SEND_REJECTED';
+                    throw fallbackErr;
+                }
+            } else {
+                const code = sendErr?.output?.statusCode;
+                if (!sendErr.status) {
+                    sendErr.status = (code && code >= 400 && code < 500) || /bad-request/i.test(msgText) ? 400 : 502;
+                }
+                sendErr.code = sendErr.code || 'WA_SEND_REJECTED';
+                throw sendErr;
+            }
+        }
         this.messagesSentThisMinute++;
 
-        console.log(`✅ Message sent successfully to ${jid}`);
+        console.log(`✅ [${instanceName}] WhatsApp ${documentAttached ? 'PDF document' : 'message'} sent to ${jid}${fallbackTextSent ? ' (text fallback)' : ''}`);
 
         return {
-            success:   true,
-            messageId: sent.key.id,
-            timestamp: sent.messageTimestamp
+            success:          true,
+            messageId:        sent?.key?.id || null,
+            timestamp:        sent?.messageTimestamp || Date.now(),
+            instanceName,
+            senderPhone:      instance.phoneNumber || myPhone || null,
+            recipient:        phone,
+            documentAttached,
+            fallbackTextSent,
+            mediaError,
         };
+    }
+
+    async _logDirectMessage({ instanceName, messageType, recipientPhone, recipientName = '', messageContent, status, whatsappMessageId = null, errorMessage = null, metadata = {} }) {
+        try {
+            const instRes = await pool.query('SELECT id FROM wa_instances WHERE instance_name = $1 LIMIT 1', [instanceName]);
+            const instanceId = instRes.rows[0]?.id || null;
+            const sentAt = status === 'sent' ? new Date() : null;
+            const failedAt = status === 'failed' ? new Date() : null;
+            await pool.query(
+                `INSERT INTO wa_message_logs
+                 (instance_id, message_type, recipient_phone, recipient_name, message_content,
+                  status, whatsapp_message_id, error_message, sent_at, failed_at, metadata)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                [
+                    instanceId,
+                    messageType || 'transactional',
+                    String(recipientPhone || '').slice(0, 20),
+                    String(recipientName || '').slice(0, 200),
+                    String(messageContent || '[Document]'),
+                    String(status || 'failed'),
+                    whatsappMessageId,
+                    errorMessage,
+                    sentAt,
+                    failedAt,
+                    JSON.stringify(metadata || {}),
+                ]
+            );
+        } catch (err) {
+            console.warn('[WA logDirectMessage]', err.message);
+        }
+    }
+
+    /**
+     * Resolve which WhatsApp instance should send for a given mode:
+     *   - 'device_own'     : strictly use the POS terminal's paired QR instance
+     *   - 'system_default' : use the system/admin default WhatsApp instance
+     *   - 'auto_fallback'  : try device instance first, fallback to system default
+     */
+    resolveSendingInstance({ instanceName = null, deviceInstanceName = null, mode = 'auto_fallback' } = {}) {
+        const cleanMode = ['device_own', 'system_default', 'auto_fallback'].includes(mode) ? mode : 'auto_fallback';
+        const isConn = (name) => Boolean(name && this.instances.get(name)?.state === 'connected');
+
+        if (cleanMode === 'device_own') {
+            const target = deviceInstanceName || instanceName;
+            if (isConn(target)) {
+                return { instanceName: target, modeUsed: 'device_own', phoneNumber: this.instances.get(target).phoneNumber };
+            }
+            const knownStatus = target ? (this.instances.get(target)?.state || 'disconnected') : 'unpaired';
+            throw Object.assign(
+                new Error(`This POS device's own WhatsApp is ${knownStatus}. Pair this device via QR code in POS → WhatsApp or switch mode to System/Auto.`),
+                { status: 503, code: 'DEVICE_WA_NOT_CONNECTED' }
+            );
+        }
+
+        if (cleanMode === 'system_default') {
+            const sysName = this.getSystemDefaultInstance();
+            if (sysName && isConn(sysName)) {
+                return { instanceName: sysName, modeUsed: 'system_default', phoneNumber: this.instances.get(sysName).phoneNumber };
+            }
+            throw Object.assign(
+                new Error('System Server WhatsApp is not connected. Connect it in Website Admin → WhatsApp Management or pair this POS device QR.'),
+                { status: 503, code: 'SYSTEM_WA_NOT_CONNECTED' }
+            );
+        }
+
+        // 'auto_fallback' (Both / Hybrid)
+        if (isConn(deviceInstanceName)) {
+            return { instanceName: deviceInstanceName, modeUsed: 'device_own', phoneNumber: this.instances.get(deviceInstanceName).phoneNumber };
+        }
+        if (isConn(instanceName)) {
+            return { instanceName, modeUsed: instanceName.startsWith('pos-') ? 'device_own' : 'system_default', phoneNumber: this.instances.get(instanceName).phoneNumber };
+        }
+        const sysAny = this.getDefaultInstance();
+        if (sysAny && isConn(sysAny)) {
+            return { instanceName: sysAny, modeUsed: 'system_default', phoneNumber: this.instances.get(sysAny).phoneNumber };
+        }
+        throw Object.assign(
+            new Error('Neither POS Device WhatsApp nor System Server WhatsApp is connected. Scan QR in POS → WhatsApp or Admin → WhatsApp Management.'),
+            { status: 503, code: 'NO_WHATSAPP_CONNECTED' }
+        );
+    }
+
+    async sendText(recipientPhone, message, options = {}) {
+        const resolved = this.resolveSendingInstance({
+            instanceName: options.instanceName,
+            deviceInstanceName: options.deviceInstanceName,
+            mode: options.mode || 'auto_fallback',
+        });
+        try {
+            const res = await this.sendMessage(resolved.instanceName, recipientPhone, message, {});
+            await this._logDirectMessage({
+                instanceName: resolved.instanceName,
+                messageType: options.messageType || 'transactional',
+                recipientPhone: res.recipient,
+                recipientName: options.recipientName || '',
+                messageContent: message,
+                status: 'sent',
+                whatsappMessageId: res.messageId,
+                metadata: { modeUsed: resolved.modeUsed, ...(options.metadata || {}) },
+            });
+            return { ...res, modeUsed: resolved.modeUsed };
+        } catch (err) {
+            await this._logDirectMessage({
+                instanceName: resolved.instanceName,
+                messageType: options.messageType || 'transactional',
+                recipientPhone,
+                recipientName: options.recipientName || '',
+                messageContent: message,
+                status: 'failed',
+                errorMessage: err.message,
+                metadata: { modeUsed: resolved.modeUsed, ...(options.metadata || {}) },
+            });
+            throw err;
+        }
+    }
+
+    async sendDocument(recipientPhone, documentBuffer, fileName = 'Invoice.pdf', caption = '', options = {}) {
+        const resolved = this.resolveSendingInstance({
+            instanceName: options.instanceName,
+            deviceInstanceName: options.deviceInstanceName,
+            mode: options.mode || 'auto_fallback',
+        });
+        try {
+            const res = await this.sendMessage(resolved.instanceName, recipientPhone, caption, {
+                document: documentBuffer,
+                mimetype: options.mimetype || 'application/pdf',
+                fileName,
+                caption,
+            });
+            await this._logDirectMessage({
+                instanceName: resolved.instanceName,
+                messageType: options.messageType || 'invoice_pdf',
+                recipientPhone: res.recipient,
+                recipientName: options.recipientName || '',
+                messageContent: `[PDF: ${fileName}] ${caption}`,
+                status: 'sent',
+                whatsappMessageId: res.messageId,
+                metadata: { fileName, modeUsed: resolved.modeUsed, ...(options.metadata || {}) },
+            });
+            return { ...res, modeUsed: resolved.modeUsed };
+        } catch (err) {
+            await this._logDirectMessage({
+                instanceName: resolved.instanceName,
+                messageType: options.messageType || 'invoice_pdf',
+                recipientPhone,
+                recipientName: options.recipientName || '',
+                messageContent: `[PDF: ${fileName}] ${caption}`,
+                status: 'failed',
+                errorMessage: err.message,
+                metadata: { fileName, modeUsed: resolved.modeUsed, ...(options.metadata || {}) },
+            });
+            throw err;
+        }
     }
 
     queueDirectMessage(recipientPhone, message, options = {}, instanceName = 'default', meta = {}) {
@@ -958,6 +1217,7 @@ class WhatsAppService {
                     continue;
                 }
 
+                let logId = null;
                 try {
                     const instRow = await pool.query(
                         'SELECT id FROM wa_instances WHERE instance_name = $1',
@@ -976,7 +1236,7 @@ class WhatsAppService {
                          item.recipientPhone, item.message,
                          JSON.stringify(item.metadata || {})]
                     );
-                    const logId = logResult.rows[0].id;
+                    logId = logResult.rows[0].id;
 
                     const result = await this.sendMessage(
                         item.instanceName, item.recipientPhone, item.message, item.options || {}
@@ -1001,19 +1261,24 @@ class WhatsAppService {
 
                     if (retryCount <= 3) {
                         console.warn(`⚠️ Queue retry ${retryCount}/3 for ${item.recipientPhone}: ${err.message}`);
+                        if (logId) {
+                            await pool.query(`DELETE FROM wa_message_logs WHERE id = $1`, [logId]).catch(() => {});
+                        }
                         this.messageQueue.push(item);
                     } else {
                         console.error(`❌ Permanently failed after 3 retries (${item.recipientPhone}): ${err.message}`);
-                        await pool.query(
-                            `UPDATE wa_message_logs
-                             SET status        = 'failed',
-                                 error_message = $1,
-                                 failed_at     = CURRENT_TIMESTAMP,
-                                 retry_count   = retry_count + 1,
-                                 updated_at    = CURRENT_TIMESTAMP
-                             WHERE recipient_phone = $2 AND status = 'pending'`,
-                            [err.message, item.recipientPhone]
-                        ).catch(() => {});
+                        if (logId) {
+                            await pool.query(
+                                `UPDATE wa_message_logs
+                                 SET status        = 'failed',
+                                     error_message = $1,
+                                     failed_at     = CURRENT_TIMESTAMP,
+                                     retry_count   = retry_count + 1,
+                                     updated_at    = CURRENT_TIMESTAMP
+                                 WHERE id = $2`,
+                                [err.message, logId]
+                            ).catch(() => {});
+                        }
                     }
                 }
             }
@@ -1036,20 +1301,45 @@ class WhatsAppService {
         );
 
         if (dbResult.rows.length === 0) {
-            return { success: false, message: 'Instance not found' };
+            return {
+                success: true,
+                instance: {
+                    name: instanceName,
+                    status: 'disconnected',
+                    phoneNumber: null,
+                    qrCode: null,
+                    connectedAt: null,
+                    isActive: false,
+                    readyForMessages: false,
+                    lastError: null,
+                    instanceType: String(instanceName).startsWith('pos-') ? 'pos_device' : 'system',
+                },
+            };
         }
 
         const row = dbResult.rows[0];
+        // If DB shows connected but in-memory socket isn't loaded yet, trigger lazy restore
+        if (!instance && row.status === 'connected' && row.session_data && !this.reconnectAttempts.has(instanceName)) {
+            this.reconnectAttempts.set(instanceName, 0);
+            this.createInstance(instanceName).catch(() => {});
+        }
+
+        const liveStatus = instance?.state || (row.status === 'connected' && !instance ? 'reconnecting' : row.status);
         return {
             success: true,
             instance: {
                 name:              instanceName,
-                status:            instance?.state || row.status,
+                status:            liveStatus,
+                dbStatus:          row.status,
                 phoneNumber:       instance?.phoneNumber || row.phone_number,
                 qrCode:            instance?.qr || row.qr_code,
                 connectedAt:       row.connected_at,
                 isActive:          !!instance,
-                lastError:         instance?.lastError || null
+                readyForMessages:  Boolean(instance?.readyForMessages),
+                isDefault:         Boolean(row.is_default),
+                instanceType:      row.instance_type || (String(instanceName).startsWith('pos-') ? 'pos_device' : 'system'),
+                deviceCode:        row.device_code || null,
+                lastError:         instance?.lastError || row.last_error || null,
             }
         };
     }
@@ -1131,6 +1421,21 @@ class WhatsAppService {
      * Get the default connected instance name.
      * Returns the first connected instance name, or null if none are connected.
      */
+    getSystemDefaultInstance() {
+        const envDefault = process.env.WA_DEFAULT_INSTANCE || 'default';
+        const envInst = this.instances.get(envDefault);
+        if (envInst && envInst.state === 'connected') {
+            return envDefault;
+        }
+        // Prefer non-POS system instances before falling back to any connected instance
+        for (const [name, instance] of this.instances.entries()) {
+            if (instance.state === 'connected' && !String(name).startsWith('pos-')) {
+                return name;
+            }
+        }
+        return this.getDefaultInstance();
+    }
+
     getDefaultInstance() {
         // Check env-configured default first
         const envDefault = process.env.WA_DEFAULT_INSTANCE || 'default';
@@ -1139,15 +1444,18 @@ class WhatsAppService {
             return envDefault;
         }
 
-        // Fall back to any connected instance
+        // Fall back to any connected instance (system first, then POS)
+        for (const [name, instance] of this.instances.entries()) {
+            if (instance.state === 'connected' && !String(name).startsWith('pos-')) {
+                return name;
+            }
+        }
         for (const [name, instance] of this.instances.entries()) {
             if (instance.state === 'connected') {
-                console.log(`📱 Using connected instance: ${name}`);
                 return name;
             }
         }
 
-        console.warn('⚠️  No connected WhatsApp instance found');
         return null;
     }
 

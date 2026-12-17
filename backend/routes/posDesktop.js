@@ -56,4 +56,13 @@ router.get('/settings', ...readGuard, ctrl.getSettings);
 router.put('/settings/billing-address', ...posGuard, ctrl.updateStoreCounterAddress);
 router.get('/activity-logs', ...managerGuard, ctrl.getActivityLogs);
 
+// Dual-Mode POS WhatsApp (Per-Device QR Pairing + System Server Fallback)
+router.get('/whatsapp/status', ...readGuard, ctrl.getPosWhatsappStatus);
+router.post('/whatsapp/device/connect', ...readGuard, ctrl.connectPosDeviceWhatsapp);
+router.post('/whatsapp/device/reset', ...readGuard, ctrl.resetPosDeviceWhatsapp);
+router.post('/whatsapp/device/disconnect', ...readGuard, ctrl.disconnectPosDeviceWhatsapp);
+router.put('/whatsapp/preferences', ...readGuard, ctrl.updatePosWhatsappPreferences);
+router.post('/whatsapp/test', ...readGuard, ctrl.testPosWhatsappSend);
+router.get('/whatsapp/logs', ...readGuard, ctrl.getPosWhatsappLogs);
+
 module.exports = router;

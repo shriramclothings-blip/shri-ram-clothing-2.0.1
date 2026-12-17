@@ -244,10 +244,16 @@ export function OrdersView({ channelDefault = 'all', settings, deviceInfo, cashi
 
   const resendWhatsapp = async (orderId) => {
     try {
-      await api.post(`/pos/invoices/${encodeURIComponent(orderId)}/whatsapp`);
-      notify('success', `WhatsApp invoice triggered for ${orderId}.`);
+      const res = await api.post(`/pos/invoices/${encodeURIComponent(orderId)}/whatsapp`);
+      notify('success', res.data?.message || `WhatsApp invoice PDF sent for ${orderId}.`);
     } catch (err) {
-      notify('error', err?.response?.data?.message || 'WhatsApp failed');
+      const msg = err?.response?.data?.message || 'WhatsApp failed';
+      notify('error', msg);
+      const waMe = err?.response?.data?.wa_me_url;
+      if (waMe && window.confirm(`${msg}\n\nOpen message in Desktop/Web WhatsApp instead?`)) {
+        if (window.posDesktop?.openExternal) window.posDesktop.openExternal(waMe);
+        else window.open(waMe, '_blank');
+      }
     }
   };
 

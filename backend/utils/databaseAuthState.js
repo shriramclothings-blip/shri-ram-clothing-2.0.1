@@ -66,41 +66,49 @@ async function useDatabaseAuthState(instanceName) {
         creds = initAuthCreds();
     }
 
-    // Write to DB
-    const writeData = async (data, file) => {
-        keys[file] = data;
-        await saveState();
+    // Single-flight serialized & debounced DB persistence so concurrent keys.set() batches
+    // NEVER execute overlapping out-of-order SQL UPDATEs against Neon PostgreSQL.
+    let saveChain = Promise.resolve();
+    let dirtyTimer = null;
+    let dirtyResolvers = [];
+
+    const executeDbWrite = () => {
+        saveChain = saveChain.then(async () => {
+            try {
+                const payload = serialize({ creds, keys });
+                await pool.query(
+                    `UPDATE wa_instances SET session_data = $1, updated_at = CURRENT_TIMESTAMP
+                     WHERE instance_name = $2`,
+                    [payload, instanceName]
+                );
+            } catch (err) {
+                console.error(`❌ [${instanceName}] Save error:`, err.message);
+            }
+        });
+        return saveChain;
     };
 
-    // Remove from DB
-    const removeData = async (file) => {
-        delete keys[file];
-        await saveState();
-    };
+    const scheduleSave = () => new Promise((resolve) => {
+        dirtyResolvers.push(resolve);
+        if (dirtyTimer) return;
+        dirtyTimer = setTimeout(async () => {
+            dirtyTimer = null;
+            const waiters = dirtyResolvers.splice(0, dirtyResolvers.length);
+            await executeDbWrite();
+            waiters.forEach((fn) => fn());
+        }, 120);
+    });
 
-    // Read from memory
-    const readData = async (file) => {
-        return keys[file] || null;
-    };
-
-    // Save complete state
-    const saveState = async () => {
-        try {
-            const payload = serialize({ creds, keys });
-            await pool.query(
-                `UPDATE wa_instances SET session_data = $1, updated_at = CURRENT_TIMESTAMP
-                 WHERE instance_name = $2`,
-                [payload, instanceName]
-            );
-            console.log(`💾 [${instanceName}] Saved to DB: ${Object.keys(keys).length} keys`);
-        } catch (err) {
-            console.error(`❌ [${instanceName}] Save error:`, err.message);
-        }
-    };
-
-    // Save credentials
     const saveCreds = async () => {
-        await saveState();
+        if (dirtyTimer) {
+            clearTimeout(dirtyTimer);
+            dirtyTimer = null;
+            const waiters = dirtyResolvers.splice(0, dirtyResolvers.length);
+            await executeDbWrite();
+            waiters.forEach((fn) => fn());
+            return;
+        }
+        await executeDbWrite();
     };
 
     return {
@@ -108,34 +116,26 @@ async function useDatabaseAuthState(instanceName) {
             creds,
             keys: {
                 get: async (type, ids) => {
-                    console.log(`🔍 [${instanceName}] keys.get(${type}, [${ids.join(', ')}])`);
                     const data = {};
-                    await Promise.all(
-                        ids.map(async (id) => {
-                            let value = await readData(`${type}-${id}.json`);
-                            if (type === 'app-state-sync-key' && value) {
-                                value = proto.Message.AppStateSyncKeyData.fromObject(value);
-                            }
-                            data[id] = value;
-                        })
-                    );
-                    console.log(`✅ [${instanceName}] keys.get() returned ${Object.keys(data).filter(k => data[k]).length} keys`);
+                    for (const id of ids) {
+                        let value = keys[`${type}-${id}.json`] || null;
+                        if (type === 'app-state-sync-key' && value) {
+                            value = proto.Message.AppStateSyncKeyData.fromObject(value);
+                        }
+                        data[id] = value;
+                    }
                     return data;
                 },
                 set: async (data) => {
-                    console.log(`🔑 [${instanceName}] keys.set() START with categories: ${Object.keys(data).join(', ')}`);
-                    const tasks = [];
-                    let count = 0;
                     for (const category in data) {
                         for (const id in data[category]) {
                             const value = data[category][id];
                             const file = `${category}-${id}.json`;
-                            tasks.push(value ? writeData(value, file) : removeData(file));
-                            if (value) count++;
+                            if (value) keys[file] = value;
+                            else delete keys[file];
                         }
                     }
-                    await Promise.all(tasks);
-                    console.log(`✅ [${instanceName}] keys.set() completed: saved ${count} keys, total now: ${Object.keys(keys).length}`);
+                    await scheduleSave();
                 }
             }
         },

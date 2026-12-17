@@ -18,12 +18,15 @@ function getWhatsAppService() {
  */
 exports.createInstance = async (req, res) => {
     try {
-        // Use 'default' if no instance name provided
-        const { instanceName = 'default' } = req.body;
-        
+        const { instanceName = 'default', instanceType, deviceCode, storeId, counterId, ownerName } = req.body;
         const whatsappService = getWhatsAppService();
-        const result = await whatsappService.createInstance(instanceName);
-        
+        const result = await whatsappService.createInstance(instanceName, {
+            instanceType,
+            deviceCode,
+            storeId,
+            counterId,
+            ownerName,
+        });
         res.json(result);
     } catch (error) {
         console.error('Error creating WhatsApp instance:', error);
@@ -63,16 +66,32 @@ exports.getInstanceStatus = async (req, res) => {
  */
 exports.listInstances = async (req, res) => {
     try {
+        const whatsappService = getWhatsAppService();
         const result = await pool.query(
-            `SELECT id, instance_name, phone_number, status, connected_at, 
-                    created_at, is_active, is_default
-             FROM wa_instances
-             ORDER BY is_default DESC, created_at DESC`
+            `SELECT i.id, i.instance_name, i.phone_number, i.status, i.connected_at,
+                    i.created_at, i.is_active, i.is_default, i.instance_type, i.device_code,
+                    i.store_id, i.counter_id, i.owner_name, i.last_error,
+                    s.name AS store_name, c.counter_name
+             FROM wa_instances i
+             LEFT JOIN src_stores s ON s.id = i.store_id
+             LEFT JOIN src_pos_counters c ON c.id = i.counter_id
+             ORDER BY i.is_default DESC, (i.instance_name = 'default') DESC, i.created_at DESC`
         );
-        
+
+        const enriched = result.rows.map((row) => {
+            const mem = whatsappService.instances?.get(row.instance_name);
+            return {
+                ...row,
+                live_status: mem?.state || (row.status === 'connected' && !mem ? 'reconnecting' : row.status),
+                ready_for_messages: Boolean(mem?.readyForMessages),
+                phone_number: mem?.phoneNumber || row.phone_number,
+                last_error: mem?.lastError || row.last_error || null,
+            };
+        });
+
         res.json({
             success: true,
-            instances: result.rows
+            instances: enriched
         });
     } catch (error) {
         console.error('Error listing instances:', error);
@@ -81,6 +100,20 @@ exports.listInstances = async (req, res) => {
             message: 'Failed to list instances',
             error: error.message
         });
+    }
+};
+
+exports.setDefaultInstance = async (req, res) => {
+    try {
+        const { instanceName } = req.params;
+        const exists = await pool.query('SELECT id FROM wa_instances WHERE instance_name = $1 LIMIT 1', [instanceName]);
+        if (!exists.rows.length) {
+            return res.status(404).json({ success: false, message: 'WhatsApp instance not found' });
+        }
+        await pool.query('UPDATE wa_instances SET is_default = (instance_name = $1), updated_at = CURRENT_TIMESTAMP', [instanceName]);
+        res.json({ success: true, message: `"${instanceName}" set as System Default WhatsApp instance` });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
     }
 };
 
@@ -112,29 +145,63 @@ exports.disconnectInstance = async (req, res) => {
  */
 exports.sendMessage = async (req, res) => {
     try {
-        const { phone, message, instanceName = 'default' } = req.body;
-        
+        const { phone, message, instanceName = null, mode = 'auto_fallback', recipientName = '' } = req.body;
+
         if (!phone || !message) {
             return res.status(400).json({
                 success: false,
                 message: 'Phone and message are required'
             });
         }
-        
+
         const whatsappService = getWhatsAppService();
-        const result = await whatsappService.sendMessage(instanceName, phone, message);
-        
+        const result = await whatsappService.sendText(phone, message, {
+            instanceName,
+            mode,
+            messageType: 'manual',
+            recipientName,
+            metadata: { admin_id: req.user?.id || null },
+        });
+
         res.json({
             success: true,
-            message: 'Message sent successfully',
+            message: `Message sent successfully via ${result.instanceName}${result.senderPhone ? ` (+${result.senderPhone})` : ''}`,
             data: result
         });
     } catch (error) {
         console.error('Error sending message:', error);
-        res.status(500).json({
+        res.status(error.status || 500).json({
             success: false,
-            message: 'Failed to send message',
-            error: error.message
+            message: error.message || 'Failed to send message',
+            code: error.code || null,
+        });
+    }
+};
+
+exports.testConnection = async (req, res) => {
+    try {
+        const { phone, instanceName = null, mode = 'auto_fallback', customMessage = '' } = req.body;
+        if (!phone) {
+            return res.status(400).json({ success: false, message: 'Recipient test phone number is required' });
+        }
+        const whatsappService = getWhatsAppService();
+        const msg = customMessage.trim() || `✅ *Shri Ram Clothings — WhatsApp Connectivity Test*\n\nYour WhatsApp server connection is live and ready to send invoices, PDFs, and alerts!\n🕒 ${new Date().toLocaleString('en-IN')}`;
+        const result = await whatsappService.sendText(phone, msg, {
+            instanceName,
+            mode,
+            messageType: 'connectivity_test',
+            metadata: { triggered_by: req.user?.id || null },
+        });
+        res.json({
+            success: true,
+            message: `Test message sent via ${result.instanceName} (+${result.senderPhone || 'connected'})`,
+            data: result,
+        });
+    } catch (error) {
+        res.status(error.status || 500).json({
+            success: false,
+            message: error.message || 'WhatsApp test send failed',
+            code: error.code || null,
         });
     }
 };
@@ -360,14 +427,15 @@ exports.getMessageLogs = async (req, res) => {
         
         const result = await pool.query(query, params);
         
-        // Get total count
-        const countQuery = `
-            SELECT COUNT(*) FROM wa_message_logs l WHERE 1=1
-            ${status ? `AND l.status = '${status}'` : ''}
-            ${messageType ? `AND l.message_type = '${messageType}'` : ''}
-            ${phone ? `AND l.recipient_phone LIKE '%${phone}%'` : ''}
-        `;
-        const countResult = await pool.query(countQuery);
+        const countParams = params.slice(0, params.length - 2);
+        let countWhere = 'WHERE 1=1';
+        let cIdx = 1;
+        if (status) countWhere += ` AND l.status = $${cIdx++}`;
+        if (messageType) countWhere += ` AND l.message_type = $${cIdx++}`;
+        if (phone) countWhere += ` AND l.recipient_phone LIKE $${cIdx++}`;
+        if (startDate) countWhere += ` AND l.created_at >= $${cIdx++}`;
+        if (endDate) countWhere += ` AND l.created_at <= $${cIdx++}`;
+        const countResult = await pool.query(`SELECT COUNT(*) FROM wa_message_logs l ${countWhere}`, countParams);
         
         res.json({
             success: true,

@@ -15,9 +15,15 @@ export default function AdminWhatsApp() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [aiEnabled, setAiEnabled] = useState(true);
   const [aiStatus, setAiStatus] = useState(null);
+  const [instances, setInstances] = useState([]);
+  const [testPhone, setTestPhone] = useState('');
+  const [testMsg, setTestMsg] = useState('');
+  const [testingSend, setTestingSend] = useState(false);
+  const [testResult, setTestResult] = useState(null);
 
   useEffect(() => {
     fetchStatus();
+    fetchInstances();
     fetchLogs();
     fetchAnalytics();
     fetchUnreadCount();
@@ -26,6 +32,7 @@ export default function AdminWhatsApp() {
     // Poll status every 10 s so QR / connected state updates automatically
     const statusInterval = setInterval(() => {
       fetchStatus();
+      fetchInstances();
     }, 10000);
 
     // Poll for unread count every 15 seconds
@@ -73,11 +80,8 @@ export default function AdminWhatsApp() {
   const fetchStatus = async () => {
     try {
       const res = await api.get('/whatsapp/instances/default/status');
-      // Backend returns { success, instance: { status, phoneNumber, qrCode, ... } }
-      // Flatten the nested instance object so the rest of the component can use status.status, status.phoneNumber, etc.
       const data = res.data?.instance || res.data;
       setStatus(data);
-      // If a fresh QR code is available, surface it immediately
       if (data?.qrCode && data?.status !== 'connected') {
         setQrCode(data.qrCode);
       } else if (data?.status === 'connected') {
@@ -87,6 +91,47 @@ export default function AdminWhatsApp() {
       console.error('Failed to fetch WhatsApp status:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchInstances = async () => {
+    try {
+      const res = await api.get('/whatsapp/instances');
+      setInstances(res.data?.instances || []);
+    } catch (_) {}
+  };
+
+  const handleSetDefault = async (name) => {
+    try {
+      const res = await api.post(`/whatsapp/instances/${encodeURIComponent(name)}/set-default`);
+      toast.success(res.data?.message || `Updated default instance to ${name}`);
+      fetchInstances();
+      fetchStatus();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to set default instance');
+    }
+  };
+
+  const handleTestSend = async (e) => {
+    e.preventDefault();
+    if (!testPhone.trim()) return toast.error('Enter recipient phone number');
+    setTestingSend(true);
+    setTestResult(null);
+    try {
+      const res = await api.post('/whatsapp/test', {
+        phone: testPhone.trim(),
+        customMessage: testMsg.trim(),
+      });
+      setTestResult({ ok: true, message: res.data?.message || 'Test message sent!' });
+      toast.success(res.data?.message || 'Test message sent!');
+      fetchLogs();
+    } catch (err) {
+      const msg = err.response?.data?.message || 'Failed to send test message';
+      setTestResult({ ok: false, message: msg });
+      toast.error(msg);
+      fetchLogs();
+    } finally {
+      setTestingSend(false);
     }
   };
 
@@ -525,6 +570,83 @@ export default function AdminWhatsApp() {
             </div>
           </div>
 
+          {/* Live Test Send + Connected System & POS Device Instances */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, marginBottom: 20 }}>
+            <form onSubmit={handleTestSend} style={{ ...cardStyle, marginBottom: 0 }}>
+              <h3 style={{ fontSize: 15, fontWeight: 600, color: '#1a1a18', marginBottom: 10 }}>
+                🧪 Test WhatsApp Delivery &amp; PDF Readiness
+              </h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <input
+                  type="text"
+                  placeholder="Recipient WhatsApp Phone (e.g. 9876543210)"
+                  value={testPhone}
+                  onChange={(e) => setTestPhone(e.target.value)}
+                  style={{ padding: '10px 12px', border: '1px solid #e6e0d8', background: '#fff', fontSize: 13 }}
+                />
+                <input
+                  type="text"
+                  placeholder="Optional custom test message..."
+                  value={testMsg}
+                  onChange={(e) => setTestMsg(e.target.value)}
+                  style={{ padding: '10px 12px', border: '1px solid #e6e0d8', background: '#fff', fontSize: 13 }}
+                />
+                <button
+                  type="submit"
+                  disabled={testingSend}
+                  style={{
+                    padding: '10px 16px', background: '#1a1a18', color: '#fff', border: 'none',
+                    cursor: testingSend ? 'wait' : 'pointer', fontSize: 11, fontWeight: 600,
+                    letterSpacing: '0.1em', textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                  }}
+                >
+                  <Send size={13} /> {testingSend ? 'Sending Test...' : 'Send Live Test Message'}
+                </button>
+                {testResult && (
+                  <div style={{
+                    padding: '10px 12px',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    background: testResult.ok ? '#f0fdf4' : '#fef2f2',
+                    color: testResult.ok ? '#166534' : '#991b1b',
+                    border: `1px solid ${testResult.ok ? '#86efac' : '#fecaca'}`,
+                  }}>
+                    {testResult.message}
+                  </div>
+                )}
+              </div>
+            </form>
+
+            <div style={{ ...cardStyle, marginBottom: 0 }}>
+              <h3 style={{ fontSize: 15, fontWeight: 600, color: '#1a1a18', marginBottom: 10 }}>
+                📱 System &amp; POS Counter WhatsApp Sessions ({instances.length})
+              </h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 200, overflowY: 'auto' }}>
+                {instances.map((inst) => (
+                  <div key={inst.instance_name} style={{ padding: '8px 10px', background: '#fff', border: '1px solid #e6e0d8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <div style={{ fontSize: 12 }}>
+                      <strong>{inst.instance_name}</strong>{' '}
+                      {inst.is_default && <span style={{ fontSize: 10, background: '#1a1a18', color: '#fff', padding: '1px 6px' }}>DEFAULT</span>}
+                      <div style={{ fontSize: 11, color: '#5a5750' }}>
+                        {inst.live_status === 'connected' ? `Connected (+${inst.phone_number || ''})` : `${inst.live_status || inst.status}${inst.last_error ? ` — ${inst.last_error}` : ''}`}
+                      </div>
+                    </div>
+                    {!inst.is_default && inst.live_status === 'connected' && (
+                      <button
+                        type="button"
+                        onClick={() => handleSetDefault(inst.instance_name)}
+                        style={{ padding: '4px 8px', fontSize: 10, fontWeight: 600, background: '#f5f0e8', border: '1px solid #c9a96e', color: '#1a1a18', cursor: 'pointer' }}
+                      >
+                        Set Default
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {instances.length === 0 && <p style={{ fontSize: 12, color: '#9e9a94', margin: 0 }}>No instances registered yet.</p>}
+              </div>
+            </div>
+          </div>
+
           {/* Info Cards */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 16 }}>
             <div style={cardStyle}>
@@ -629,6 +751,9 @@ export default function AdminWhatsApp() {
                       Status
                     </th>
                     <th style={{ textAlign: 'left', padding: '12px 8px', fontSize: 11, fontWeight: 600, color: '#5a5750', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
+                      Details / Error
+                    </th>
+                    <th style={{ textAlign: 'left', padding: '12px 8px', fontSize: 11, fontWeight: 600, color: '#5a5750', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
                       Date
                     </th>
                   </tr>
@@ -650,12 +775,15 @@ export default function AdminWhatsApp() {
                           fontWeight: 600,
                           letterSpacing: '0.08em',
                           textTransform: 'uppercase',
-                          background: log.status === 'sent' ? '#f0fdf4' : '#fef2f2',
-                          color: log.status === 'sent' ? '#16a34a' : '#dc2626',
-                          border: `1px solid ${log.status === 'sent' ? '#86efac' : '#fecaca'}`,
+                          background: ['sent', 'delivered', 'read'].includes(log.status) ? '#f0fdf4' : '#fef2f2',
+                          color: ['sent', 'delivered', 'read'].includes(log.status) ? '#16a34a' : '#dc2626',
+                          border: `1px solid ${['sent', 'delivered', 'read'].includes(log.status) ? '#86efac' : '#fecaca'}`,
                         }}>
                           {log.status}
                         </span>
+                      </td>
+                      <td style={{ padding: '12px 8px', fontSize: 12, color: log.error_message ? '#dc2626' : '#5a5750', maxWidth: 280 }}>
+                        {log.error_message || log.message_content?.slice(0, 80) || '-'}
                       </td>
                       <td style={{ padding: '12px 8px', fontSize: 12, color: '#9e9a94' }}>
                         {new Date(log.created_at).toLocaleString()}

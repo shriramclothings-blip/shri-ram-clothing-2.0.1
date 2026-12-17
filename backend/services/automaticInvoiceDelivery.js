@@ -167,8 +167,8 @@ Email: ${company.email || 'support@shriramclothings.in'}
 _${company.company_name || 'Shri Ram Clothings'}_
 ${company.website || 'www.shriramclothings.in'}`;
 
-        const instanceName = process.env.WA_DEFAULT_INSTANCE || 'default';
-        const instance = whatsappService.instances?.get(instanceName);
+        const activeInstanceName = whatsappService.getDefaultInstance() || process.env.WA_DEFAULT_INSTANCE || 'default';
+        const instance = whatsappService.instances?.get(activeInstanceName);
         const docOptions = {
           document: pdfBuffer,
           mimetype: 'application/pdf',
@@ -177,22 +177,32 @@ ${company.website || 'www.shriramclothings.in'}`;
         };
 
         if (instance && instance.state === 'connected') {
-          await whatsappService.sendMessage(instanceName, order.mobile, whatsappMessage, docOptions);
+          await whatsappService.sendDocument(
+            order.mobile,
+            pdfBuffer,
+            `Invoice_${order.invoice_number}.pdf`,
+            whatsappMessage,
+            {
+              instanceName: activeInstanceName,
+              mode: 'auto_fallback',
+              recipientName: order.full_name || order.user_name || '',
+              metadata: { orderId, invoiceNumber: order.invoice_number, source: 'auto_invoice_delivery' },
+            }
+          );
           results.whatsapp.sent = true;
-          console.log(`✅ Invoice PDF + message sent via WhatsApp to ${order.mobile}`);
+          console.log(`✅ Invoice PDF + message sent via WhatsApp (${activeInstanceName}) to ${order.mobile}`);
           await pool.query(
             `INSERT INTO src_invoice_downloads (order_id, invoice_number, downloaded_by, download_type, ip_address)
              VALUES ($1, $2, $3, $4, $5)`,
             [orderId, order.invoice_number, userId || null, 'whatsapp', 'auto-delivery']
           ).catch(() => {});
         } else {
-          // Queue message + PDF so it sends automatically as soon as WhatsApp connects
-          whatsappService.queueDirectMessage(order.mobile, whatsappMessage, docOptions, instanceName, {
+          whatsappService.queueDirectMessage(order.mobile, whatsappMessage, docOptions, activeInstanceName, {
             orderId,
             invoiceNumber: order.invoice_number,
           });
           results.whatsapp.queued = true;
-          results.whatsapp.error = 'WhatsApp instance connecting — queued for automatic delivery';
+          results.whatsapp.error = 'WhatsApp connecting — queued for automatic PDF delivery';
           console.log(`⏳ WhatsApp not connected yet — queued invoice PDF for ${order.mobile}`);
         }
       } else {

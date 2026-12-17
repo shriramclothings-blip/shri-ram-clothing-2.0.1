@@ -110,6 +110,7 @@ async function autoMigrate() {
       'upgrade_enterprise_pos_v2.sql',
       'add_store_counter_billing_addresses.sql',
       'add_pos_release_feed_columns.sql',
+      'upgrade_whatsapp_pos_dual_mode.sql',
     ];
 
     for (const m of MIGRATIONS) {

@@ -111,6 +111,9 @@ export default function NewSalePage({
   const [deliveryModalOpen, setDeliveryModalOpen] = useState(false);
   const [manualEmail, setManualEmail] = useState('');
   const [manualWhatsapp, setManualWhatsapp] = useState('');
+  const [waSendMode, setWaSendMode] = useState(deviceInfo?.wa_mode || 'auto_fallback');
+  const [waFallbackUrl, setWaFallbackUrl] = useState('');
+  const [waStatusNote, setWaStatusNote] = useState('');
   const barcodeInputRef = useRef(null);
   const [manualBarcode, setManualBarcode] = useState('');
 
@@ -612,7 +615,8 @@ export default function NewSalePage({
       counter_billing_address: billingCounterMeta.address,
       device_fingerprint: deviceFingerprint,
       send_email: opts.send_email ?? Boolean(customer.email && settings?.auto_email_invoice !== false),
-      send_whatsapp: opts.send_whatsapp ?? Boolean(customer.phone && settings?.auto_whatsapp_invoice === true),
+      send_whatsapp: opts.send_whatsapp ?? Boolean(customer.phone && (deviceInfo?.wa_auto_send_invoice || settings?.auto_whatsapp_invoice === true)),
+      whatsapp_mode: waSendMode,
     };
 
     if (!isOnline) {
@@ -758,14 +762,24 @@ export default function NewSalePage({
       setDeliveryModalOpen(true);
       return;
     }
+    setWaStatusNote('');
+    setWaFallbackUrl('');
     try {
       const res = await api.post(`/pos/invoices/${encodeURIComponent(lastSaleResult.order.order_id)}/whatsapp`, {
         phone: targetPhone,
+        whatsapp_mode: waSendMode,
       });
-      notify('success', res.data?.message || `WhatsApp invoice sent to ${targetPhone}.`);
+      const okMsg = res.data?.message || `WhatsApp invoice PDF sent to ${targetPhone}.`;
+      setWaStatusNote(okMsg);
+      if (res.data?.wa_me_url) setWaFallbackUrl(res.data.wa_me_url);
+      notify('success', okMsg);
       setDeliveryModalOpen(false);
     } catch (err) {
-      notify('error', err?.response?.data?.message || 'WhatsApp dispatch failed.');
+      const msg = err?.response?.data?.message || 'WhatsApp dispatch failed.';
+      setWaStatusNote(`Error: ${msg}`);
+      if (err?.response?.data?.wa_me_url) setWaFallbackUrl(err.response.data.wa_me_url);
+      notify('error', msg);
+      setDeliveryModalOpen(true);
     }
   };
 
@@ -1704,6 +1718,25 @@ export default function NewSalePage({
                   Change to Return: {formatINR(lastSaleResult.sale?.change_returned)}
                 </div>
               )}
+              {lastSaleResult.comm_status?.whatsapp && (
+                <div style={{ color: '#16A34A', fontWeight: 700, marginTop: 4 }}>
+                  WhatsApp PDF Delivered ({lastSaleResult.comm_status.whatsapp_mode_used === 'device_own' ? 'Device QR' : 'System'} +{lastSaleResult.comm_status.whatsapp_sender_phone || 'Connected'})
+                </div>
+              )}
+              {lastSaleResult.comm_status?.whatsapp_error && (
+                <div style={{ color: '#DC2626', fontSize: 12, marginTop: 4 }}>
+                  WhatsApp Auto-Send Note: {lastSaleResult.comm_status.whatsapp_error}
+                </div>
+              )}
+            </div>
+
+            <div style={{ marginBottom: 10, display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>
+              <span style={{ fontWeight: 600 }}>WhatsApp Channel:</span>
+              <select className="select" style={{ width: 'auto', padding: '4px 8px', fontSize: 12 }} value={waSendMode} onChange={(e) => setWaSendMode(e.target.value)}>
+                <option value="auto_fallback">Smart Both (Device → System)</option>
+                <option value="device_own">This POS Device QR</option>
+                <option value="system_default">System Server Default</option>
+              </select>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
@@ -1731,9 +1764,17 @@ export default function NewSalePage({
       {/* Email/WhatsApp Delivery Prompt */}
       {deliveryModalOpen && (
         <div className="modal-backdrop" onClick={() => setDeliveryModalOpen(false)}>
-          <div className="modal-panel" style={{ width: 400, padding: 20 }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 10 }}>Send Invoice via Email / WhatsApp</h3>
+          <div className="modal-panel" style={{ width: 440, padding: 20 }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 10 }}>Send Invoice PDF via Email / WhatsApp</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, marginBottom: 3 }}>WhatsApp Sender Option</label>
+                <select className="select" value={waSendMode} onChange={(e) => setWaSendMode(e.target.value)}>
+                  <option value="auto_fallback">Smart Both (Device QR → System Fallback)</option>
+                  <option value="device_own">This Device's Own QR WhatsApp</option>
+                  <option value="system_default">System Server Default WhatsApp</option>
+                </select>
+              </div>
               <input
                 className="input"
                 placeholder="WhatsApp Number (+91...)"
@@ -1747,13 +1788,33 @@ export default function NewSalePage({
                 value={manualEmail}
                 onChange={(e) => setManualEmail(e.target.value)}
               />
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                <button type="button" className="btn btn-outline" onClick={handleSendInvoiceEmail}>
-                  <Mail size={14} /> Send Email
-                </button>
-                <button type="button" className="btn btn-green" onClick={handleSendInvoiceWhatsapp}>
-                  <MessageCircle size={14} /> Send WhatsApp
-                </button>
+              {waStatusNote && (
+                <div style={{ padding: 8, borderRadius: 8, fontSize: 12, background: waStatusNote.startsWith('Error:') ? '#FEE2E2' : '#DCFCE7', color: waStatusNote.startsWith('Error:') ? '#991B1B' : '#166534' }}>
+                  {waStatusNote}
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                {waFallbackUrl ? (
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ fontSize: 11.5 }}
+                    onClick={() => {
+                      if (window.posDesktop?.openExternal) window.posDesktop.openExternal(waFallbackUrl);
+                      else window.open(waFallbackUrl, '_blank');
+                    }}
+                  >
+                    Open Desktop WhatsApp (wa.me)
+                  </button>
+                ) : <span />}
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" className="btn btn-outline" onClick={handleSendInvoiceEmail}>
+                    <Mail size={14} /> Send Email
+                  </button>
+                  <button type="button" className="btn btn-green" onClick={handleSendInvoiceWhatsapp}>
+                    <MessageCircle size={14} /> Send WhatsApp PDF
+                  </button>
+                </div>
               </div>
             </div>
           </div>

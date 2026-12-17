@@ -29,6 +29,7 @@ import {
   Calendar,
   Maximize2,
   Minimize2,
+  MessageCircle,
 } from 'lucide-react';
 import {
   api,
@@ -66,6 +67,7 @@ import {
   SynchronizationView,
   SettingsView,
 } from './pages/OperationsAndAdminViews';
+import WhatsAppPosView from './pages/WhatsAppPosView';
 
 const NAV_ITEMS = [
   { id: 'new_sale', label: 'New Sale', icon: ShoppingCart, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'employee'] },
@@ -81,6 +83,7 @@ const NAV_ITEMS = [
   { id: 'shifts', label: 'Shift Management', icon: Clock, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier'] },
   { id: 'reports', label: 'Sales Reports', icon: BarChart3, roles: ['all'] },
   { id: 'employees', label: 'Employees', icon: UserCheck, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager'] },
+  { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'employee'] },
   { id: 'devices', label: 'Devices', icon: Monitor, roles: ['super_admin', 'admin', 'business_owner', 'store_admin'] },
   { id: 'sync', label: 'Synchronization', icon: RefreshCw, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager'] },
   { id: 'settings', label: 'Settings', icon: Settings, roles: ['all'] },
@@ -148,7 +151,7 @@ export default function App() {
     (async () => {
       const [{ auth: savedAuth, settings: savedSettings, device: savedDevice }, info] = await Promise.all([
         initApiFromVault(),
-        window.posDesktop ? window.posDesktop.getAppInfo() : Promise.resolve({ version: '1.0.3', fingerprint: 'BROWSER-DEV' }),
+        window.posDesktop ? window.posDesktop.getAppInfo() : Promise.resolve({ version: '1.0.4', fingerprint: 'BROWSER-DEV' }),
       ]);
       setAppInfo(info);
       setSettings(savedSettings || {});
@@ -387,7 +390,7 @@ export default function App() {
       <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', justifyContent: 'center', background: '#131519', color: '#fff' }}>
         <img src="./logo-light.png" alt="Shri Ram Clothings" style={{ height: 48, objectFit: 'contain' }} />
         <div style={{ fontSize: 13, fontWeight: 600, color: '#E4BB71', letterSpacing: '0.08em' }}>
-          LOADING SHRI RAM CLOTHINGS POS v1.0.3...
+          LOADING SHRI RAM CLOTHINGS POS v1.0.4...
         </div>
       </div>
     );
@@ -466,7 +469,7 @@ export default function App() {
                   borderRadius: 999,
                 }}
               >
-                RETAIL POS · v{appInfo?.version || '1.0.3'}
+                RETAIL POS · v{appInfo?.version || '1.0.4'}
               </span>
             </div>
           )}
@@ -933,6 +936,7 @@ export default function App() {
           {activeNav === 'shifts' && <ShiftManagementView notify={notify} />}
           {activeNav === 'reports' && <SalesReportsView notify={notify} />}
           {activeNav === 'employees' && <EmployeesView notify={notify} />}
+          {activeNav === 'whatsapp' && <WhatsAppPosView deviceInfo={deviceInfo} notify={notify} />}
           {activeNav === 'devices' && <DevicesView appInfo={appInfo} notify={notify} />}
           {activeNav === 'sync' && (
             <SynchronizationView

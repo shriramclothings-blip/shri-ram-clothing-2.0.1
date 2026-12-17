@@ -191,7 +191,7 @@ async function autoMigrateWhatsApp() {
             ('wa_rate_limit_per_minute', '20', 'number', 'general', 'Maximum messages per minute'),
             ('wa_retry_failed_messages', 'true', 'boolean', 'general', 'Automatically retry failed messages'),
             ('wa_max_retries', '3', 'number', 'general', 'Maximum retry attempts'),
-            ('wa_business_name', 'NOREN Fashion', 'string', 'general', 'Business name'),
+            ('wa_business_name', 'Shri Ram Clothings', 'string', 'general', 'Business name'),
             ('wa_support_phone', '+917984626447', 'string', 'general', 'Support phone')
             ON CONFLICT (setting_key) DO NOTHING;
         `);
@@ -210,7 +210,7 @@ async function autoMigrateWhatsApp() {
 
 Hello {{customerName}}! 👋
 
-Thank you for your order at NOREN Fashion! 🛍️
+Thank you for your order at Shri Ram Clothings! 🛍️
 
 📦 *Order Details:*
 Order ID: #{{orderNumber}}
@@ -222,7 +222,7 @@ Expected delivery: {{deliveryDate}}
 
 Track: {{trackingUrl}}
 
-*NOREN Fashion* ✨',
+*Shri Ram Clothings* ✨',
                 '["customerName", "orderNumber", "amount", "itemCount", "deliveryDate", "trackingUrl"]'::jsonb,
                 true
             ),
@@ -244,7 +244,7 @@ New login detected:
 
 Was this you?
 
-*NOREN Fashion Security*',
+*Shri Ram Clothings Security*',
                 '["userName", "deviceName", "location", "ipAddress", "loginTime"]'::jsonb,
                 true
             )

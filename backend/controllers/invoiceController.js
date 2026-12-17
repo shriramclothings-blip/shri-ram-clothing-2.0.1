@@ -541,7 +541,7 @@ const downloadInvoiceByToken = async (req, res) => {
 
     if (found.source === 'order') {
       const { doc, invoiceNumber } = await generateInvoicePDF(found.row.id);
-      await trackDownload(found.row.id, invoiceNumber, null, 'public_qr', req).catch(() => {});
+      await trackDownload(found.row.id, invoiceNumber, null, 'pdf', req).catch(() => {});
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="Invoice_${invoiceNumber}.pdf"`);
       doc.pipe(res);
@@ -844,40 +844,22 @@ const adminSendInvoice = async (req, res) => {
         return res.status(400).json({ message: 'Phone number required' });
       }
 
+      // Send PDF directly via WhatsAppService (resolves active default/connected instance & logs cleanly)
       const whatsappService = require('../services/whatsappService');
       const company = await getCompanySettings();
-
       const baseUrl = getSiteUrl();
       const invoiceUrl = `${baseUrl}/invoice/${order.invoice_token}`;
 
-      // Generate PDF first
       const { doc, invoiceNumber } = await generateInvoicePDF(orderId);
-
       const chunks = [];
       doc.on('data', (chunk) => chunks.push(chunk));
-      
       await new Promise((resolve, reject) => {
         doc.on('end', resolve);
         doc.on('error', reject);
         doc.end();
       });
-
       const pdfBuffer = Buffer.concat(chunks);
 
-      // Send PDF directly via WhatsApp
-      const instanceName = 'default'; // Use your default WhatsApp instance
-      const instance = whatsappService.instances?.get(instanceName);
-      
-      if (!instance || instance.state !== 'connected') {
-        return res.status(503).json({ 
-          message: 'WhatsApp is not connected. Please contact administrator.' 
-        });
-      }
-
-      const formattedPhone = whatsappService.formatPhoneNumber(targetPhone);
-      const jid = `${formattedPhone}@s.whatsapp.net`;
-
-      // Send message with PDF attachment
       const message = `🧾 *Invoice ${order.invoice_number}*
 
 Dear ${order.full_name},
@@ -892,16 +874,26 @@ View Online: ${invoiceUrl}
 ${company.company_name}
 ${company.phone}`;
 
-      await instance.socket.sendMessage(jid, {
-        document: pdfBuffer,
-        mimetype: 'application/pdf',
-        fileName: `Invoice_${invoiceNumber}.pdf`,
-        caption: message
+      const waRes = await whatsappService.sendDocument(
+        targetPhone,
+        pdfBuffer,
+        `Invoice_${invoiceNumber}.pdf`,
+        message,
+        {
+          mode: req.body.whatsapp_mode || 'auto_fallback',
+          instanceName: req.body.instance_name || null,
+          recipientName: order.full_name || '',
+          metadata: { order_id: order.order_id, invoice_number: invoiceNumber, source: 'admin_invoice' },
+        }
+      );
+
+      await logAdminAction(req.user.id, order.invoice_number, orderId, 'send_whatsapp', { phone: targetPhone, instanceName: waRes.instanceName }, req);
+
+      res.json({
+        success: true,
+        message: `Invoice PDF sent via WhatsApp (${waRes.senderPhone ? '+' + waRes.senderPhone : waRes.instanceName})`,
+        data: waRes,
       });
-
-      await logAdminAction(req.user.id, order.invoice_number, orderId, 'send_whatsapp', { phone: targetPhone }, req);
-
-      res.json({ success: true, message: 'Invoice PDF sent via WhatsApp successfully' });
 
     } else {
       return res.status(400).json({ message: 'Invalid method. Use "email" or "whatsapp"' });

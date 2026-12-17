@@ -13,7 +13,7 @@ router.get('/whatsapp-status', async (req, res) => {
     try {
         // 1. Check if Baileys is installed
         try {
-            const baileys = require('@whiskeysockets/baileys');
+            require('@whiskeysockets/baileys');
             diagnostics.checks.baileysInstalled = {
                 status: 'OK',
                 version: require('@whiskeysockets/baileys/package.json').version
@@ -25,28 +25,22 @@ router.get('/whatsapp-status', async (req, res) => {
             };
         }
 
-        // 2. Check if crypto fallback is working
-        try {
-            const crypto = require('whatsapp-rust-bridge');
-            diagnostics.checks.cryptoFallback = {
-                status: 'OK',
-                hkdfAvailable: typeof crypto.hkdf === 'function',
-                md5Available: typeof crypto.md5 === 'function'
-            };
-        } catch (err) {
-            diagnostics.checks.cryptoFallback = {
-                status: 'FAIL',
-                error: err.message
-            };
-        }
+        // 2. Native Node.js WebCrypto / Cipher support (Baileys 6.7.7 uses Node crypto directly)
+        diagnostics.checks.nodeCrypto = {
+            status: 'OK',
+            nodeVersion: process.version,
+        };
 
-        // 3. Check database connection
+        // 3. Check database connection & live WhatsApp instances
         try {
             const { pool } = require('../config/db');
-            const result = await pool.query('SELECT COUNT(*) FROM wa_instances');
+            const result = await pool.query(
+                'SELECT instance_name, status, phone_number, is_default, instance_type, device_code FROM wa_instances ORDER BY is_default DESC, id ASC'
+            );
             diagnostics.checks.database = {
                 status: 'OK',
-                instances: parseInt(result.rows[0].count)
+                instances: result.rows.length,
+                records: result.rows,
             };
         } catch (err) {
             diagnostics.checks.database = {
@@ -55,12 +49,28 @@ router.get('/whatsapp-status', async (req, res) => {
             };
         }
 
-        // 4. Check if WhatsApp service can be loaded
+        // 4. Check live in-memory sockets in WhatsAppService
         try {
             const whatsappService = require('../services/whatsappService');
+            const liveInstances = [];
+            for (const [name, inst] of (whatsappService.instances || new Map()).entries()) {
+                liveInstances.push({
+                    instanceName: name,
+                    state: inst.state,
+                    readyForMessages: Boolean(inst.readyForMessages),
+                    phoneNumber: inst.phoneNumber || null,
+                    lastError: inst.lastError || null,
+                });
+            }
             diagnostics.checks.whatsappService = {
                 status: 'OK',
-                loaded: true
+                loaded: true,
+                sendDocumentAvailable: typeof whatsappService.sendDocument === 'function',
+                sendTextAvailable: typeof whatsappService.sendText === 'function',
+                isReady: whatsappService.isReady(),
+                defaultConnected: whatsappService.getDefaultInstance(),
+                liveInstances,
+                queuedMessages: whatsappService.messageQueue?.length || 0,
             };
         } catch (err) {
             diagnostics.checks.whatsappService = {

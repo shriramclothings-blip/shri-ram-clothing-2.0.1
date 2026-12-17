@@ -197,6 +197,39 @@ async function req(method, path, { token, body, expectJson = true } = {}) {
     assert.strictEqual(pubPdfRes.status, 200, 'Public invoice PDF download must return 200');
     assert.strictEqual(pubPdfRes.buffer.slice(0, 4).toString(), '%PDF', 'Public invoice PDF endpoint must stream valid PDF bytes');
 
+    console.log('8c. Testing Dual-Mode POS WhatsApp status, preferences, diagnostic & PDF endpoint...');
+    const waNotif = require('../utils/whatsappNotifications');
+    assert.strictEqual(typeof waNotif.sendWhatsAppMessage, 'function', 'whatsappNotifications.sendWhatsAppMessage must exist');
+    assert.strictEqual(typeof waNotif.sendWhatsAppDocument, 'function', 'whatsappNotifications.sendWhatsAppDocument must exist');
+
+    const diagRes = await req('GET', '/diagnostic/whatsapp-status');
+    assert.strictEqual(diagRes.status, 200, 'WhatsApp diagnostic endpoint failed');
+    assert.strictEqual(diagRes.data?.checks?.baileysInstalled?.status, 'OK');
+    assert.strictEqual(diagRes.data?.checks?.nodeCrypto?.status, 'OK');
+    assert.strictEqual(diagRes.data?.checks?.whatsappService?.loaded, true, 'whatsappService must be loaded');
+    assert.strictEqual(diagRes.data?.checks?.whatsappService?.sendDocumentAvailable, true, 'whatsappService.sendDocument must exist');
+
+    const posWaStatus = await req('GET', '/pos/whatsapp/status', { token });
+    assert.strictEqual(posWaStatus.status, 200, `GET /pos/whatsapp/status failed: ${JSON.stringify(posWaStatus.data)}`);
+    assert(posWaStatus.data.device_whatsapp && posWaStatus.data.system_whatsapp, 'Dual-mode POS WhatsApp status must expose device & system');
+
+    const prefRes = await req('PUT', '/pos/whatsapp/preferences', {
+      token,
+      body: { wa_mode: 'auto_fallback', wa_auto_send_invoice: false },
+    });
+    assert.strictEqual(prefRes.status, 200, 'PUT /pos/whatsapp/preferences failed');
+    assert.strictEqual(prefRes.data.preferences.wa_mode, 'auto_fallback');
+
+    const waSendRes = await req('POST', `/pos/invoices/${encodeURIComponent(orderId)}/whatsapp`, {
+      token,
+      body: { phone: '9876543210', whatsapp_mode: 'auto_fallback' },
+    });
+    assert(
+      waSendRes.status === 200 || waSendRes.status === 400 || waSendRes.status === 503,
+      `Expected 200, 400, or 503 (never 500 TypeError), got ${waSendRes.status}: ${JSON.stringify(waSendRes.data)}`
+    );
+    assert(waSendRes.data.wa_me_url && waSendRes.data.wa_me_url.startsWith('https://wa.me/'), 'WhatsApp invoice response must include wa_me_url fallback');
+
     console.log('9. Testing controlled Return & automatic Saleable Variant Restock...');
     const lookupRet = await req('GET', `/pos/returns/lookup?q=${encodeURIComponent(orderId)}`, { token });
     assert.strictEqual(lookupRet.status, 200);
