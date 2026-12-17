@@ -6,9 +6,11 @@ const crypto = require('crypto');
 const https = require('https');
 const http = require('http');
 const { spawn } = require('child_process');
+const { LocalPosWhatsApp } = require('./localWhatsapp');
 
 const isDev = process.env.NODE_ENV === 'development' && !app.isPackaged;
 let mainWindow = null;
+let localWa = null;
 
 // ── File Logger ───────────────────────────────────────────────────────────────
 function getLogDir() {
@@ -214,7 +216,21 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     writeLog('info', 'Shri Ram Clothings POS started', { version: app.getVersion(), packaged: app.isPackaged });
+    localWa = new LocalPosWhatsApp({
+      userDataDir: app.getPath('userData'),
+      logFn: writeLog,
+      onStatusChange: (statusPayload) => {
+        try {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('wa:status', statusPayload);
+          }
+        } catch (_) {}
+      },
+    });
     createMainWindow();
+    setTimeout(() => {
+      localWa?.autoRestoreIfPaired().catch((err) => writeLog('warn', 'Local WA auto-restore skipped', { err: err.message }));
+    }, 1800);
   });
 }
 
@@ -842,4 +858,27 @@ ipcMain.handle('external:open', async (_e, url) => {
     return true;
   }
   return false;
+});
+
+// ── IPC: Persistent On-Device POS WhatsApp (Survives Reopen & Updates) ────────
+ipcMain.handle('wa:status', () => (localWa ? localWa.getStatus() : { state: 'disconnected', status: 'disconnected' }));
+ipcMain.handle('wa:connect', async (_e, opts = {}) => {
+  if (!localWa) return { state: 'disconnected', status: 'disconnected' };
+  return localWa.connect({ fresh: Boolean(opts?.fresh) });
+});
+ipcMain.handle('wa:reset', async () => {
+  if (!localWa) return { state: 'disconnected', status: 'disconnected' };
+  return localWa.resetAndGenerateQr();
+});
+ipcMain.handle('wa:disconnect', async () => {
+  if (!localWa) return { state: 'disconnected', status: 'disconnected' };
+  return localWa.disconnect({ clearSession: true });
+});
+ipcMain.handle('wa:send-text', async (_e, payload) => {
+  if (!localWa) throw new Error('Local WhatsApp engine is not initialized');
+  return localWa.sendText(payload || {});
+});
+ipcMain.handle('wa:send-document', async (_e, payload) => {
+  if (!localWa) throw new Error('Local WhatsApp engine is not initialized');
+  return localWa.sendDocument(payload || {});
 });

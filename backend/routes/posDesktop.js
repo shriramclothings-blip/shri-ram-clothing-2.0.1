@@ -32,6 +32,7 @@ router.get('/customers/:id/history', ...readGuard, ctrl.getCustomerHistory);
 
 // Central Invoices (PDF, Email, WhatsApp)
 router.get('/invoices/:orderId/pdf', ...readGuard, ctrl.streamInvoicePdf);
+router.get('/invoices/:orderId/whatsapp-payload', ...readGuard, ctrl.getPosInvoiceWhatsappPayload);
 router.post('/invoices/:orderId/email', ...posGuard, ctrl.sendInvoiceEmail);
 router.post('/invoices/:orderId/whatsapp', ...posGuard, ctrl.sendInvoiceWhatsapp);
 
@@ -63,6 +64,7 @@ router.post('/whatsapp/device/reset', ...readGuard, ctrl.resetPosDeviceWhatsapp)
 router.post('/whatsapp/device/disconnect', ...readGuard, ctrl.disconnectPosDeviceWhatsapp);
 router.put('/whatsapp/preferences', ...readGuard, ctrl.updatePosWhatsappPreferences);
 router.post('/whatsapp/test', ...readGuard, ctrl.testPosWhatsappSend);
+router.post('/whatsapp/logs/record', ...readGuard, ctrl.recordPosWhatsappLog);
 router.get('/whatsapp/logs', ...readGuard, ctrl.getPosWhatsappLogs);
 
 module.exports = router;

@@ -88,7 +88,7 @@ export default function LoginScreen({ initialBackendUrl, appInfo, onLoginSuccess
             SHRI RAM CLOTHINGS
           </div>
           <div style={{ color: '#E4BB71', fontSize: 11.5, fontWeight: 600, marginTop: 4, letterSpacing: '0.04em' }}>
-            RETAIL POS · VERSION {appInfo?.version || '1.0.4'}
+            RETAIL POS · VERSION {appInfo?.version || '1.0.5'}
           </div>
         </div>
 
@@ -228,7 +228,7 @@ export default function LoginScreen({ initialBackendUrl, appInfo, onLoginSuccess
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
               <Monitor size={12} /> {appInfo?.installation_id || appInfo?.fingerprint || 'DESKTOP'}
             </span>
-            <span>v{appInfo?.version || '1.0.4'}</span>
+            <span>v{appInfo?.version || '1.0.5'}</span>
           </div>
           <div style={{ textAlign: 'center', fontSize: 10.5, color: '#94A3B8' }}>
             Technology & Management Partner: Dinesh Global Enterprise Private Limited

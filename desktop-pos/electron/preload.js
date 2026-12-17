@@ -27,4 +27,18 @@ contextBridge.exposeInMainWorld('posDesktop', {
   kickCashDrawer: (opts) => ipcRenderer.invoke('cashdrawer:kick', opts),
 
   openExternal: (url) => ipcRenderer.invoke('external:open', url),
+
+  whatsapp: {
+    getStatus: () => ipcRenderer.invoke('wa:status'),
+    connect: (opts) => ipcRenderer.invoke('wa:connect', opts),
+    reset: () => ipcRenderer.invoke('wa:reset'),
+    disconnect: () => ipcRenderer.invoke('wa:disconnect'),
+    sendText: (payload) => ipcRenderer.invoke('wa:send-text', payload),
+    sendDocument: (payload) => ipcRenderer.invoke('wa:send-document', payload),
+    onStatus: (callback) => {
+      const handler = (_e, payload) => callback(payload);
+      ipcRenderer.on('wa:status', handler);
+      return () => ipcRenderer.removeListener('wa:status', handler);
+    },
+  },
 });

@@ -15,6 +15,12 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { api } from '../services/api';
+import {
+  getUnifiedWhatsappStatus,
+  connectLocalOrServerWhatsapp,
+  disconnectLocalOrServerWhatsapp,
+  sendUnifiedTestMessage,
+} from '../services/posWhatsappBridge';
 
 const MODE_OPTIONS = [
   {
@@ -53,14 +59,14 @@ export default function WhatsAppPosView({ deviceInfo, notify }) {
   const loadAll = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
     try {
-      const [stRes, logsRes] = await Promise.all([
-        api.get('/pos/whatsapp/status'),
+      const [unified, logsRes] = await Promise.all([
+        getUnifiedWhatsappStatus(),
         api.get('/pos/whatsapp/logs').catch(() => ({ data: { logs: [] } })),
       ]);
-      setStatusData(stRes.data);
+      setStatusData(unified);
       setLogs(logsRes.data?.logs || []);
-      if (!silent && stRes.data?.preferences?.wa_mode) {
-        setTestMode(stRes.data.preferences.wa_mode);
+      if (!silent && unified?.preferences?.wa_mode) {
+        setTestMode(unified.preferences.wa_mode);
       }
     } catch (err) {
       if (!silent) notify('error', err?.response?.data?.message || 'Failed to load WhatsApp status');
@@ -71,25 +77,42 @@ export default function WhatsAppPosView({ deviceInfo, notify }) {
 
   useEffect(() => {
     loadAll();
+    const unsub = window.posDesktop?.whatsapp?.onStatus?.((localSt) => {
+      setStatusData((prev) => {
+        if (!prev) return prev;
+        const devWa = { ...(prev.device_whatsapp || {}), ...localSt };
+        const devConnected = devWa.status === 'connected';
+        const sysConnected = prev.system_whatsapp?.status === 'connected';
+        const mode = prev.preferences?.wa_mode || 'auto_fallback';
+        return {
+          ...prev,
+          device_whatsapp: devWa,
+          effective_ready: mode === 'device_own' ? devConnected : mode === 'system_default' ? sysConnected : devConnected || sysConnected,
+        };
+      });
+    });
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
   }, [loadAll]);
 
   // Fast-poll while QR code is displayed or connecting
   useEffect(() => {
     const devState = statusData?.device_whatsapp?.status;
     if (!['connecting', 'qr_generated', 'reconnecting'].includes(devState)) return undefined;
-    const t = setInterval(() => loadAll({ silent: true }), 3000);
+    const t = setInterval(() => loadAll({ silent: true }), 2500);
     return () => clearInterval(t);
   }, [statusData?.device_whatsapp?.status, loadAll]);
 
   const handleGenerateQr = async () => {
     setPairingBusy(true);
     try {
-      await api.post('/pos/whatsapp/device/reset');
-      notify('info', 'Generating fresh WhatsApp QR code for this POS device...');
-      setTimeout(() => loadAll({ silent: true }), 2500);
-      setTimeout(() => loadAll({ silent: true }), 5500);
+      await connectLocalOrServerWhatsapp({ fresh: true });
+      notify('info', 'Generating fresh WhatsApp QR code on this POS device (saved locally across restarts & updates)...');
+      setTimeout(() => loadAll({ silent: true }), 1500);
+      setTimeout(() => loadAll({ silent: true }), 4000);
     } catch (err) {
-      notify('error', err?.response?.data?.message || 'Failed to generate device QR code');
+      notify('error', err?.response?.data?.message || err?.message || 'Failed to generate device QR code');
     } finally {
       setPairingBusy(false);
     }
@@ -98,25 +121,25 @@ export default function WhatsAppPosView({ deviceInfo, notify }) {
   const handleConnect = async () => {
     setPairingBusy(true);
     try {
-      await api.post('/pos/whatsapp/device/connect');
-      notify('success', 'Device WhatsApp session starting...');
+      await connectLocalOrServerWhatsapp({ fresh: false });
+      notify('success', 'Restoring POS device WhatsApp connection...');
       await loadAll({ silent: true });
     } catch (err) {
-      notify('error', err?.response?.data?.message || 'Failed to connect device WhatsApp');
+      notify('error', err?.response?.data?.message || err?.message || 'Failed to connect device WhatsApp');
     } finally {
       setPairingBusy(false);
     }
   };
 
   const handleDisconnect = async () => {
-    if (!window.confirm('Disconnect this POS terminal WhatsApp account?')) return;
+    if (!window.confirm('Unpair & clear this POS terminal WhatsApp session from this computer?')) return;
     setPairingBusy(true);
     try {
-      await api.post('/pos/whatsapp/device/disconnect');
-      notify('info', 'POS device WhatsApp disconnected.');
+      await disconnectLocalOrServerWhatsapp();
+      notify('info', 'POS device WhatsApp unpaired.');
       await loadAll({ silent: true });
     } catch (err) {
-      notify('error', err?.response?.data?.message || 'Failed to disconnect');
+      notify('error', err?.response?.data?.message || err?.message || 'Failed to disconnect');
     } finally {
       setPairingBusy(false);
     }
@@ -150,16 +173,16 @@ export default function WhatsAppPosView({ deviceInfo, notify }) {
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await api.post('/pos/whatsapp/test', {
+      const data = await sendUnifiedTestMessage({
         phone: testPhone.trim(),
         mode: testMode,
         message: testMsg.trim(),
       });
-      setTestResult({ ok: true, message: res.data?.message || 'Test message sent!' });
-      notify('success', res.data?.message || 'Test WhatsApp sent!');
+      setTestResult({ ok: true, message: data?.message || 'Test message sent!' });
+      notify('success', data?.message || 'Test WhatsApp sent!');
       loadAll({ silent: true });
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Failed to send test WhatsApp message';
+      const msg = err?.response?.data?.message || err?.message || 'Failed to send test WhatsApp message';
       setTestResult({ ok: false, message: msg });
       notify('error', msg);
     } finally {
@@ -282,6 +305,11 @@ export default function WhatsAppPosView({ deviceInfo, notify }) {
                 )}
               </div>
               {devWa.lastError && <div style={{ fontSize: 11.5, color: '#DC2626', marginTop: 4 }}>{devWa.lastError}</div>}
+              {devWa.persistedOnDevice && (
+                <div style={{ fontSize: 11, color: '#15803D', marginTop: 3, fontWeight: 600 }}>
+                  Saved on this PC App ({devWa.hasSavedSession ? 'Auto-restores on app reopen & updates — no rescan needed' : 'Will save locally across app reopen & updates'})
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

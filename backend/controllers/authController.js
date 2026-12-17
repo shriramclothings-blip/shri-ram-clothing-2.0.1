@@ -766,7 +766,7 @@ function phoneVerifyOTP(req, res) {
             // Send welcome WhatsApp message
             try {
                 const whatsappService = require('../services/whatsappService');
-                await whatsappService.sendMessage(
+                await whatsappService.sendText(
                     phone,
                     `🎉 *Welcome to Shri Ram Clothings!*
 
@@ -786,7 +786,7 @@ Need help? We're here for you!
 📞 +91 7984626447
 
 *Shri Ram Clothings* - Style | Comfort | Confidence ✨`,
-                    'default'
+                    { mode: 'system_default', messageType: 'welcome_message', recipientName: name }
                 );
             } catch (err) {
                 console.error('Failed to send welcome message:', err);

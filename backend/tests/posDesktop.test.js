@@ -230,6 +230,22 @@ async function req(method, path, { token, body, expectJson = true } = {}) {
     );
     assert(waSendRes.data.wa_me_url && waSendRes.data.wa_me_url.startsWith('https://wa.me/'), 'WhatsApp invoice response must include wa_me_url fallback');
 
+    const waPayloadRes = await req('GET', `/pos/invoices/${encodeURIComponent(orderId)}/whatsapp-payload?phone=9876543210`, { token });
+    assert.strictEqual(waPayloadRes.status, 200, 'GET /pos/invoices/:orderId/whatsapp-payload failed');
+    assert(waPayloadRes.data.pdf_base64 && waPayloadRes.data.pdf_base64.length > 100, 'Local POS WA payload must include PDF base64');
+    assert(waPayloadRes.data.wa_me_url && waPayloadRes.data.wa_me_url.startsWith('https://wa.me/'), 'Local POS WA payload must include wa_me_url');
+
+    const waLogRecRes = await req('POST', '/pos/whatsapp/logs/record', {
+      token,
+      body: {
+        message_type: 'pos_connectivity_test',
+        recipient_phone: '919876543210',
+        message_content: 'Smoke test log record',
+        status: 'sent',
+      },
+    });
+    assert.strictEqual(waLogRecRes.status, 200, 'POST /pos/whatsapp/logs/record failed');
+
     console.log('9. Testing controlled Return & automatic Saleable Variant Restock...');
     const lookupRet = await req('GET', `/pos/returns/lookup?q=${encodeURIComponent(orderId)}`, { token });
     assert.strictEqual(lookupRet.status, 200);

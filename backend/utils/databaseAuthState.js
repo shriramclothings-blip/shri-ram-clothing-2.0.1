@@ -1,29 +1,23 @@
 /**
- * Database-backed Auth State for Baileys 6.7.7
+ * Database-backed Auth State for @whiskeysockets/baileys@7.2.3
  *
- * Stores WhatsApp session in PostgreSQL (wa_instances.session_data JSONB)
- * instead of the filesystem so sessions survive Render/container restarts.
+ * Stores WhatsApp credentials & Signal/LID/AppState keys in PostgreSQL
+ * (wa_instances.session_data JSONB) using single-flight serialized writes
+ * so sessions survive Render container restarts without key corruption.
  */
 
-const {
-    initAuthCreds,
-    BufferJSON,
-    proto
-} = require('@whiskeysockets/baileys');
+const { getBaileys } = require('./baileysLoader');
 const { pool } = require('../config/db');
 
-// ─── serialization ────────────────────────────────────────────────────────────
+const TYPES_WITH_PREFIX_COLLISIONS = ['sender-key', 'sender-key-memory'];
 
-function serialize(obj) {
-    // Convert Buffer / Uint8Array → { type:'Buffer', data:'<base64>' }
+function serialize(obj, BufferJSON) {
     return JSON.parse(JSON.stringify(obj, BufferJSON.replacer));
 }
 
-function deserialize(obj) {
+function deserialize(obj, BufferJSON) {
     if (!obj) return null;
     try {
-        // pg returns JSONB as a JS object (already parsed), so we re-stringify
-        // first so JSON.parse can run with BufferJSON.reviver.
         const str = typeof obj === 'string' ? obj : JSON.stringify(obj);
         return JSON.parse(str, BufferJSON.reviver);
     } catch (e) {
@@ -32,15 +26,13 @@ function deserialize(obj) {
     }
 }
 
-// ─── main ─────────────────────────────────────────────────────────────────────
-
 async function useDatabaseAuthState(instanceName) {
+    const { initAuthCreds, BufferJSON, proto } = await getBaileys();
     console.log(`🔑 [${instanceName}] Loading auth state from database...`);
 
     let creds;
     let keys = {};
 
-    // Load saved session from DB
     try {
         const { rows } = await pool.query(
             'SELECT session_data FROM wa_instances WHERE instance_name = $1',
@@ -48,7 +40,7 @@ async function useDatabaseAuthState(instanceName) {
         );
 
         if (rows.length && rows[0].session_data) {
-            const saved = deserialize(rows[0].session_data);
+            const saved = deserialize(rows[0].session_data, BufferJSON);
             if (saved?.creds) {
                 creds = saved.creds;
                 keys = saved.keys || {};
@@ -66,8 +58,8 @@ async function useDatabaseAuthState(instanceName) {
         creds = initAuthCreds();
     }
 
-    // Single-flight serialized & debounced DB persistence so concurrent keys.set() batches
-    // NEVER execute overlapping out-of-order SQL UPDATEs against Neon PostgreSQL.
+    // Single-flight serialized & debounced DB persistence so concurrent keys.set()
+    // batches never overwrite one another in PostgreSQL.
     let saveChain = Promise.resolve();
     let dirtyTimer = null;
     let dirtyResolvers = [];
@@ -75,7 +67,7 @@ async function useDatabaseAuthState(instanceName) {
     const executeDbWrite = () => {
         saveChain = saveChain.then(async () => {
             try {
-                const payload = serialize({ creds, keys });
+                const payload = serialize({ creds, keys }, BufferJSON);
                 await pool.query(
                     `UPDATE wa_instances SET session_data = $1, updated_at = CURRENT_TIMESTAMP
                      WHERE instance_name = $2`,
@@ -111,6 +103,20 @@ async function useDatabaseAuthState(instanceName) {
         await executeDbWrite();
     };
 
+    function* iterateKeysForType(type) {
+        const prefix = `${type}-`;
+        const longerPrefixes = TYPES_WITH_PREFIX_COLLISIONS
+            .filter((other) => other !== type && other.startsWith(`${type}-`))
+            .map((other) => `${other}-`);
+
+        for (const storageKey of Object.keys(keys)) {
+            if (!storageKey.startsWith(prefix) || !storageKey.endsWith('.json')) continue;
+            if (longerPrefixes.some((lp) => storageKey.startsWith(lp))) continue;
+            const rawId = storageKey.slice(prefix.length, -'.json'.length);
+            yield { id: rawId, storageKey };
+        }
+    }
+
     return {
         state: {
             creds,
@@ -118,11 +124,13 @@ async function useDatabaseAuthState(instanceName) {
                 get: async (type, ids) => {
                     const data = {};
                     for (const id of ids) {
-                        let value = keys[`${type}-${id}.json`] || null;
-                        if (type === 'app-state-sync-key' && value) {
+                        let value = keys[`${type}-${id}.json`] ?? null;
+                        if (type === 'app-state-sync-key' && value && proto?.Message?.AppStateSyncKeyData?.fromObject) {
                             value = proto.Message.AppStateSyncKeyData.fromObject(value);
                         }
-                        data[id] = value;
+                        if (value !== null && value !== undefined) {
+                            data[id] = value;
+                        }
                     }
                     return data;
                 },
@@ -136,10 +144,30 @@ async function useDatabaseAuthState(instanceName) {
                         }
                     }
                     await scheduleSave();
-                }
-            }
+                },
+                clear: async () => {
+                    keys = {};
+                    await scheduleSave();
+                },
+                list: async function* (type) {
+                    for (const entry of iterateKeysForType(type)) {
+                        let value = keys[entry.storageKey];
+                        if (type === 'app-state-sync-key' && value && proto?.Message?.AppStateSyncKeyData?.fromObject) {
+                            value = proto.Message.AppStateSyncKeyData.fromObject(value);
+                        }
+                        if (value !== null && value !== undefined) {
+                            yield [entry.id, value];
+                        }
+                    }
+                },
+                listIds: async function* (type) {
+                    for (const entry of iterateKeysForType(type)) {
+                        yield entry.id;
+                    }
+                },
+            },
         },
-        saveCreds
+        saveCreds,
     };
 }
 

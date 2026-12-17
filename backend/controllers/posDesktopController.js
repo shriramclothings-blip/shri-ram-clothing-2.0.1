@@ -2059,6 +2059,100 @@ const testPosWhatsappSend = async (req, res) => {
   }
 };
 
+const getPosInvoiceWhatsappPayload = async (req, res) => {
+  try {
+    const dbOrderId = await resolveOrderDbId(req.params.orderId);
+    await ensureOrderInvoiceReady(dbOrderId);
+    const oRes = await pool.query('SELECT * FROM src_orders WHERE id=$1', [dbOrderId]);
+    if (!oRes.rows.length) return res.status(404).json({ message: 'Order not found' });
+    const order = oRes.rows[0];
+    const targetPhone = String(req.query.phone || order.mobile || '').trim();
+
+    const { doc, invoiceNumber } = await generateInvoicePDF(dbOrderId);
+    const chunks = [];
+    doc.on('data', (c) => chunks.push(c));
+    await new Promise((r, j) => { doc.on('end', r); doc.on('error', j); doc.end(); });
+    const pdfBuffer = Buffer.concat(chunks);
+
+    const viewUrl = order.invoice_qr_data || (order.invoice_token ? `${getSiteUrl()}/invoice/${order.invoice_token}` : getSiteUrl());
+    const caption = `Namaste *${order.full_name || 'Customer'}*! Thank you for shopping with *Shri Ram Clothings*.\n🧾 Invoice: *${invoiceNumber}*\nOrder ID: *${order.order_id}*\nTotal Paid: *₹${Number(order.total).toLocaleString('en-IN')}*\nDownload Invoice PDF: ${viewUrl}`;
+    const formatted = whatsappService.formatPhoneNumber(targetPhone);
+    const waMeUrl = formatted ? `https://wa.me/${formatted}?text=${encodeURIComponent(caption)}` : null;
+
+    res.json({
+      success: true,
+      order_id: order.order_id,
+      invoice_number: invoiceNumber,
+      customer_name: order.full_name || 'Customer',
+      phone: targetPhone,
+      formatted_phone: formatted || null,
+      file_name: `Invoice_${invoiceNumber}.pdf`,
+      caption,
+      pdf_base64: pdfBuffer.toString('base64'),
+      wa_me_url: waMeUrl,
+    });
+  } catch (err) {
+    res.status(err.status || 500).json({ message: err.message });
+  }
+};
+
+const recordPosWhatsappLog = async (req, res) => {
+  try {
+    const ctx = resolvePosDeviceWaContext(req);
+    const {
+      message_type = 'invoice_pdf',
+      recipient_phone = '',
+      recipient_name = '',
+      message_content = '',
+      status = 'sent',
+      whatsapp_message_id = null,
+      error_message = null,
+      sender_phone = null,
+      metadata = {},
+    } = req.body || {};
+
+    if (ctx.deviceInstanceName) {
+      await pool.query(
+        `INSERT INTO wa_instances (instance_name, status, phone_number, is_active, is_default, instance_type, device_code, store_id, counter_id, owner_name, connected_at, updated_at)
+         VALUES ($1, $2, $3, TRUE, FALSE, 'pos_device', $4, $5, $6, $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+         ON CONFLICT (instance_name) DO UPDATE SET
+           status = EXCLUDED.status,
+           phone_number = COALESCE(NULLIF(EXCLUDED.phone_number, ''), wa_instances.phone_number),
+           updated_at = CURRENT_TIMESTAMP`,
+        [
+          ctx.deviceInstanceName,
+          sender_phone ? 'connected' : 'disconnected',
+          sender_phone || null,
+          ctx.deviceCode || null,
+          ctx.device?.store_id || null,
+          ctx.device?.counter_id || null,
+          ctx.device?.device_name || 'POS Terminal',
+        ]
+      ).catch(() => {});
+    }
+
+    await whatsappService._logDirectMessage({
+      instanceName: ctx.deviceInstanceName || 'default',
+      messageType: message_type,
+      recipientPhone: recipient_phone,
+      recipientName: recipient_name,
+      messageContent: message_content,
+      status: ['sent', 'failed'].includes(status) ? status : 'sent',
+      whatsappMessageId: whatsapp_message_id,
+      errorMessage: error_message,
+      metadata: {
+        source: 'pos_local_device',
+        device_code: ctx.deviceCode,
+        sender_phone,
+        ...(metadata || {}),
+      },
+    });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
 const getPosWhatsappLogs = async (req, res) => {
   try {
     const ctx = resolvePosDeviceWaContext(req);
@@ -2109,4 +2203,6 @@ module.exports = {
   updatePosWhatsappPreferences,
   testPosWhatsappSend,
   getPosWhatsappLogs,
+  getPosInvoiceWhatsappPayload,
+  recordPosWhatsappLog,
 };

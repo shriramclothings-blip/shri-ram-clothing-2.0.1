@@ -32,6 +32,7 @@ import {
 import { api, resolveImageUrl, formatINR } from '../services/api';
 import { generateUuid, enqueueOfflineTransaction } from '../services/syncEngine';
 import { buildThermalReceiptHtml, buildA4FallbackHtml } from '../services/receiptPrinter';
+import { sendUnifiedInvoiceWhatsapp, hasLocalDeviceWhatsapp } from '../services/posWhatsappBridge';
 
 function resolveItemUnitPrice(product, variant = null) {
   if (variant && variant.variant_price != null && Number(variant.variant_price) > 0) {
@@ -619,6 +620,15 @@ export default function NewSalePage({
       whatsapp_mode: waSendMode,
     };
 
+    let useLocalWaAfterCheckout = false;
+    if (payload.send_whatsapp && hasLocalDeviceWhatsapp() && waSendMode !== 'system_default') {
+      const localSt = await window.posDesktop.whatsapp.getStatus().catch(() => null);
+      if (localSt?.status === 'connected') {
+        useLocalWaAfterCheckout = true;
+        payload.send_whatsapp = false; // Will send directly from persistent on-device PC socket below
+      }
+    }
+
     if (!isOnline) {
       const queued = await enqueueOfflineTransaction(payload);
       setCart([]);
@@ -634,6 +644,28 @@ export default function NewSalePage({
     try {
       const res = await api.post('/pos/checkout', payload);
       const result = res.data;
+
+      if (useLocalWaAfterCheckout && result?.order?.order_id && customer.phone) {
+        try {
+          const waRes = await sendUnifiedInvoiceWhatsapp({
+            orderId: result.order.order_id,
+            phone: customer.phone,
+            whatsappMode: waSendMode,
+          });
+          result.comm_status = {
+            ...(result.comm_status || {}),
+            whatsapp: true,
+            whatsapp_mode_used: waRes.mode_used || 'device_own',
+            whatsapp_sender_phone: waRes.sender_phone || null,
+            wa_me_url: waRes.wa_me_url || result.comm_status?.wa_me_url || null,
+          };
+          setWaStatusNote(waRes.message || 'WhatsApp PDF delivered from this POS device.');
+        } catch (waErr) {
+          setWaStatusNote(`WhatsApp Error: ${waErr.message}`);
+          if (waErr.wa_me_url) setWaFallbackUrl(waErr.wa_me_url);
+        }
+      }
+
       setLastSaleResult(result);
 
       if (paymentMethod === 'cash' && settings?.auto_open_drawer && window.posDesktop) {
@@ -765,19 +797,30 @@ export default function NewSalePage({
     setWaStatusNote('');
     setWaFallbackUrl('');
     try {
-      const res = await api.post(`/pos/invoices/${encodeURIComponent(lastSaleResult.order.order_id)}/whatsapp`, {
+      const data = await sendUnifiedInvoiceWhatsapp({
+        orderId: lastSaleResult.order.order_id,
         phone: targetPhone,
-        whatsapp_mode: waSendMode,
+        whatsappMode: waSendMode,
       });
-      const okMsg = res.data?.message || `WhatsApp invoice PDF sent to ${targetPhone}.`;
+      const okMsg = data?.message || `WhatsApp invoice PDF sent to ${targetPhone}.`;
       setWaStatusNote(okMsg);
-      if (res.data?.wa_me_url) setWaFallbackUrl(res.data.wa_me_url);
+      if (data?.wa_me_url) setWaFallbackUrl(data.wa_me_url);
+      setLastSaleResult((prev) => prev ? {
+        ...prev,
+        comm_status: {
+          ...(prev.comm_status || {}),
+          whatsapp: true,
+          whatsapp_mode_used: data?.mode_used || prev.comm_status?.whatsapp_mode_used,
+          whatsapp_sender_phone: data?.sender_phone || prev.comm_status?.whatsapp_sender_phone,
+        },
+      } : prev);
       notify('success', okMsg);
       setDeliveryModalOpen(false);
     } catch (err) {
-      const msg = err?.response?.data?.message || 'WhatsApp dispatch failed.';
+      const msg = err?.response?.data?.message || err?.message || 'WhatsApp dispatch failed.';
       setWaStatusNote(`Error: ${msg}`);
-      if (err?.response?.data?.wa_me_url) setWaFallbackUrl(err.response.data.wa_me_url);
+      const waMe = err?.response?.data?.wa_me_url || err?.wa_me_url;
+      if (waMe) setWaFallbackUrl(waMe);
       notify('error', msg);
       setDeliveryModalOpen(true);
     }

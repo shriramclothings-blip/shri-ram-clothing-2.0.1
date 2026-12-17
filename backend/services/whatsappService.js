@@ -24,16 +24,12 @@
  * @module services/whatsappService
  */
 
-const makeWASocket       = require('@whiskeysockets/baileys').default;
-const {
-    DisconnectReason,
-    Browsers,
-    delay,
-    fetchLatestBaileysVersion
-} = require('@whiskeysockets/baileys');
+const { getBaileys } = require('../utils/baileysLoader');
 const { useDatabaseAuthState } = require('../utils/databaseAuthState');
 const pino = require('pino');
 const { pool } = require('../config/db');
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class WhatsAppService {
     constructor() {
@@ -153,11 +149,18 @@ class WhatsAppService {
                 [instanceName, instanceName === 'default', instType, deviceCode, storeId, counterId, ownerName]
             );
 
-            // ── Auth state: DB-only with serialized writes ───────────────────
+            const {
+                makeWASocket,
+                Browsers,
+                fetchLatestBaileysVersion,
+                makeCacheableSignalKeyStore,
+            } = await getBaileys();
+
+            // ── Auth state: DB-only with serialized writes & cacheable store ─
             const dbAuth = await useDatabaseAuthState(instanceName);
 
-            // Fetch latest WA Web version with resilient fallback if remote fetch fails
-            let version = [2, 3000, 1020608152];
+            // Fetch latest WA Web version with Baileys 7.2.3 up-to-date fallback
+            let version = [2, 3000, 1058448691];
             try {
                 const fetched = await Promise.race([
                     fetchLatestBaileysVersion(),
@@ -171,54 +174,39 @@ class WhatsAppService {
                 console.warn(`⚠️ [${instanceName}] fetchLatestBaileysVersion fallback (${vErr.message}): ${version.join('.')}`);
             }
 
-            console.log(`🔧 Creating WhatsApp socket for ${instanceName}…`);
+            console.log(`🔧 Creating WhatsApp 7.2.3 socket for ${instanceName}…`);
 
-            // Custom logger: intercept Bad MAC from Baileys internals.
-            // These never surface as socket 'error' events.
-            let badMacDetected = false;
+            // Custom logger: warn cleanly on per-chat Bad MAC without wiping valid session
             const baileysLogger = pino({ level: 'silent' });
             const _origError = baileysLogger.error?.bind(baileysLogger);
             baileysLogger.error = (...args) => {
                 const msg = JSON.stringify(args);
-                if (!badMacDetected && (msg.includes('Bad MAC') || msg.includes('Failed to decrypt'))) {
-                    badMacDetected = true;
-                    console.error(`🔴 [${instanceName}] Bad MAC — wiping corrupt session`);
-                    pool.query(
-                        `UPDATE wa_instances SET session_data = NULL, status = 'disconnected',
-                         phone_number = NULL, updated_at = CURRENT_TIMESTAMP
-                         WHERE instance_name = $1`,
-                        [instanceName]
-                    ).then(() => {
-                        const inst = this.instances.get(instanceName);
-                        if (inst?.socket) { try { inst.socket.end(undefined); } catch (_) {} }
-                        this.instances.delete(instanceName);
-                        console.error(`🔴 [${instanceName}] Session wiped — go to WhatsApp Manager and scan QR`);
-                    }).catch(e => console.error('Bad MAC DB wipe failed:', e.message));
+                if (msg.includes('Bad MAC') || msg.includes('Failed to decrypt')) {
+                    console.warn(`⚠️  [${instanceName}] Transient Signal decrypt warning (auto-healing, session kept intact)`);
                 }
                 if (_origError) _origError(...args);
             };
 
             const sock = makeWASocket({
                 version,
-                auth: dbAuth.state,
-                browser: Browsers.ubuntu('Chrome'),
+                auth: {
+                    creds: dbAuth.state.creds,
+                    keys: makeCacheableSignalKeyStore(dbAuth.state.keys, baileysLogger),
+                },
+                browser: Browsers.windows('Desktop'),
                 logger: baileysLogger,
                 markOnlineOnConnect: false,
                 syncFullHistory: false,
-                // Add connection stability settings
                 connectTimeoutMs: 60000,
                 defaultQueryTimeoutMs: 60000,
                 keepAliveIntervalMs: 30000,
-                retryRequestDelayMs: 2000,
+                retryRequestDelayMs: 500,
                 maxMsgRetryCount: 5,
-                // Important: allow time for key exchange
-                fireInitQueries: false,
+                fireInitQueries: true,
+                enableAutoSessionRecreation: true,
+                enableRecentMessageCache: true,
                 generateHighQualityLinkPreview: false,
-                getMessage: async (key) => {
-                    return {
-                        conversation: 'Hi'
-                    }
-                }
+                getMessage: async () => undefined,
             });
 
             // Register in memory BEFORE attaching event listeners
@@ -251,29 +239,14 @@ class WhatsAppService {
             sock.ev.on('error', async err => {
                 console.error(`💥 [${instanceName}] Socket error:`, err.message);
                 
-                // Handle Bad MAC errors (session corruption)
+                // Non-destructive logging on per-chat Bad MAC / decryption errors — Baileys 7.2.3
+                // automatically recreates broken per-chat Signal sessions without dropping pairing.
                 if (err.message?.includes('Bad MAC') || err.message?.includes('Failed to decrypt')) {
                     const inst = this.instances.get(instanceName);
                     if (inst) {
                         inst.badMacCount = (inst.badMacCount || 0) + 1;
-                        console.error(`⚠️  Bad MAC #${inst.badMacCount} — session key mismatch (restored session is corrupt)`);
-
-                        if (inst.badMacCount >= 3) {
-                            console.error(`🔴 Bad MAC threshold reached — auto-wiping corrupt session from DB`);
-                            console.error(`🔴 Server will show QR code on next restart/deploy`);
-                            await pool.query(
-                                `UPDATE wa_instances
-                                 SET session_data    = NULL,
-                                     status          = 'disconnected',
-                                     phone_number    = NULL,
-                                     updated_at      = CURRENT_TIMESTAMP
-                                 WHERE instance_name = $1`,
-                                [instanceName]
-                            ).catch(e => console.error('DB wipe failed:', e.message));
-                            inst.badMacCount = 0;
-                            inst.lastError = 'Session wiped due to Bad MAC — please scan QR to reconnect';
-                        }
                     }
+                    console.warn(`⚠️  [${instanceName}] Transient Bad MAC warning (#${inst?.badMacCount || 1}) — keeping session connected`);
                     return;
                 }
                 
@@ -423,6 +396,7 @@ class WhatsAppService {
 
             // ── Disconnected ──────────────────────────────────────────────────
             if (connection === 'close') {
+                const { DisconnectReason } = await getBaileys();
                 const statusCode    = lastDisconnect?.error?.output?.statusCode;
                 const errorMessage  = lastDisconnect?.error?.message || 'Unknown error';
                 const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
@@ -911,18 +885,21 @@ class WhatsAppService {
             throw new Error(`Cannot send message to own WhatsApp number (+${phone}). Enter a different customer WhatsApp number.`);
         }
 
-        const jid = `${phone}@s.whatsapp.net`;
+        let targetJid = `${phone}@s.whatsapp.net`;
 
-        // Pre-flight check whether the recipient is on WhatsApp (skip if network call errs)
+        // Pre-flight check whether the recipient is on WhatsApp & resolve canonical JID
         try {
             if (typeof instance.socket.onWhatsApp === 'function') {
-                const results = await instance.socket.onWhatsApp(jid);
+                const results = await instance.socket.onWhatsApp(`+${phone}`);
                 const waCheck = Array.isArray(results) ? results[0] : null;
                 if (waCheck && waCheck.exists === false) {
                     throw Object.assign(
                         new Error(`Phone number +${phone} is not registered on WhatsApp.`),
                         { status: 400, code: 'NOT_ON_WHATSAPP' }
                     );
+                }
+                if (waCheck?.jid && !waCheck.jid.endsWith('@lid')) {
+                    targetJid = waCheck.jid;
                 }
             }
         } catch (preflightErr) {
@@ -936,7 +913,7 @@ class WhatsAppService {
                 fileName: options.fileName || 'Invoice.pdf',
                 caption: options.caption !== undefined ? options.caption : (message || ''),
               }
-            : { text: message, ...options };
+            : { text: message };
 
         let sent = null;
         let fallbackTextSent = false;
@@ -944,16 +921,16 @@ class WhatsAppService {
         let mediaError = null;
 
         try {
-            sent = await instance.socket.sendMessage(jid, payload);
+            sent = await instance.socket.sendMessage(targetJid, payload);
         } catch (sendErr) {
             const msgText = String(sendErr?.message || '');
             // If PDF/document upload rejected by WhatsApp media relay, gracefully send text + invoice link
             if (options && options.document && (payload.caption || message)) {
                 mediaError = msgText;
-                console.warn(`⚠️  [${instanceName}] Document send failed (${msgText}) — falling back to text message for ${jid}`);
+                console.warn(`⚠️  [${instanceName}] Document send failed (${msgText}) — falling back to text message for ${targetJid}`);
                 try {
                     const textBody = String(payload.caption || message || '').trim();
-                    sent = await instance.socket.sendMessage(jid, { text: textBody });
+                    sent = await instance.socket.sendMessage(targetJid, { text: textBody });
                     fallbackTextSent = true;
                     documentAttached = false;
                 } catch (fallbackErr) {
@@ -975,7 +952,7 @@ class WhatsAppService {
         }
         this.messagesSentThisMinute++;
 
-        console.log(`✅ [${instanceName}] WhatsApp ${documentAttached ? 'PDF document' : 'message'} sent to ${jid}${fallbackTextSent ? ' (text fallback)' : ''}`);
+        console.log(`✅ [${instanceName}] WhatsApp ${documentAttached ? 'PDF document' : 'message'} sent to ${targetJid}${fallbackTextSent ? ' (text fallback)' : ''}`);
 
         return {
             success:          true,

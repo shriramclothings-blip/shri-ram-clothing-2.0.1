@@ -11,9 +11,10 @@ router.get('/whatsapp-status', async (req, res) => {
     };
 
     try {
-        // 1. Check if Baileys is installed
+        // 1. Check if Baileys is installed (ESM load)
         try {
-            require('@whiskeysockets/baileys');
+            const { getBaileys } = require('../utils/baileysLoader');
+            await getBaileys();
             diagnostics.checks.baileysInstalled = {
                 status: 'OK',
                 version: require('@whiskeysockets/baileys/package.json').version
@@ -25,7 +26,7 @@ router.get('/whatsapp-status', async (req, res) => {
             };
         }
 
-        // 2. Native Node.js WebCrypto / Cipher support (Baileys 6.7.7 uses Node crypto directly)
+        // 2. Native Node.js WebCrypto / Cipher support
         diagnostics.checks.nodeCrypto = {
             status: 'OK',
             nodeVersion: process.version,

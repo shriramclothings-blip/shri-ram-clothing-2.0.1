@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { api, formatINR, resolveImageUrl } from '../services/api';
 import { buildThermalReceiptHtml } from '../services/receiptPrinter';
+import { sendUnifiedInvoiceWhatsapp } from '../services/posWhatsappBridge';
 
 export function DashboardView({ onNavigate, notify }) {
   const [range, setRange] = useState('today');
@@ -244,12 +245,12 @@ export function OrdersView({ channelDefault = 'all', settings, deviceInfo, cashi
 
   const resendWhatsapp = async (orderId) => {
     try {
-      const res = await api.post(`/pos/invoices/${encodeURIComponent(orderId)}/whatsapp`);
-      notify('success', res.data?.message || `WhatsApp invoice PDF sent for ${orderId}.`);
+      const data = await sendUnifiedInvoiceWhatsapp({ orderId, whatsappMode: 'auto_fallback' });
+      notify('success', data?.message || `WhatsApp invoice PDF sent for ${orderId}.`);
     } catch (err) {
-      const msg = err?.response?.data?.message || 'WhatsApp failed';
+      const msg = err?.response?.data?.message || err?.message || 'WhatsApp failed';
       notify('error', msg);
-      const waMe = err?.response?.data?.wa_me_url;
+      const waMe = err?.response?.data?.wa_me_url || err?.wa_me_url;
       if (waMe && window.confirm(`${msg}\n\nOpen message in Desktop/Web WhatsApp instead?`)) {
         if (window.posDesktop?.openExternal) window.posDesktop.openExternal(waMe);
         else window.open(waMe, '_blank');
