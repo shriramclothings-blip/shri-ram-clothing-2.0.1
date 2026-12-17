@@ -53,7 +53,7 @@ export default function LoginScreen({ initialBackendUrl, appInfo, onLoginSuccess
       style={{
         height: '100vh',
         width: '100vw',
-        background: 'linear-gradient(135deg, #070F21 0%, #0F2143 55%, #172E5C 100%)',
+        background: 'radial-gradient(circle at 20% 20%, #23262F 0%, #131519 45%, #090A0D 100%)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -63,31 +63,32 @@ export default function LoginScreen({ initialBackendUrl, appInfo, onLoginSuccess
       <div
         style={{
           width: '100%',
-          maxWidth: 460,
+          maxWidth: 450,
           background: '#FFFFFF',
-          borderRadius: 16,
-          boxShadow: '0 28px 64px rgba(0, 0, 0, 0.45)',
+          borderRadius: 18,
+          boxShadow: '0 28px 72px rgba(0, 0, 0, 0.55)',
           overflow: 'hidden',
+          border: '1px solid rgba(255,255,255,0.08)',
         }}
       >
         <div
           style={{
-            background: '#0F2143',
+            background: 'linear-gradient(180deg, #171A21 0%, #111317 100%)',
             padding: '28px 28px 22px',
             textAlign: 'center',
-            borderBottom: '3px solid #D99B26',
+            borderBottom: '2px solid #E4BB71',
           }}
         >
           <img
             src="./logo-light.png"
             alt="Shri Ram Clothings"
-            style={{ height: 52, objectFit: 'contain', margin: '0 auto 10px' }}
+            style={{ height: 50, objectFit: 'contain', margin: '0 auto 10px' }}
           />
-          <div style={{ color: '#F8FAFC', fontSize: 18, fontWeight: 700, letterSpacing: '0.04em' }}>
-            SHRI RAM CLOTHINGS — RETAIL POS
+          <div style={{ color: '#FFFFFF', fontSize: 18, fontWeight: 700, letterSpacing: '0.06em' }}>
+            SHRI RAM CLOTHINGS
           </div>
-          <div style={{ color: '#94A3B8', fontSize: 12, marginTop: 4 }}>
-            Enterprise Desktop Point of Sale · Central Store Sync
+          <div style={{ color: '#E4BB71', fontSize: 11.5, fontWeight: 600, marginTop: 4, letterSpacing: '0.04em' }}>
+            RETAIL POS · VERSION {appInfo?.version || '1.0.2'}
           </div>
         </div>
 
@@ -227,7 +228,7 @@ export default function LoginScreen({ initialBackendUrl, appInfo, onLoginSuccess
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
               <Monitor size={12} /> {appInfo?.installation_id || appInfo?.fingerprint || 'DESKTOP'}
             </span>
-            <span>v{appInfo?.version || '1.0.0'}</span>
+            <span>v{appInfo?.version || '1.0.2'}</span>
           </div>
           <div style={{ textAlign: 'center', fontSize: 10.5, color: '#94A3B8' }}>
             Technology & Management Partner: Dinesh Global Enterprise Private Limited

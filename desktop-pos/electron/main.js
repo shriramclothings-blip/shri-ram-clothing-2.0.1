@@ -151,7 +151,7 @@ function createMainWindow() {
     minHeight: 720,
     title: 'Shri Ram Clothings POS',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
-    backgroundColor: '#0F2143',
+    backgroundColor: '#131519',
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -533,6 +533,13 @@ ipcMain.handle('cashdrawer:kick', async (_e, { deviceName = '' } = {}) => {
       ? `Cash drawer kick triggered for printer "${deviceName}". Ensure RJ11 kick is enabled in Windows Printer Properties.`
       : 'Cash drawer pulse logged (configure a thermal receipt printer in Settings -> Hardware to trigger RJ11 drawer open).',
   };
+});
+
+ipcMain.handle('window:toggle-fullscreen', () => {
+  if (!mainWindow) return false;
+  const next = !mainWindow.isFullScreen();
+  mainWindow.setFullScreen(next);
+  return next;
 });
 
 ipcMain.handle('external:open', async (_e, url) => {

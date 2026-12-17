@@ -22,7 +22,7 @@ async function getInstallationTelemetry(appInfo) {
     processor_info: `${navigator.hardwareConcurrency || 4} Logical Cores`,
     ram_gb: navigator.deviceMemory || 8,
     storage_gb: null,
-    app_version: appInfo?.version || '1.0.0',
+    app_version: appInfo?.version || '1.0.2',
   };
 }
 

@@ -26,6 +26,9 @@ import {
   WifiOff,
   CheckCircle2,
   AlertCircle,
+  Calendar,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import {
   api,
@@ -105,6 +108,7 @@ export default function App() {
   const [showNotifPanel, setShowNotifPanel] = useState(false);
   const [toast, setToast] = useState(null);
   const [updateBanner, setUpdateBanner] = useState(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const socketRef = useRef(null);
   const searchInputRef = useRef(null);
@@ -143,7 +147,7 @@ export default function App() {
     (async () => {
       const [{ auth: savedAuth, settings: savedSettings, device: savedDevice }, info] = await Promise.all([
         initApiFromVault(),
-        window.posDesktop ? window.posDesktop.getAppInfo() : Promise.resolve({ version: '1.0.0', fingerprint: 'BROWSER-DEV' }),
+        window.posDesktop ? window.posDesktop.getAppInfo() : Promise.resolve({ version: '1.0.2', fingerprint: 'BROWSER-DEV' }),
       ]);
       setAppInfo(info);
       setSettings(savedSettings || {});
@@ -370,8 +374,11 @@ export default function App() {
 
   if (!booted) {
     return (
-      <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0F2143', color: '#fff' }}>
-        Loading Shri Ram Clothings POS...
+      <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', justifyContent: 'center', background: '#131519', color: '#fff' }}>
+        <img src="./logo-light.png" alt="Shri Ram Clothings" style={{ height: 48, objectFit: 'contain' }} />
+        <div style={{ fontSize: 13, fontWeight: 600, color: '#E4BB71', letterSpacing: '0.08em' }}>
+          LOADING SHRI RAM CLOTHINGS POS v1.0.2...
+        </div>
       </div>
     );
   }
@@ -388,24 +395,74 @@ export default function App() {
 
   const userRole = String(auth.user?.role || 'cashier').toLowerCase();
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes('all') || item.roles.includes(userRole));
+  const userInitials = String(auth.user?.name || 'SR')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || '')
+    .join('') || 'SR';
+
+  const handleToggleFullscreen = async () => {
+    try {
+      if (window.posDesktop?.toggleFullscreen) {
+        const next = await window.posDesktop.toggleFullscreen();
+        setIsFullscreen(Boolean(next));
+      } else if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen?.();
+        setIsFullscreen(true);
+      } else {
+        await document.exitFullscreen?.();
+        setIsFullscreen(false);
+      }
+    } catch (_) {}
+  };
 
   return (
     <div className="pos-shell">
-      {/* LEFT DARK NAVY SIDEBAR */}
+      {/* LEFT OBSIDIAN SATIN SIDEBAR */}
       <aside className={`pos-sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
         <div
           style={{
-            padding: '14px 16px',
-            borderBottom: '1px solid rgba(255,255,255,0.1)',
+            padding: sidebarCollapsed ? '16px 10px' : '20px 16px 16px',
+            borderBottom: '1px solid rgba(255,255,255,0.07)',
             display: 'flex',
+            flexDirection: 'column',
             alignItems: 'center',
-            gap: 10,
+            justifyContent: 'center',
+            gap: 6,
           }}
         >
-          <img src="./logo-light.png" alt="Shri Ram Clothings" style={{ height: 34, width: sidebarCollapsed ? 34 : 'auto', objectFit: 'contain' }} />
+          <img
+            src="./logo-light.png"
+            alt="Shri Ram Clothings"
+            style={{
+              height: sidebarCollapsed ? 30 : 40,
+              width: sidebarCollapsed ? 36 : 'auto',
+              maxWidth: '100%',
+              objectFit: 'contain',
+            }}
+          />
+          {!sidebarCollapsed && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+              <span
+                style={{
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  letterSpacing: '0.12em',
+                  color: '#E4BB71',
+                  background: 'rgba(228, 187, 113, 0.12)',
+                  border: '1px solid rgba(228, 187, 113, 0.25)',
+                  padding: '2px 8px',
+                  borderRadius: 999,
+                }}
+              >
+                RETAIL POS · v{appInfo?.version || '1.0.2'}
+              </span>
+            </div>
+          )}
         </div>
 
-        <nav style={{ flex: 1, overflowY: 'auto', padding: '10px 8px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <nav style={{ flex: 1, overflowY: 'auto', padding: '12px 10px', display: 'flex', flexDirection: 'column', gap: 3 }}>
           {visibleNav.map((item) => {
             const Icon = item.icon;
             const active = activeNav === item.id;
@@ -418,21 +475,22 @@ export default function App() {
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 10,
-                  padding: '9px 12px',
-                  borderRadius: 8,
-                  border: 'none',
+                  justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
+                  gap: 11,
+                  padding: sidebarCollapsed ? '9px' : '9px 12px',
+                  borderRadius: 10,
+                  border: active ? '1px solid rgba(255,255,255,0.12)' : '1px solid transparent',
                   cursor: 'pointer',
                   fontSize: 13,
-                  fontWeight: active ? 700 : 500,
-                  background: active ? '#1D4ED8' : 'transparent',
-                  color: active ? '#FFFFFF' : '#CBD5E1',
+                  fontWeight: active ? 600 : 500,
+                  background: active ? '#262932' : 'transparent',
+                  color: active ? '#FFFFFF' : '#9CA3AF',
                   textAlign: 'left',
                   whiteSpace: 'nowrap',
-                  transition: 'background-color 0.15s',
+                  transition: 'background-color 0.15s, color 0.15s',
                 }}
               >
-                <Icon size={17} style={{ flexShrink: 0 }} />
+                <Icon size={16} style={{ flexShrink: 0, color: active ? '#FFFFFF' : '#9CA3AF' }} />
                 {!sidebarCollapsed && <span>{item.label}</span>}
                 {!sidebarCollapsed && item.id === 'sync' && pendingOfflineCount > 0 && (
                   <span className="badge badge-amber" style={{ marginLeft: 'auto' }}>{pendingOfflineCount}</span>
@@ -443,30 +501,34 @@ export default function App() {
         </nav>
 
         {/* Bottom Cashier Profile & Logout */}
-        <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', padding: 12 }}>
+        <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', padding: '12px 10px' }}>
           {!sidebarCollapsed && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, padding: '0 4px' }}>
               <div
                 style={{
-                  width: 34,
-                  height: 34,
+                  width: 36,
+                  height: 36,
                   borderRadius: 999,
-                  background: '#1E3A8A',
+                  background: '#262932',
+                  border: '1px solid rgba(255,255,255,0.14)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
+                  fontSize: 12.5,
                   fontWeight: 700,
-                  color: '#fff',
+                  color: '#FFFFFF',
                   flexShrink: 0,
                 }}
               >
-                {(auth.user?.name || 'S')[0].toUpperCase()}
+                {userInitials}
               </div>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#FFFFFF', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {auth.user?.name}
                 </div>
-                <div style={{ fontSize: 11, color: '#94A3B8', textTransform: 'capitalize' }}>{auth.user?.role}</div>
+                <div style={{ fontSize: 11, color: '#9CA3AF', textTransform: 'capitalize' }}>
+                  {String(auth.user?.role || '').replace('_', ' ')}
+                </div>
               </div>
             </div>
           )}
@@ -478,12 +540,12 @@ export default function App() {
               display: 'flex',
               alignItems: 'center',
               justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
-              gap: 8,
-              padding: '8px 10px',
-              background: 'rgba(255,255,255,0.06)',
-              border: 'none',
-              borderRadius: 8,
-              color: '#E2E8F0',
+              gap: 9,
+              padding: '9px 12px',
+              background: 'rgba(255,255,255,0.05)',
+              border: '1px solid rgba(255,255,255,0.10)',
+              borderRadius: 10,
+              color: '#E5E7EB',
               cursor: 'pointer',
               fontSize: 12.5,
               fontWeight: 600,
@@ -503,20 +565,26 @@ export default function App() {
             <button
               type="button"
               className="btn btn-outline"
-              style={{ padding: 7 }}
+              style={{ padding: 8, borderRadius: 10 }}
               onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
               title="Toggle Sidebar"
             >
-              <Menu size={17} />
+              <Menu size={16} />
             </button>
-            <ChevronRight size={15} style={{ color: 'var(--text-muted)' }} />
-            <div style={{ position: 'relative', flex: 1, maxWidth: 460 }}>
-              <Search size={15} style={{ position: 'absolute', left: 11, top: 10, color: '#64748B' }} />
+            <div style={{ position: 'relative', flex: 1, maxWidth: 520 }}>
+              <Search size={16} style={{ position: 'absolute', left: 14, top: 12, color: '#6B7280' }} />
               <input
                 ref={searchInputRef}
                 className="input"
-                style={{ paddingLeft: 34, paddingRight: 40, height: 36 }}
-                placeholder="Search products by name, SKU or barcode... (F1)"
+                style={{
+                  paddingLeft: 40,
+                  paddingRight: 46,
+                  height: 40,
+                  borderRadius: 12,
+                  background: 'var(--bg-subtle)',
+                  fontSize: 13,
+                }}
+                placeholder="Search products by name, SKU or barcode..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -529,14 +597,16 @@ export default function App() {
                 title="Focus Barcode Input (F2)"
                 style={{
                   position: 'absolute',
-                  right: 6,
-                  top: 5,
-                  padding: '4px 6px',
-                  borderRadius: 6,
+                  right: 7,
+                  top: 6,
+                  padding: '5px 7px',
+                  borderRadius: 8,
                   border: '1px solid var(--border-color)',
-                  background: 'var(--bg-subtle)',
+                  background: 'var(--bg-card)',
                   cursor: 'pointer',
                   color: 'var(--text-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
                 }}
               >
                 <Barcode size={15} />
@@ -544,12 +614,12 @@ export default function App() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             {(deviceInfo?.counter_name || settings?.active_counter_name || deviceInfo?.store_name || settings?.active_store_name) && (
               <button
                 type="button"
                 className="badge badge-slate"
-                style={{ cursor: 'pointer', border: '1px solid var(--border-color)', padding: '4px 10px' }}
+                style={{ cursor: 'pointer', padding: '5px 10px' }}
                 onClick={() => setActiveNav('settings')}
                 title={settings?.active_counter_billing_address || 'Configure Store & Billing Counter Address'}
               >
@@ -558,17 +628,17 @@ export default function App() {
             )}
             {deviceInfo?.device_code && (
               <span
-                className={`badge ${['active', 'approved'].includes(deviceInfo.status) ? 'badge-blue' : 'badge-amber'}`}
+                className={`badge ${['active', 'approved'].includes(deviceInfo.status) ? 'badge-slate' : 'badge-amber'}`}
                 title={`Installation UUID: ${deviceInfo.installation_id || ''}`}
               >
-                {deviceInfo.device_code} · {String(deviceInfo.status || '').toUpperCase()}
+                {deviceInfo.device_code}
               </span>
             )}
             {pendingOfflineCount > 0 && (
               <button
                 type="button"
                 className="badge badge-amber"
-                style={{ cursor: 'pointer', border: 'none', padding: '4px 10px' }}
+                style={{ cursor: 'pointer', border: 'none', padding: '5px 10px' }}
                 onClick={() => setActiveNav('sync')}
               >
                 {pendingOfflineCount} Queued
@@ -577,8 +647,8 @@ export default function App() {
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600 }}>
               {isOnline ? (
                 <>
-                  <span style={{ width: 9, height: 9, borderRadius: 99, background: '#22C55E', display: 'inline-block' }} />
-                  <span style={{ color: '#16A34A' }}>Connected</span>
+                  <span style={{ width: 8, height: 8, borderRadius: 99, background: '#22C55E', display: 'inline-block' }} />
+                  <span style={{ color: 'var(--text-primary)' }}>Connected</span>
                 </>
               ) : (
                 <>
@@ -588,16 +658,43 @@ export default function App() {
               )}
             </div>
 
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 500, whiteSpace: 'nowrap' }}>{clockStr}</div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 500, whiteSpace: 'nowrap' }}>
+              <Calendar size={14} style={{ color: '#6B7280' }} />
+              <span>{clockStr}</span>
+            </div>
 
             <div style={{ position: 'relative' }}>
               <button
                 type="button"
                 className="btn btn-outline"
-                style={{ padding: 7 }}
+                style={{ padding: 8, borderRadius: 10, position: 'relative' }}
                 onClick={() => setShowNotifPanel(!showNotifPanel)}
+                title="Notifications"
               >
                 <Bell size={16} />
+                {notifications.length > 0 && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: -4,
+                      right: -4,
+                      minWidth: 17,
+                      height: 17,
+                      borderRadius: 999,
+                      background: '#EF4444',
+                      color: '#FFFFFF',
+                      fontSize: 10,
+                      fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '0 4px',
+                      border: '2px solid var(--bg-card)',
+                    }}
+                  >
+                    {notifications.length > 9 ? '9+' : notifications.length}
+                  </span>
+                )}
               </button>
               {showNotifPanel && (
                 <div
@@ -605,7 +702,7 @@ export default function App() {
                   style={{
                     position: 'absolute',
                     right: 0,
-                    top: 42,
+                    top: 44,
                     width: 320,
                     maxHeight: 340,
                     overflowY: 'auto',
@@ -629,11 +726,11 @@ export default function App() {
             <button
               type="button"
               className="btn btn-outline"
-              style={{ padding: 7 }}
-              onClick={() => setActiveNav('settings')}
-              title="POS Settings"
+              style={{ padding: 8, borderRadius: 10 }}
+              onClick={handleToggleFullscreen}
+              title="Toggle Fullscreen"
             >
-              <Settings size={16} />
+              {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
           </div>
         </header>

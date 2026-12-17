@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ShoppingCart,
+  ShoppingBag,
   Store,
   FileText,
   Package,
@@ -24,6 +25,9 @@ import {
   History,
   Barcode,
   AlertTriangle,
+  Heart,
+  ArrowRight,
+  TrendingUp,
 } from 'lucide-react';
 import { api, resolveImageUrl, formatINR } from '../services/api';
 import { generateUuid, enqueueOfflineTransaction } from '../services/syncEngine';
@@ -310,10 +314,59 @@ export default function NewSalePage({
           qty: 1,
           discount: 0,
           max_stock: availableStock,
+          available_variants: (product.variants || []).map((v) => ({
+            id: v.id,
+            size: v.size,
+            color: v.color || product.primary_color || '',
+            sku: v.sku || product.sku,
+            barcode: v.barcode || product.barcode,
+            stock: Number(v.stock || 0),
+            is_available: v.is_available !== false,
+            unit_price: resolveItemUnitPrice(product, v),
+          })),
         },
       ];
     });
     setVariantPickerProduct(null);
+  };
+
+  const changeCartItemVariant = (currentVariantId, nextVariantId) => {
+    const nextIdNum = Number(nextVariantId);
+    if (nextIdNum === Number(currentVariantId)) return;
+    setCart((prev) => {
+      const idx = prev.findIndex((c) => c.variant_id === currentVariantId);
+      if (idx < 0) return prev;
+      const item = prev[idx];
+      const nextVar = (item.available_variants || []).find((v) => Number(v.id) === nextIdNum);
+      if (!nextVar || nextVar.stock <= 0 || nextVar.is_available === false) {
+        notify('error', `Selected size is currently out of stock.`);
+        return prev;
+      }
+      const existingTarget = prev.findIndex((c) => Number(c.variant_id) === nextIdNum);
+      if (existingTarget >= 0 && existingTarget !== idx) {
+        const mergedQty = Math.min(nextVar.stock, prev[existingTarget].qty + item.qty);
+        return prev
+          .map((c, i) => (i === existingTarget ? { ...c, qty: mergedQty } : c))
+          .filter((_, i) => i !== idx);
+      }
+      const clampedQty = Math.min(item.qty, nextVar.stock);
+      return prev.map((c, i) =>
+        i === idx
+          ? {
+              ...c,
+              variant_id: nextVar.id,
+              size: nextVar.size,
+              color: nextVar.color || c.color,
+              sku: nextVar.sku || c.sku,
+              barcode: nextVar.barcode || c.barcode,
+              unit_price: nextVar.unit_price,
+              qty: clampedQty,
+              max_stock: nextVar.stock,
+              discount: Math.min(Number(c.discount || 0), nextVar.unit_price * clampedQty),
+            }
+          : c
+      );
+    });
   };
 
   const handleProductTileClick = (product) => {
@@ -720,31 +773,100 @@ export default function NewSalePage({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, height: '100%' }}>
-      {/* Top 5 KPI Cards matching Reference UI */}
+      {/* Top 5 Luxury KPI Cards matching v1.0.2 Reference UI */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12 }}>
-        <KpiCard icon={ShoppingCart} bg="#1D63EB" value={formatINR(dashboardKpis?.today_total_sales || 0)} label="Today's Sales" />
-        <KpiCard icon={Store} bg="#16A34A" value={formatINR(dashboardKpis?.online_sales || 0)} label="Online Sales" />
-        <KpiCard icon={Store} bg="#7C3AED" value={formatINR(dashboardKpis?.pos_sales || 0)} label="In-Store Sales" />
-        <KpiCard icon={FileText} bg="#0EA5E9" value={dashboardKpis?.pos_transactions ?? 0} label="POS Transactions" />
-        <KpiCard icon={Package} bg="#F59E0B" value={dashboardKpis?.total_products ?? products.length} label="Total Products" />
+        <KpiCard
+          variant="dark"
+          chartType="wave"
+          icon={ShoppingCart}
+          value={formatINR(dashboardKpis?.today_total_sales || 0)}
+          label="Today's Sales"
+          trend="+Live"
+        />
+        <KpiCard
+          variant="light"
+          chartType="wave"
+          icon={ShoppingBag}
+          value={formatINR(dashboardKpis?.online_sales || 0)}
+          label="Online Sales"
+          trend="Web"
+        />
+        <KpiCard
+          variant="light"
+          chartType="wave"
+          icon={Store}
+          value={formatINR(dashboardKpis?.pos_sales || 0)}
+          label="In-Store Sales"
+          trend="POS"
+        />
+        <KpiCard
+          variant="dark"
+          chartType="bars"
+          icon={FileText}
+          value={dashboardKpis?.pos_transactions ?? 0}
+          label="POS Transactions"
+        />
+        <KpiCard
+          variant="light"
+          chartType="none"
+          icon={Package}
+          value={dashboardKpis?.total_products ?? products.length}
+          label="Total Products"
+        />
       </div>
 
-      {/* Middle Split Area: Catalog (Left ~58%) & Cart (Right ~42%) */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 1fr', gap: 12, flex: 1, minHeight: 0 }}>
-        {/* LEFT PANEL: Barcode + Category Pills + Product Grid */}
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', padding: 12, minHeight: 0 }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flex: 1 }}>
-              {categoryTabs.map((cat) => (
-                <button
-                  key={cat}
-                  onClick={() => setSelectedCategory(cat)}
-                  className={selectedCategory === cat ? 'btn btn-navy' : 'btn btn-outline'}
-                  style={{ padding: '6px 12px', fontSize: 12 }}
-                >
-                  {cat}
-                </button>
-              ))}
+      {/* Middle Split Area: Catalog (Left ~58%) & Current Cart (Right ~42%) */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1.38fr 1fr', gap: 14, flex: 1, minHeight: 0 }}>
+        {/* LEFT PANEL: Category Pills + Barcode/Size Filters + Luxury Product Grid */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flex: 1, alignItems: 'center' }}>
+              {categoryTabs.map((cat) => {
+                const isActive = selectedCategory === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat)}
+                    style={{
+                      padding: '6px 15px',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      borderRadius: 999,
+                      cursor: 'pointer',
+                      border: isActive ? '1px solid #111317' : '1px solid var(--border-color)',
+                      background: isActive ? '#111317' : 'var(--bg-card)',
+                      color: isActive ? '#FFFFFF' : 'var(--text-primary)',
+                      boxShadow: isActive ? '0 2px 6px rgba(17,19,23,0.16)' : 'none',
+                      transition: 'all 0.14s ease',
+                    }}
+                  >
+                    {cat}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('All');
+                  setSelectedSizeFilter('');
+                }}
+                style={{
+                  padding: '6px 12px',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  borderRadius: 999,
+                  border: '1px solid transparent',
+                  background: 'transparent',
+                  color: 'var(--text-primary)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                View All <ArrowRight size={13} />
+              </button>
             </div>
             <form
               onSubmit={(e) => {
@@ -752,14 +874,14 @@ export default function NewSalePage({
                 lookupAndAddBarcode(manualBarcode);
                 setManualBarcode('');
               }}
-              style={{ display: 'flex', gap: 6, alignItems: 'center', width: 220 }}
+              style={{ display: 'flex', gap: 6, alignItems: 'center', width: 195 }}
             >
               <div style={{ position: 'relative', flex: 1 }}>
-                <Barcode size={14} style={{ position: 'absolute', left: 9, top: 9, color: '#64748B' }} />
+                <Barcode size={14} style={{ position: 'absolute', left: 9, top: 9, color: '#6B7280' }} />
                 <input
                   ref={barcodeInputRef}
                   className="input"
-                  style={{ paddingLeft: 30, fontSize: 12, height: 32 }}
+                  style={{ paddingLeft: 30, fontSize: 12, height: 32, borderRadius: 999 }}
                   placeholder="Scan Barcode (F2)"
                   value={manualBarcode}
                   onChange={(e) => setManualBarcode(e.target.value)}
@@ -768,7 +890,7 @@ export default function NewSalePage({
             </form>
             <select
               className="select"
-              style={{ width: 98, height: 32, padding: '4px 8px', fontSize: 12 }}
+              style={{ width: 96, height: 32, padding: '4px 10px', fontSize: 12, borderRadius: 999 }}
               value={selectedSizeFilter}
               onChange={(e) => setSelectedSizeFilter(e.target.value)}
             >
@@ -781,16 +903,17 @@ export default function NewSalePage({
             </select>
           </div>
 
-          {/* Product Grid */}
+          {/* 5-Col Product Grid */}
           <div
             style={{
               flex: 1,
               overflowY: 'auto',
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(144px, 1fr))',
               gap: 10,
               alignContent: 'start',
               paddingRight: 4,
+              paddingBottom: 4,
             }}
           >
             {filteredProducts.map((p) => {
@@ -798,29 +921,47 @@ export default function NewSalePage({
               const imgUrl = resolveImageUrl(p.images?.[0] || p.thumbnail_url || p.primary_image);
               const displayPrice = resolveItemUnitPrice(p);
               return (
-                <button
+                <div
                   key={p.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => handleProductTileClick(p)}
-                  className="card"
-                  style={{
-                    padding: 10,
-                    textAlign: 'center',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 6,
-                    transition: 'border-color 0.15s, transform 0.12s',
-                    opacity: stock <= 0 ? 0.55 : 1,
-                  }}
+                  onKeyDown={(e) => e.key === 'Enter' && handleProductTileClick(p)}
+                  className="pos-product-card"
+                  style={{ opacity: stock <= 0 ? 0.58 : 1 }}
                 >
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setVariantPickerProduct(p);
+                    }}
+                    title="Inspect Sizes & Stock"
+                    style={{
+                      position: 'absolute',
+                      top: 8,
+                      right: 8,
+                      zIndex: 2,
+                      width: 24,
+                      height: 24,
+                      borderRadius: 999,
+                      border: '1px solid var(--border-color)',
+                      background: 'rgba(255,255,255,0.92)',
+                      color: '#6B7280',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Heart size={12} />
+                  </button>
                   <div
                     style={{
                       width: '100%',
                       aspectRatio: '1 / 1',
-                      background: '#F8FAFC',
-                      borderRadius: 8,
+                      background: '#F9FAFB',
+                      borderRadius: 9,
                       overflow: 'hidden',
                       display: 'flex',
                       alignItems: 'center',
@@ -842,7 +983,7 @@ export default function NewSalePage({
                       fontWeight: 600,
                       color: 'var(--text-primary)',
                       lineHeight: 1.25,
-                      height: 32,
+                      height: 31,
                       overflow: 'hidden',
                       display: '-webkit-box',
                       WebkitLineClamp: 2,
@@ -851,17 +992,46 @@ export default function NewSalePage({
                   >
                     {p.title}
                   </div>
-                  <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary)' }}>{formatINR(displayPrice)}</div>
-                  <div
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      color: stock <= 0 ? '#DC2626' : stock <= 5 ? '#D97706' : '#16A34A',
-                    }}
-                  >
-                    {stock <= 0 ? 'Out of Stock' : stock <= 5 ? `Low Stock (${stock})` : `In Stock (${stock})`}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 'auto' }}>
+                    <div>
+                      <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text-primary)' }}>{formatINR(displayPrice)}</div>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          marginTop: 1,
+                          color: stock <= 0 ? '#DC2626' : stock <= 5 ? '#D97706' : '#16A34A',
+                        }}
+                      >
+                        {stock <= 0 ? 'Out of Stock' : stock <= 5 ? `Low Stock (${stock})` : 'In Stock'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={stock <= 0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleProductTileClick(p);
+                      }}
+                      title="Add to Current Cart"
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: 999,
+                        border: 'none',
+                        background: stock <= 0 ? '#E5E7EB' : '#111317',
+                        color: stock <= 0 ? '#9CA3AF' : '#FFFFFF',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: stock <= 0 ? 'not-allowed' : 'pointer',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <ShoppingCart size={14} />
+                    </button>
                   </div>
-                </button>
+                </div>
               );
             })}
             {!filteredProducts.length && (
@@ -872,52 +1042,102 @@ export default function NewSalePage({
           </div>
         </div>
 
-        {/* RIGHT PANEL: Active Billing Counter Header + Cart Table & Totals */}
+        {/* RIGHT PANEL: Obsidian Header + Current Cart + Store/Counter Bar + Totals */}
         <div className="card" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
+          {/* Dark Obsidian Current Cart Header */}
           <div
             style={{
-              padding: '8px 12px',
+              background: '#111317',
+              color: '#FFFFFF',
+              padding: '10px 14px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+              <ShoppingCart size={17} />
+              <span style={{ fontSize: 14.5, fontWeight: 700 }}>Current Cart</span>
+              {cart.length > 0 && (
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    background: 'rgba(255,255,255,0.14)',
+                    color: '#E4BB71',
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                  }}
+                >
+                  {cart.reduce((s, c) => s + Number(c.qty || 1), 0)} items
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={!cart.length}
+              onClick={() => {
+                setCart([]);
+                setInvoiceDiscount(0);
+              }}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: cart.length ? '#E5E7EB' : '#6B7280',
+                cursor: cart.length ? 'pointer' : 'not-allowed',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            >
+              <Trash2 size={14} /> Clear All
+            </button>
+          </div>
+
+          {/* Slim Billing Counter Address Strip */}
+          <div
+            style={{
+              padding: '6px 12px',
               background: 'var(--bg-subtle)',
               borderBottom: '1px solid var(--border-color)',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              gap: 10,
+              gap: 8,
             }}
           >
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <Store size={13} style={{ color: '#1D63EB', flexShrink: 0 }} />
-                <span>{billingCounterMeta.storeName}</span>
-                <span className="badge badge-blue" style={{ fontSize: 10.5, padding: '2px 7px' }}>
-                  {billingCounterMeta.counterLabel}
-                </span>
-              </div>
-              <div
+            <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
+              <Store size={12} style={{ color: '#111317', flexShrink: 0 }} />
+              <strong style={{ whiteSpace: 'nowrap' }}>{billingCounterMeta.storeName}</strong>
+              <span className="badge badge-slate" style={{ fontSize: 10, padding: '1px 7px' }}>
+                {billingCounterMeta.counterLabel}
+              </span>
+              <span
                 style={{
-                  fontSize: 11,
                   color: 'var(--text-muted)',
-                  marginTop: 2,
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                 }}
                 title={billingCounterMeta.address}
               >
-                Billing Address: {billingCounterMeta.address}
-              </div>
+                · {billingCounterMeta.address}
+              </span>
             </div>
             {onNavigate && (
               <button
                 type="button"
                 className="btn btn-outline"
-                style={{ padding: '4px 9px', fontSize: 11, whiteSpace: 'nowrap' }}
+                style={{ padding: '2px 8px', fontSize: 10.5, borderRadius: 6, whiteSpace: 'nowrap' }}
                 onClick={() => onNavigate('settings')}
               >
                 Edit Address
               </button>
             )}
           </div>
+
           <div style={{ flex: 1, overflowY: 'auto' }}>
             <table className="pos-table">
               <thead>
@@ -928,12 +1148,13 @@ export default function NewSalePage({
                   <th style={{ textAlign: 'right' }}>Price</th>
                   <th style={{ textAlign: 'right' }}>Discount</th>
                   <th style={{ textAlign: 'right' }}>Total</th>
-                  <th style={{ width: 32 }}></th>
+                  <th style={{ width: 28 }}></th>
                 </tr>
               </thead>
               <tbody>
                 {cart.map((item) => {
                   const lineTotal = Math.max(0, item.unit_price * item.qty - Number(item.discount || 0));
+                  const variants = item.available_variants || [];
                   return (
                     <tr key={item.variant_id}>
                       <td>
@@ -941,10 +1162,10 @@ export default function NewSalePage({
                           <img
                             src={resolveImageUrl(item.image_url)}
                             alt=""
-                            style={{ width: 34, height: 34, borderRadius: 6, objectFit: 'cover', background: '#F1F5F9' }}
+                            style={{ width: 34, height: 34, borderRadius: 7, objectFit: 'cover', background: '#F3F4F6', border: '1px solid var(--border-color)' }}
                           />
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: 12.5, maxWidth: 145, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 600, fontSize: 12.5, maxWidth: 132, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                               {item.title}
                             </div>
                             <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{item.sku || `Var #${item.variant_id}`}</div>
@@ -952,37 +1173,52 @@ export default function NewSalePage({
                         </div>
                       </td>
                       <td>
-                        <span className="badge badge-slate">{item.size}</span>
+                        {variants.length > 1 ? (
+                          <select
+                            className="select"
+                            value={item.variant_id}
+                            onChange={(e) => changeCartItemVariant(item.variant_id, e.target.value)}
+                            style={{ width: 'auto', minWidth: 56, padding: '3px 6px', fontSize: 11.5, fontWeight: 700, borderRadius: 7 }}
+                          >
+                            {variants.map((v) => (
+                              <option key={v.id} value={v.id} disabled={v.stock <= 0 || !v.is_available}>
+                                {v.size} {v.stock <= 0 ? '(Out)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="badge badge-slate">{item.size}</span>
+                        )}
                       </td>
                       <td>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: 6 }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: 8, background: 'var(--bg-card)' }}>
                           <button
                             type="button"
                             onClick={() => updateCartQty(item.variant_id, -1)}
-                            style={{ padding: '4px 7px', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}
+                            style={{ padding: '4px 6px', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}
                           >
-                            <Minus size={12} />
+                            <Minus size={11} />
                           </button>
-                          <span style={{ padding: '0 8px', fontWeight: 700, fontSize: 12.5 }}>{item.qty}</span>
+                          <span style={{ padding: '0 7px', fontWeight: 700, fontSize: 12 }}>{item.qty}</span>
                           <button
                             type="button"
                             onClick={() => updateCartQty(item.variant_id, 1)}
-                            style={{ padding: '4px 7px', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}
+                            style={{ padding: '4px 6px', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)' }}
                           >
-                            <Plus size={12} />
+                            <Plus size={11} />
                           </button>
                         </div>
                       </td>
-                      <td style={{ textAlign: 'right', fontWeight: 500 }}>{formatINR(item.unit_price)}</td>
+                      <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatINR(item.unit_price)}</td>
                       <td style={{ textAlign: 'right' }}>
                         <input
                           type="number"
                           min="0"
                           value={item.discount || ''}
-                          placeholder="0"
+                          placeholder="₹0"
                           onChange={(e) => updateCartDiscount(item.variant_id, e.target.value)}
                           className="input"
-                          style={{ width: 64, padding: '3px 6px', textAlign: 'right', fontSize: 12 }}
+                          style={{ width: 58, padding: '3px 6px', textAlign: 'right', fontSize: 11.5, borderRadius: 7 }}
                         />
                       </td>
                       <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatINR(lineTotal)}</td>
@@ -993,7 +1229,7 @@ export default function NewSalePage({
                           style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#EF4444' }}
                           title="Remove Item"
                         >
-                          <Trash2 size={15} />
+                          <Trash2 size={14} />
                         </button>
                       </td>
                     </tr>
@@ -1001,9 +1237,9 @@ export default function NewSalePage({
                 })}
                 {!cart.length && (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: '46px 16px', color: 'var(--text-muted)' }}>
-                      <ShoppingCart size={28} style={{ margin: '0 auto 8px', opacity: 0.45 }} />
-                      <div>Click a product or scan a barcode (`F2`) to start billing</div>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '44px 16px', color: 'var(--text-muted)' }}>
+                      <ShoppingCart size={28} style={{ margin: '0 auto 8px', opacity: 0.4 }} />
+                      <div>Select a clothing product or scan a barcode (`F2`) to start billing</div>
                     </td>
                   </tr>
                 )}
@@ -1011,15 +1247,15 @@ export default function NewSalePage({
             </table>
           </div>
 
-          {/* Totals Footer */}
-          <div style={{ borderTop: '1px solid var(--border-color)', background: 'var(--bg-subtle)' }}>
-            <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+          {/* Totals Card matching Luxury Reference UI (GST strictly 0%) */}
+          <div style={{ padding: '10px 12px 12px', borderTop: '1px solid var(--border-color)', background: 'var(--bg-subtle)' }}>
+            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, marginBottom: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Subtotal</span>
+                <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>Subtotal</span>
                 <span style={{ fontWeight: 700 }}>{formatINR(totals.rawSubtotal)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Invoice Discount (₹)</span>
+                <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>Discount (₹)</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <input
                     type="number"
@@ -1028,35 +1264,37 @@ export default function NewSalePage({
                     placeholder="0"
                     onChange={(e) => setInvoiceDiscount(e.target.value)}
                     className="input"
-                    style={{ width: 78, padding: '3px 8px', textAlign: 'right', fontSize: 12 }}
+                    style={{ width: 72, padding: '2px 7px', textAlign: 'right', fontSize: 12, borderRadius: 6 }}
                   />
-                  <span style={{ fontWeight: 700, minWidth: 68, textAlign: 'right' }}>{formatINR(totals.totalDiscount)}</span>
+                  <span style={{ fontWeight: 700, minWidth: 58, textAlign: 'right' }}>{formatINR(totals.totalDiscount)}</span>
                 </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>GST (0%)</span>
+                <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>GST (0%)</span>
                 <span style={{ fontWeight: 700 }}>{formatINR(0)}</span>
               </div>
             </div>
             <div
               style={{
-                background: '#0F2143',
+                background: '#111317',
                 color: '#FFFFFF',
-                padding: '12px 16px',
+                padding: '11px 16px',
+                borderRadius: 10,
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
+                boxShadow: '0 4px 12px rgba(17, 19, 23, 0.16)',
               }}
             >
               <span style={{ fontSize: 15, fontWeight: 700 }}>Total Amount</span>
-              <span style={{ fontSize: 22, fontWeight: 800 }}>{formatINR(totals.netPayable)}</span>
+              <span style={{ fontSize: 22, fontWeight: 800, letterSpacing: '-0.02em' }}>{formatINR(totals.netPayable)}</span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* BOTTOM ROW: Customer Details + Payment Method + Complete Sale Actions */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr 1fr', gap: 12 }}>
+      {/* BOTTOM ROW: Customer Details + Payment Method + 4 Luxury Action Tiles */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr 1.05fr', gap: 12 }}>
         {/* Customer Box */}
         <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
@@ -1067,7 +1305,7 @@ export default function NewSalePage({
               <button
                 type="button"
                 className="btn btn-outline"
-                style={{ padding: '4px 9px', fontSize: 11.5 }}
+                style={{ padding: '4px 10px', fontSize: 11.5, borderRadius: 999 }}
                 onClick={() => setShowAddCustomer(true)}
               >
                 <UserPlus size={12} /> + Add Customer
@@ -1075,10 +1313,10 @@ export default function NewSalePage({
               <button
                 type="button"
                 className="btn btn-outline"
-                style={{ padding: '4px 9px', fontSize: 11.5 }}
+                style={{ padding: '4px 9px', fontSize: 11.5, borderRadius: 999 }}
                 onClick={() => setCustomer({ name: 'Walk-in Customer', phone: '', email: '', id: null, is_walkin: true })}
               >
-                Walk-in Customer
+                Walk-in
               </button>
             </div>
           </div>
@@ -1086,7 +1324,7 @@ export default function NewSalePage({
           <div style={{ position: 'relative' }}>
             <input
               className="input"
-              style={{ height: 30, fontSize: 12 }}
+              style={{ height: 30, fontSize: 12, borderRadius: 8 }}
               placeholder="Search existing customer by phone, name, or email..."
               value={custSearchQ}
               onChange={(e) => searchCustomersLive(e.target.value)}
@@ -1134,7 +1372,7 @@ export default function NewSalePage({
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'end', fontSize: 12 }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <div>
                 <span style={{ color: 'var(--text-muted)' }}>Name:</span> <strong>{customer.name}</strong>
               </div>
@@ -1145,15 +1383,17 @@ export default function NewSalePage({
                 <span style={{ color: 'var(--text-muted)' }}>Email:</span> {customer.email || '—'}
               </div>
             </div>
-            <button type="button" className="btn btn-outline" style={{ padding: '6px 10px', fontSize: 11.5 }} onClick={handleViewCustomerHistory}>
+            <button type="button" className="btn btn-outline" style={{ padding: '6px 12px', fontSize: 11.5, borderRadius: 999 }} onClick={handleViewCustomerHistory}>
               <History size={13} /> View History
             </button>
           </div>
         </div>
 
-        {/* Payment Method Box */}
+        {/* Payment Method Box — Solid Obsidian Active Tile */}
         <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontWeight: 700, fontSize: 13 }}>Payment Method</div>
+          <div style={{ fontWeight: 700, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <CreditCard size={15} /> Payment Method
+          </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 8 }}>
             {[
               { id: 'cash', label: 'Cash', icon: Banknote },
@@ -1170,11 +1410,11 @@ export default function NewSalePage({
                   type="button"
                   onClick={() => setPaymentMethod(pm.id)}
                   style={{
-                    padding: '8px 6px',
-                    borderRadius: 8,
-                    border: active ? '2px solid #2563EB' : '1px solid var(--border-color)',
-                    background: active ? '#EFF6FF' : 'var(--bg-card)',
-                    color: active ? '#1D4ED8' : 'var(--text-primary)',
+                    padding: '9px 6px',
+                    borderRadius: 10,
+                    border: active ? '1px solid #111317' : '1px solid var(--border-color)',
+                    background: active ? '#111317' : 'var(--bg-card)',
+                    color: active ? '#FFFFFF' : 'var(--text-primary)',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -1182,9 +1422,11 @@ export default function NewSalePage({
                     cursor: 'pointer',
                     fontSize: 11.5,
                     fontWeight: 600,
+                    boxShadow: active ? '0 4px 10px rgba(17,19,23,0.18)' : 'none',
+                    transition: 'all 0.14s ease',
                   }}
                 >
-                  <Icon size={18} />
+                  <Icon size={17} />
                   <span>{pm.label}</span>
                 </button>
               );
@@ -1219,7 +1461,7 @@ export default function NewSalePage({
               />
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, whiteSpace: 'nowrap', cursor: 'pointer' }}>
                 <input type="checkbox" checked={upiConfirmed} onChange={(e) => setUpiConfirmed(e.target.checked)} />
-                UPI Payment Verified
+                UPI Verified
               </label>
             </div>
           )}
@@ -1250,7 +1492,7 @@ export default function NewSalePage({
                 <div key={i} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                   <select
                     className="select"
-                    style={{ width: 88, height: 28, padding: '2px 6px', fontSize: 11.5 }}
+                    style={{ width: 84, height: 28, padding: '2px 6px', fontSize: 11.5 }}
                     value={sp.method}
                     onChange={(e) => {
                       const next = [...splitPayments];
@@ -1265,7 +1507,7 @@ export default function NewSalePage({
                   <input
                     type="number"
                     className="input"
-                    style={{ width: 78, height: 28, padding: '2px 6px', fontSize: 11.5 }}
+                    style={{ width: 76, height: 28, padding: '2px 6px', fontSize: 11.5 }}
                     placeholder="₹ Amt"
                     value={sp.amount}
                     onChange={(e) => {
@@ -1277,7 +1519,7 @@ export default function NewSalePage({
                   {sp.method !== 'cash' && (
                     <input
                       className="input"
-                      style={{ width: 92, height: 28, padding: '2px 6px', fontSize: 11.5 }}
+                      style={{ width: 88, height: 28, padding: '2px 6px', fontSize: 11.5 }}
                       placeholder="Ref/UTR"
                       value={sp.reference}
                       onChange={(e) => {
@@ -1293,18 +1535,18 @@ export default function NewSalePage({
           )}
         </div>
 
-        {/* 4 Action Buttons matching Reference Screenshot */}
+        {/* 4 Bottom Right Action Tiles (Obsidian Trio + Warm Champagne Gold Complete Sale) */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
           <button
             type="button"
             onClick={handleHoldBill}
             className="btn btn-navy"
-            style={{ flexDirection: 'column', height: '100%', padding: 12 }}
+            style={{ flexDirection: 'column', height: '100%', padding: '12px 8px', borderRadius: 12, textAlign: 'center' }}
             title="Hold Bill (F4)"
           >
             <Pause size={20} />
-            <span>Hold Bill</span>
-            <span style={{ fontSize: 10, opacity: 0.75 }} onClick={(e) => { e.stopPropagation(); openHoldsDrawer(); }}>
+            <span style={{ fontSize: 12.5 }}>Hold Bill</span>
+            <span style={{ fontSize: 10, opacity: 0.72, textDecoration: 'underline' }} onClick={(e) => { e.stopPropagation(); openHoldsDrawer(); }}>
               Resume (F8)
             </span>
           </button>
@@ -1312,34 +1554,34 @@ export default function NewSalePage({
           <button
             type="button"
             onClick={handlePrintLastOrCurrent}
-            className="btn btn-blue"
-            style={{ flexDirection: 'column', height: '100%', padding: 12 }}
+            className="btn btn-navy"
+            style={{ flexDirection: 'column', height: '100%', padding: '12px 8px', borderRadius: 12, textAlign: 'center' }}
             title="Print Invoice (F10)"
           >
             <Printer size={20} />
-            <span>Print Invoice</span>
+            <span style={{ fontSize: 12.5 }}>Print Invoice</span>
           </button>
 
           <button
             type="button"
             onClick={() => (lastSaleResult ? handleSendInvoiceWhatsapp() : setDeliveryModalOpen(true))}
-            className="btn btn-green"
-            style={{ flexDirection: 'column', height: '100%', padding: 12 }}
+            className="btn btn-navy"
+            style={{ flexDirection: 'column', height: '100%', padding: '12px 8px', borderRadius: 12, textAlign: 'center', position: 'relative' }}
           >
-            <MessageCircle size={20} />
-            <span>Send via WhatsApp</span>
+            <MessageCircle size={20} style={{ color: '#4ADE80' }} />
+            <span style={{ fontSize: 12 }}>Send via WhatsApp</span>
           </button>
 
           <button
             type="button"
             disabled={submitting}
             onClick={() => handleCompleteSale()}
-            className="btn btn-amber"
-            style={{ flexDirection: 'column', height: '100%', padding: 12 }}
+            className="btn btn-gold"
+            style={{ flexDirection: 'column', height: '100%', padding: '12px 8px', borderRadius: 12, textAlign: 'center' }}
             title="Complete Sale (F9 / Ctrl+Enter)"
           >
-            <Check size={22} />
-            <span>{submitting ? 'Processing...' : 'Complete Sale'}</span>
+            <Check size={22} strokeWidth={2.5} />
+            <span style={{ fontSize: 12.5, fontWeight: 800 }}>{submitting ? 'Processing...' : 'Complete Sale'}</span>
           </button>
         </div>
       </div>
@@ -1605,28 +1847,85 @@ export default function NewSalePage({
   );
 }
 
-function KpiCard({ icon: Icon, bg, value, label }) {
+function KpiCard({ icon: Icon, variant = 'light', chartType = 'wave', value, label, trend }) {
+  const isDark = variant === 'dark';
   return (
-    <div className="card" style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
+    <div
+      style={{
+        background: isDark ? 'linear-gradient(135deg, #171920 0%, #101115 100%)' : 'var(--bg-card)',
+        color: isDark ? '#FFFFFF' : 'var(--text-primary)',
+        border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid var(--border-color)',
+        borderRadius: 12,
+        padding: '12px 14px',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 12,
+        position: 'relative',
+        overflow: 'hidden',
+        boxShadow: isDark ? '0 8px 20px rgba(17,19,23,0.16)' : '0 2px 6px rgba(17,19,23,0.04)',
+      }}
+    >
       <div
         style={{
-          width: 42,
-          height: 42,
+          width: 40,
+          height: 40,
           borderRadius: 10,
-          background: bg,
-          color: '#FFFFFF',
+          background: isDark ? 'rgba(255,255,255,0.08)' : 'var(--bg-subtle)',
+          border: isDark ? '1px solid rgba(255,255,255,0.12)' : '1px solid var(--border-color)',
+          color: isDark ? '#FFFFFF' : '#111317',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           flexShrink: 0,
+          zIndex: 1,
         }}
       >
-        <Icon size={20} />
+        <Icon size={19} />
       </div>
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.15 }}>{value}</div>
-        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>{label}</div>
+      <div style={{ minWidth: 0, flex: 1, zIndex: 1 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+          <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.15, letterSpacing: '-0.02em' }}>{value}</div>
+          {trend && (
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: '#22C55E', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+              <TrendingUp size={10} /> {trend}
+            </span>
+          )}
+        </div>
+        <div style={{ fontSize: 11.5, color: isDark ? '#9CA3AF' : 'var(--text-muted)', marginTop: 2 }}>{label}</div>
       </div>
+
+      {/* Decorative subtle sparkline or mini bars matching Luxury Reference */}
+      {chartType === 'wave' && (
+        <svg
+          width="66"
+          height="32"
+          viewBox="0 0 66 32"
+          fill="none"
+          style={{ position: 'absolute', right: 8, bottom: 4, opacity: isDark ? 0.25 : 0.35, pointerEvents: 'none' }}
+        >
+          <path
+            d="M2 27C10 26 14 18 22 20C30 22 34 11 43 13C51 15 56 6 64 4"
+            stroke={isDark ? '#E4BB71' : '#111317'}
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+      {chartType === 'bars' && (
+        <svg
+          width="54"
+          height="32"
+          viewBox="0 0 54 32"
+          fill="none"
+          style={{ position: 'absolute', right: 10, bottom: 6, opacity: 0.22, pointerEvents: 'none' }}
+        >
+          <rect x="4" y="20" width="5" height="10" rx="1.5" fill="#FFFFFF" />
+          <rect x="13" y="15" width="5" height="15" rx="1.5" fill="#FFFFFF" />
+          <rect x="22" y="18" width="5" height="12" rx="1.5" fill="#FFFFFF" />
+          <rect x="31" y="9" width="5" height="21" rx="1.5" fill="#FFFFFF" />
+          <rect x="40" y="4" width="5" height="26" rx="1.5" fill="#E4BB71" />
+        </svg>
+      )}
     </div>
   );
 }

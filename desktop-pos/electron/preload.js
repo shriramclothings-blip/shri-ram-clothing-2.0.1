@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('posDesktop', {
   vaultDelete: (key) => ipcRenderer.invoke('vault:delete', key),
 
   getAppInfo: () => ipcRenderer.invoke('app:info'),
+  toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
   checkUpdates: (opts) => ipcRenderer.invoke('app:check-updates', opts),
   downloadUpdate: () => ipcRenderer.invoke('app:download-update'),
   installUpdate: () => ipcRenderer.invoke('app:install-update'),

@@ -1149,7 +1149,7 @@ export function SettingsView({ settings, setSettings, deviceInfo, setDeviceInfo,
         </div>
 
         <div style={{ padding: 10, background: 'var(--bg-subtle)', borderRadius: 8, fontSize: 12 }}>
-          <div><strong>Version:</strong> v{appInfo?.version || '1.0.0'}</div>
+          <div><strong>Version:</strong> v{appInfo?.version || '1.0.2'}</div>
           <div><strong>Terminal ID:</strong> {appInfo?.fingerprint}</div>
           <div><strong>DPAPI Vault Encryption:</strong> {appInfo?.encryptionAvailable ? 'Enabled' : 'Fallback'}</div>
         </div>
