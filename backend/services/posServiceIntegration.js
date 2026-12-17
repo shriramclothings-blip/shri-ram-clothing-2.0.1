@@ -32,7 +32,7 @@ async function sendInvoiceReceiptEmail(invoiceData) {
     }
 
     // Build invoice viewing URL
-    const frontendUrl = (process.env.SITE_URL || process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].trim();
+    const frontendUrl = require('../utils/publicUrls').getPublicSiteUrl();
     const invoiceUrl = `${frontendUrl}/my-billing/invoice/${invoiceToken}`;
 
     // Format date
@@ -100,7 +100,7 @@ async function sendPaymentConfirmationEmail(paymentData) {
       return { success: false, reason: 'no_email' };
     }
 
-    const frontendUrl = (process.env.SITE_URL || process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].trim();
+    const frontendUrl = require('../utils/publicUrls').getPublicSiteUrl();
     const invoiceUrl = `${frontendUrl}/my-billing/invoice/${invoiceToken}`;
 
     const html = emailTemplates.posPaymentConfirmation(
@@ -192,7 +192,7 @@ async function sendInvoiceNotification(invoiceData, userId) {
       return { success: false, reason: 'no_user_id' };
     }
 
-    const frontendUrl = (process.env.SITE_URL || process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].trim();
+    const frontendUrl = require('../utils/publicUrls').getPublicSiteUrl();
     const invoiceUrl = `${frontendUrl}/my-billing/invoice/${invoiceData.invoiceToken}`;
 
     const message = {
@@ -261,7 +261,7 @@ async function generateDailySalesSummary(date = new Date()) {
       .sort((a, b) => b.quantity - a.quantity)
       .slice(0, 5);
 
-    const frontendUrl = (process.env.SITE_URL || process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].trim();
+    const frontendUrl = require('../utils/publicUrls').getPublicSiteUrl();
     const invoiceListUrl = `${frontendUrl}/admin/pos-invoices`;
 
     const html = emailTemplates.posDailySalesSummary(

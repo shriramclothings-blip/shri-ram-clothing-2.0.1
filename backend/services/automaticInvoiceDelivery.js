@@ -9,14 +9,9 @@ const { generateInvoicePDF, getCompanySettings } = require('./invoiceGenerator')
 const { sendMail } = require('./mailService');
 const { orderInvoiceEmail } = require('./emailTemplates');
 const whatsappService = require('../services/whatsappService');
+const { getPublicSiteUrl, resolvePublicInvoiceUrl } = require('../utils/publicUrls');
 
-const getBaseUrl = () => {
-  const fallback = process.env.NODE_ENV === 'production' ? 'https://www.shriramclothings.in' : 'http://localhost:5173';
-  return (process.env.SITE_URL || process.env.FRONTEND_URL || fallback)
-    .split(',')[0]
-    .trim()
-    .replace(/\/$/, '');
-};
+const getBaseUrl = () => getPublicSiteUrl();
 
 async function buildInvoicePdfBuffer(orderId) {
   const { doc, invoiceNumber } = await generateInvoicePDF(orderId);
@@ -139,7 +134,7 @@ async function sendInvoiceAutomatically(orderId, userId) {
     try {
       if (order.mobile) {
         console.log(`📱 Sending invoice via WhatsApp to: ${order.mobile}`);
-        const invoiceUrl = `${baseUrl}/invoice/${order.invoice_token}`;
+        const invoiceUrl = resolvePublicInvoiceUrl(order);
         const payLabel = (order.payment_method || 'Online').toUpperCase();
         const whatsappMessage = `*Order Confirmed!*
 

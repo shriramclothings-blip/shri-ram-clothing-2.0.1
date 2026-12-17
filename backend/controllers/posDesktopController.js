@@ -32,10 +32,9 @@ function composeBillingAddress({ address, billing_address, city, state, pincode 
   return parts.join(', ');
 }
 
-const getSiteUrl = () => {
-  const fb = process.env.NODE_ENV === 'production' ? 'https://www.shriramclothings.in' : 'http://localhost:5173';
-  return (process.env.SITE_URL || process.env.FRONTEND_URL || fb).split(',')[0].trim().replace(/\/$/, '');
-};
+const { getPublicSiteUrl, resolvePublicInvoiceUrl } = require('../utils/publicUrls');
+
+const getSiteUrl = () => getPublicSiteUrl();
 
 const emitRealtime = (businessId, event, payload) => {
   try {
@@ -895,7 +894,8 @@ const checkoutSale = async (req, res) => {
         if (req.body.send_whatsapp && out.finalPhone) {
           const devCtx = resolvePosDeviceWaContext(req);
           const formattedPhone = whatsappService.formatPhoneNumber(out.finalPhone);
-          const waMsg = `Namaste *${finalOrder.full_name}*! Thank you for shopping at *Shri Ram Clothings*.\n🧾 Invoice: *${finalOrder.invoice_number}*\nOrder: *${finalOrder.order_id}*\nAmount Paid: *₹${Number(finalOrder.total).toLocaleString('en-IN')}*\nDownload Invoice PDF: ${finalOrder.invoice_qr_data || baseUrl}`;
+          const liveInvoiceUrl = resolvePublicInvoiceUrl(finalOrder);
+          const waMsg = `Namaste *${finalOrder.full_name}*! Thank you for shopping at *Shri Ram Clothings*.\n🧾 Invoice: *${finalOrder.invoice_number}*\nOrder: *${finalOrder.order_id}*\nAmount Paid: *₹${Number(finalOrder.total).toLocaleString('en-IN')}*\nDownload Invoice PDF: ${liveInvoiceUrl}`;
           commStatus.wa_me_url = formattedPhone ? `https://wa.me/${formattedPhone}?text=${encodeURIComponent(waMsg)}` : null;
           try {
             const waRes = await whatsappService.sendDocument(
@@ -1179,7 +1179,7 @@ const sendInvoiceWhatsapp = async (req, res) => {
     await new Promise((r, j) => { doc.on('end', r); doc.on('error', j); doc.end(); });
     const pdfBuffer = Buffer.concat(chunks);
 
-    const viewUrl = order.invoice_qr_data || (order.invoice_token ? `${getSiteUrl()}/invoice/${order.invoice_token}` : getSiteUrl());
+    const viewUrl = resolvePublicInvoiceUrl({ ...order, invoice_number: invoiceNumber });
     caption = `Namaste *${order.full_name}*! Thank you for shopping with *Shri Ram Clothings*.\n🧾 Invoice: *${invoiceNumber}*\nOrder ID: *${order.order_id}*\nTotal Paid: *₹${Number(order.total).toLocaleString('en-IN')}*\nDownload Invoice PDF: ${viewUrl}`;
 
     const formatted = whatsappService.formatPhoneNumber(targetPhone);
@@ -2074,7 +2074,7 @@ const getPosInvoiceWhatsappPayload = async (req, res) => {
     await new Promise((r, j) => { doc.on('end', r); doc.on('error', j); doc.end(); });
     const pdfBuffer = Buffer.concat(chunks);
 
-    const viewUrl = order.invoice_qr_data || (order.invoice_token ? `${getSiteUrl()}/invoice/${order.invoice_token}` : getSiteUrl());
+    const viewUrl = resolvePublicInvoiceUrl({ ...order, invoice_number: invoiceNumber });
     const caption = `Namaste *${order.full_name || 'Customer'}*! Thank you for shopping with *Shri Ram Clothings*.\n🧾 Invoice: *${invoiceNumber}*\nOrder ID: *${order.order_id}*\nTotal Paid: *₹${Number(order.total).toLocaleString('en-IN')}*\nDownload Invoice PDF: ${viewUrl}`;
     const formatted = whatsappService.formatPhoneNumber(targetPhone);
     const waMeUrl = formatted ? `https://wa.me/${formatted}?text=${encodeURIComponent(caption)}` : null;

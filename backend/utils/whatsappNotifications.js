@@ -6,6 +6,7 @@
  */
 
 const { pool } = require('../config/db');
+const { getPublicSiteUrl } = require('./publicUrls');
 
 // Lazy-load whatsappService to avoid blocking server startup
 function getWhatsAppService() {
@@ -99,9 +100,9 @@ async function sendOrderConfirmation(orderId, userId, trackingUrl = null) {
             return;
         }
 
-        // Build tracking URL — use the public token link if provided, else fallback
+        // Build tracking URL — use the public token link if provided, else live website URL
         const finalTrackingUrl = trackingUrl
-            || `${process.env.SITE_URL}/order-track/${order.order_id}`;
+            || `${getPublicSiteUrl()}/order-track/${order.order_id}`;
         
         // Send WhatsApp message
         const whatsappService = getWhatsAppService();
@@ -167,7 +168,7 @@ async function sendOrderShipped(orderId, trackingId, courierName, trackingUrl = 
                 courierName: courierName || 'Delhivery',
                 deliveryAddress: deliveryAddress,
                 deliveryDate: formattedDate,
-                trackingUrl: trackingUrl || `${process.env.SITE_URL}/track/${trackingId || order.order_id}`
+                trackingUrl: trackingUrl || `${getPublicSiteUrl()}/track/${trackingId || order.order_id}`
             }
         );
         
@@ -212,7 +213,7 @@ async function sendOrderDelivered(orderId) {
                 customerName: order.customer_name || order.full_name,
                 orderNumber: order.order_id,
                 deliveredDate: deliveredDate,
-                reviewUrl: `${process.env.SITE_URL}/review/${order.order_id}`
+                reviewUrl: `${getPublicSiteUrl()}/review/${order.order_id}`
             }
         );
         

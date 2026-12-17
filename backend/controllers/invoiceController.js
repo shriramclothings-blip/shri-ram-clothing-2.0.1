@@ -11,13 +11,9 @@ const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs').promises;
 
-const getSiteUrl = () => {
-  const fallback = process.env.NODE_ENV === 'production' ? 'https://www.shriramclothings.in' : 'http://localhost:5173';
-  return (process.env.SITE_URL || process.env.FRONTEND_URL || fallback)
-    .split(',')[0]
-    .trim()
-    .replace(/\/$/, '');
-};
+const { getPublicSiteUrl, isLocalUrl, resolvePublicInvoiceUrl } = require('../utils/publicUrls');
+
+const getSiteUrl = () => getPublicSiteUrl();
 
 const generateFallbackInvoiceNumber = async () => {
   const d = new Date();
@@ -51,17 +47,17 @@ const ensureOrderInvoiceReady = async (orderId) => {
     invoiceToken = crypto.randomBytes(32).toString('hex');
   }
   const baseUrl = getSiteUrl();
-  if (!invoiceQrData || !row.invoice_token) {
+  if (!invoiceQrData || !row.invoice_token || isLocalUrl(invoiceQrData)) {
     invoiceQrData = `${baseUrl}/invoice/${invoiceToken}`;
   }
 
-  if (!row.invoice_number || !row.invoice_token || !row.invoice_qr_data) {
+  if (!row.invoice_number || !row.invoice_token || !row.invoice_qr_data || isLocalUrl(row.invoice_qr_data)) {
     const upd = await pool.query(
       `UPDATE src_orders
        SET invoice_number = COALESCE(invoice_number, $1),
            invoice_generated_at = COALESCE(invoice_generated_at, NOW()),
            invoice_token = COALESCE(invoice_token, $2),
-           invoice_qr_data = COALESCE(invoice_qr_data, $3)
+           invoice_qr_data = $3
        WHERE id = $4
        RETURNING id, invoice_number, invoice_token, invoice_qr_data`,
       [invoiceNumber, invoiceToken, invoiceQrData, orderId]
@@ -292,8 +288,7 @@ const whatsappInvoice = async (req, res) => {
     const { sendWhatsAppMessage } = require('../utils/whatsappNotifications');
     const company = await getCompanySettings();
 
-    const baseUrl = getSiteUrl();
-    const invoiceUrl = `${baseUrl}/invoice/${order.invoice_token}`;
+    const invoiceUrl = resolvePublicInvoiceUrl(order);
 
     const message = `🧾 *Invoice ${order.invoice_number}*
 
@@ -847,8 +842,7 @@ const adminSendInvoice = async (req, res) => {
       // Send PDF directly via WhatsAppService (resolves active default/connected instance & logs cleanly)
       const whatsappService = require('../services/whatsappService');
       const company = await getCompanySettings();
-      const baseUrl = getSiteUrl();
-      const invoiceUrl = `${baseUrl}/invoice/${order.invoice_token}`;
+      const invoiceUrl = resolvePublicInvoiceUrl(order);
 
       const { doc, invoiceNumber } = await generateInvoicePDF(orderId);
       const chunks = [];

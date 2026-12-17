@@ -9,10 +9,7 @@
 
 const crypto = require('crypto');
 const { pool } = require('../config/db');
-
-const isProd      = process.env.NODE_ENV === 'production';
-const SITE_URL    = (process.env.SITE_URL || (isProd ? 'https://www.shriramclothings.in' : 'http://localhost:5173')).split(',')[0].trim();
-const BACKEND_URL = process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || (isProd ? 'https://shri-ram-clothing-2-0-1.onrender.com' : `http://localhost:${process.env.PORT || 5000}`);
+const { getPublicSiteUrl, getPublicBackendUrl } = require('../utils/publicUrls');
 
 // ── Token generation ──────────────────────────────────────────────────────────
 function generateToken() {
@@ -21,15 +18,13 @@ function generateToken() {
 
 // ── Build the PUBLIC frontend tracking URL (no login required) ───────────────
 function buildTrackingUrl(token) {
-    // Always points to the FRONTEND — /order-track/{token}
-    const base = (SITE_URL || 'http://localhost:5173').replace(/\/$/, '');
-    return `${base}/order-track/${token}`;
+    // Always points to the live public FRONTEND — /order-track/{token}
+    return `${getPublicSiteUrl()}/order-track/${token}`;
 }
 
 // ── Build a UTM-wrapped short URL via backend /t/:slug → redirects to frontend
 function buildUtmUrl(slug) {
-    const backend = (BACKEND_URL || `http://localhost:${process.env.PORT || 5000}`).replace(/\/$/, '');
-    return `${backend}/t/${slug}`;
+    return `${getPublicBackendUrl()}/t/${slug}`;
 }
 
 // ── Create or retrieve tracking link for an order ────────────────────────────

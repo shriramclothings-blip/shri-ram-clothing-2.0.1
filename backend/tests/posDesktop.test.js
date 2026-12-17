@@ -234,6 +234,8 @@ async function req(method, path, { token, body, expectJson = true } = {}) {
     assert.strictEqual(waPayloadRes.status, 200, 'GET /pos/invoices/:orderId/whatsapp-payload failed');
     assert(waPayloadRes.data.pdf_base64 && waPayloadRes.data.pdf_base64.length > 100, 'Local POS WA payload must include PDF base64');
     assert(waPayloadRes.data.wa_me_url && waPayloadRes.data.wa_me_url.startsWith('https://wa.me/'), 'Local POS WA payload must include wa_me_url');
+    assert(!/localhost|127\.0\.0\.1/i.test(waPayloadRes.data.caption || ''), `Invoice WhatsApp caption must never contain localhost: ${waPayloadRes.data.caption}`);
+    assert(waPayloadRes.data.caption.includes('https://shriramclothings.in/'), 'Invoice WhatsApp link must point to live online domain');
 
     const waLogRecRes = await req('POST', '/pos/whatsapp/logs/record', {
       token,

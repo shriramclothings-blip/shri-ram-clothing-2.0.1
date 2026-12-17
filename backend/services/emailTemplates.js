@@ -4,8 +4,10 @@
  * All templates share the official Shri Ram Clothings header/footer & design system.
  */
 
+const { getPublicSiteUrl } = require('../utils/publicUrls');
+
 const YEAR = new Date().getFullYear();
-const SITE = (process.env.SITE_URL || process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].trim().replace(/\/$/, '');
+const SITE = getPublicSiteUrl();
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'support@shriramclothings.in';
 
 const LOGO_LIGHT_URL = 'https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png';

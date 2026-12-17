@@ -28,14 +28,10 @@ const H   = 842;          // A4 height
 const PAD = 36;           // left / right margin
 const INN = W - PAD * 2;  // 523 usable width
 
+const { getPublicSiteUrl, isLocalUrl, resolvePublicInvoiceUrl } = require('../utils/publicUrls');
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-const getSiteUrl = () => {
-  const fallback = process.env.NODE_ENV === 'production' ? 'https://www.shriramclothings.in' : 'http://localhost:5173';
-  return (process.env.SITE_URL || process.env.FRONTEND_URL || fallback)
-    .split(',')[0]
-    .trim()
-    .replace(/\/$/, '');
-};
+const getSiteUrl = () => getPublicSiteUrl();
 
 const Rs = (n) => {
   const v = Number(n || 0).toLocaleString('en-IN', {
@@ -271,7 +267,7 @@ const generateInvoicePDF = async (orderId) => {
   const items = order.items || [];
   if (!order.invoice_number) throw new Error('Invoice number not generated');
 
-  // 2. Ensure public invoice token + QR link
+  // 2. Ensure public invoice token + live online QR link (never localhost)
   const baseUrl = getSiteUrl();
   let token = order.invoice_token;
   if (!token) {
@@ -280,11 +276,16 @@ const generateInvoicePDF = async (orderId) => {
       'UPDATE src_orders SET invoice_token=$1, invoice_qr_data=$2 WHERE id=$3',
       [token, `${baseUrl}/invoice/${token}`, orderId]
     );
+  } else if (!order.invoice_qr_data || isLocalUrl(order.invoice_qr_data)) {
+    await pool.query(
+      'UPDATE src_orders SET invoice_qr_data=$1 WHERE id=$2',
+      [`${baseUrl}/invoice/${token}`, orderId]
+    ).catch(() => {});
   }
 
   // 3. Company settings & assets
   const co = await getCompanySettings();
-  const invoiceUrl = `${baseUrl}/invoice/${token}`;
+  const invoiceUrl = resolvePublicInvoiceUrl({ ...order, invoice_token: token });
 
   const [qrBuf, barBuf] = await Promise.all([
     makeQR(invoiceUrl).catch(() => null),
