@@ -21,8 +21,8 @@ INSERT INTO src_app_releases
    release_notes, rollout_percentage, rollout_stage, is_active, created_at, updated_at)
 VALUES
   (1, '1.0.2', 'SRC-REL-0002', 'win32', 'stable',
-   'hz08bIka5IjpGylQ1HB5pcVOzioTT1aT4mCHisWqEnrN+dauUG3l25MzhjNRRa+CIudCwzJ1zGhLO9HM6F0paA==',
-   85039604,
+   'D8gfdCmh1h3TgrS4A/E1i11IKk5AX1ADeghsmc68zy40yaKxudr+77aZmd4xxrW9G8cOjwfoRkUzHop02fBuuQ==',
+   85044050,
    'v1.0.2 Luxury Obsidian & Warm Gold UI Redesign, inline cart size selector, fullscreen toggle, and synchronized OTA updater',
    100, 'all', TRUE, NOW(), NOW())
 ON CONFLICT (version) DO UPDATE SET

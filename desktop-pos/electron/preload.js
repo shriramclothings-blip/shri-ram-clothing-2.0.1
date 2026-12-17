@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('posDesktop', {
   getAppInfo: () => ipcRenderer.invoke('app:info'),
   toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
   checkUpdates: (opts) => ipcRenderer.invoke('app:check-updates', opts),
-  downloadUpdate: () => ipcRenderer.invoke('app:download-update'),
+  downloadUpdate: (opts) => ipcRenderer.invoke('app:download-update', opts),
   installUpdate: () => ipcRenderer.invoke('app:install-update'),
   onUpdateStatus: (callback) => {
     const handler = (_e, payload) => callback(payload);

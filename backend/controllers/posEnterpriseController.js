@@ -1781,7 +1781,29 @@ const getLatestReleasePublic = async (req, res) => {
   try {
     await syncReleasesWithGitHub().catch(() => {});
     const rel = await queryLatestActiveRelease();
-    res.json({ release: rel });
+    if (!rel) return res.json({ release: null });
+
+    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+    const host = req.get('host');
+    const origin = host ? `${proto}://${host}` : '';
+    const ver = rel.version;
+    const setupAvailable = Boolean(rel.installer_url || findLocalExeForVersion(ver, 'nsis'));
+    const portableAvailable = Boolean(rel.portable_url || findLocalExeForVersion(ver, 'portable'));
+
+    res.json({
+      release: {
+        ...rel,
+        setup_available: setupAvailable,
+        portable_available: portableAvailable,
+        setup_download_url: origin
+          ? `${origin}/api/pos-releases/download/${rel.id}/ShriRamClothings-POS-Setup-${ver}-x64.exe?type=nsis&source=pos_app`
+          : `/api/pos-releases/download/${rel.id}/ShriRamClothings-POS-Setup-${ver}-x64.exe?type=nsis&source=pos_app`,
+        portable_download_url: origin
+          ? `${origin}/api/pos-releases/download/${rel.id}/ShriRamClothings-POS-Portable-${ver}-x64.exe?type=portable&source=pos_app`
+          : `/api/pos-releases/download/${rel.id}/ShriRamClothings-POS-Portable-${ver}-x64.exe?type=portable&source=pos_app`,
+        feed_url: origin ? `${origin}/api/pos-releases/feed` : '/api/pos-releases/feed',
+      },
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

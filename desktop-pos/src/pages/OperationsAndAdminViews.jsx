@@ -20,6 +20,9 @@ import {
   Store,
   MapPin,
   Save,
+  Cloud,
+  ShieldCheck,
+  ExternalLink,
 } from 'lucide-react';
 import { api, formatINR, getApiBaseUrl, setApiBaseUrl, DEFAULT_CLOUD_BACKEND, DEFAULT_LOCAL_BACKEND } from '../services/api';
 import { vault } from '../services/vault';
@@ -669,11 +672,29 @@ export function SynchronizationView({ isOnline, deviceFingerprint, notify, onAft
   );
 }
 
-export function SettingsView({ settings, setSettings, deviceInfo, setDeviceInfo, appInfo, theme, setTheme, onSettingsSynced, notify }) {
+export function SettingsView({
+  settings,
+  setSettings,
+  deviceInfo,
+  setDeviceInfo,
+  appInfo,
+  theme,
+  setTheme,
+  updateState,
+  setUpdateState,
+  onSettingsSynced,
+  notify,
+}) {
   const [printers, setPrinters] = useState([]);
   const [backendInput, setBackendInput] = useState(settings?.backendUrl || getApiBaseUrl());
-  const [updateInfo, setUpdateInfo] = useState(null);
+  const [localUpdateInfo, setLocalUpdateInfo] = useState(null);
   const [logsPreview, setLogsPreview] = useState('');
+  const [recentReleases, setRecentReleases] = useState([]);
+  const updateInfo = updateState || localUpdateInfo;
+  const pushUpdateInfo = (val) => {
+    setLocalUpdateInfo(val);
+    if (setUpdateState) setUpdateState(val);
+  };
 
   // Store & POS Counter Billing Address state
   const [stores, setStores] = useState(settings?.stores || []);
@@ -747,8 +768,11 @@ export function SettingsView({ settings, setSettings, deviceInfo, setDeviceInfo,
       window.posDesktop.listPrinters().then(setPrinters).catch(() => {});
     }
     const unsubUpdate = window.posDesktop?.onUpdateStatus
-      ? window.posDesktop.onUpdateStatus((payload) => setUpdateInfo(payload))
+      ? window.posDesktop.onUpdateStatus((payload) => pushUpdateInfo(payload))
       : null;
+    api.get('/pos/enterprise/releases').then((res) => {
+      if (res.data?.releases) setRecentReleases(res.data.releases.slice(0, 6));
+    }).catch(() => {});
     api.get('/pos/settings').then((res) => {
       const stList = res.data?.stores || [];
       const ctList = res.data?.counters || [];
@@ -1121,11 +1145,11 @@ export function SettingsView({ settings, setSettings, deviceInfo, setDeviceInfo,
       </div>
 
       <div className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <h2 style={{ fontSize: 16, fontWeight: 800 }}>Application, Theme & Central Connection</h2>
+        <h2 style={{ fontSize: 16, fontWeight: 800 }}>Application, Theme &amp; Central Connection</h2>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <span style={{ fontSize: 13, fontWeight: 600 }}>Theme Mode:</span>
-          <button className={theme === 'light' ? 'btn btn-navy' : 'btn btn-outline'} onClick={() => setTheme('light')}><Sun size={14} /> Light</button>
-          <button className={theme === 'dark' ? 'btn btn-navy' : 'btn btn-outline'} onClick={() => setTheme('dark')}><Moon size={14} /> Dark</button>
+          <button type="button" className={theme === 'light' ? 'btn btn-navy' : 'btn btn-outline'} onClick={() => setTheme('light')}><Sun size={14} /> Light</button>
+          <button type="button" className={theme === 'dark' ? 'btn btn-navy' : 'btn btn-outline'} onClick={() => setTheme('dark')}><Moon size={14} /> Dark</button>
         </div>
 
         <div>
@@ -1133,7 +1157,8 @@ export function SettingsView({ settings, setSettings, deviceInfo, setDeviceInfo,
           <div style={{ display: 'flex', gap: 6 }}>
             <input className="input" value={backendInput} onChange={(e) => setBackendInput(e.target.value)} />
             <button
-              className="btn btn-blue"
+              type="button"
+              className="btn btn-navy"
               onClick={() => {
                 setApiBaseUrl(backendInput);
                 updateField({ backendUrl: backendInput });
@@ -1142,40 +1167,43 @@ export function SettingsView({ settings, setSettings, deviceInfo, setDeviceInfo,
               <Server size={14} /> Save
             </button>
           </div>
-          <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-            <button className="btn btn-outline" style={{ fontSize: 11 }} onClick={() => setBackendInput(DEFAULT_LOCAL_BACKEND)}>Use Localhost:5000</button>
-            <button className="btn btn-outline" style={{ fontSize: 11 }} onClick={() => setBackendInput(DEFAULT_CLOUD_BACKEND)}>Use Production Render</button>
+          <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ fontSize: 11, padding: '4px 10px' }}
+              onClick={() => {
+                setBackendInput(DEFAULT_CLOUD_BACKEND);
+                setApiBaseUrl(DEFAULT_CLOUD_BACKEND);
+                updateField({ backendUrl: DEFAULT_CLOUD_BACKEND });
+              }}
+            >
+              Use Online Production Cloud
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ fontSize: 11, padding: '4px 10px' }}
+              onClick={() => {
+                setBackendInput(DEFAULT_LOCAL_BACKEND);
+                setApiBaseUrl(DEFAULT_LOCAL_BACKEND);
+                updateField({ backendUrl: DEFAULT_LOCAL_BACKEND });
+              }}
+            >
+              Use Localhost:5000
+            </button>
           </div>
         </div>
 
-        <div style={{ padding: 10, background: 'var(--bg-subtle)', borderRadius: 8, fontSize: 12 }}>
-          <div><strong>Version:</strong> v{appInfo?.version || '1.0.2'}</div>
-          <div><strong>Terminal ID:</strong> {appInfo?.fingerprint}</div>
-          <div><strong>DPAPI Vault Encryption:</strong> {appInfo?.encryptionAvailable ? 'Enabled' : 'Fallback'}</div>
+        <div style={{ padding: 10, background: 'var(--bg-subtle)', borderRadius: 8, fontSize: 12, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+          <div><strong>Installed Version:</strong> v{appInfo?.version || '1.0.2'}</div>
+          <div><strong>DPAPI Vault:</strong> {appInfo?.encryptionAvailable ? 'Enabled' : 'Fallback'}</div>
+          <div style={{ gridColumn: '1 / -1' }}><strong>Terminal Fingerprint:</strong> {appInfo?.fingerprint || 'DESKTOP'}</div>
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
-            className="btn btn-blue"
-            onClick={async () => {
-              if (window.posDesktop) {
-                setUpdateInfo({ status: 'checking', message: 'Checking for updates...' });
-                const res = await window.posDesktop.checkUpdates({ backendUrl: backendInput || getApiBaseUrl() });
-                setUpdateInfo(res);
-              }
-            }}
-          >
-            <RefreshCw size={14} /> Check for Updates
-          </button>
-          {updateInfo?.status === 'downloaded' && (
-            <button
-              className="btn btn-green"
-              onClick={() => window.posDesktop && window.posDesktop.installUpdate()}
-            >
-              Restart App &amp; Install v{updateInfo.version}
-            </button>
-          )}
-          <button
+            type="button"
             className="btn btn-outline"
             onClick={async () => {
               if (window.posDesktop) setLogsPreview(await window.posDesktop.readLogs());
@@ -1184,6 +1212,7 @@ export function SettingsView({ settings, setSettings, deviceInfo, setDeviceInfo,
             View Desktop Logs
           </button>
           <button
+            type="button"
             className="btn btn-outline"
             onClick={() => window.posDesktop && window.posDesktop.openLogsFolder()}
           >
@@ -1191,47 +1220,272 @@ export function SettingsView({ settings, setSettings, deviceInfo, setDeviceInfo,
           </button>
         </div>
 
+        {logsPreview && (
+          <pre style={{ fontSize: 10.5, maxHeight: 140, overflow: 'auto', background: '#111317', color: '#E5E7EB', padding: 10, borderRadius: 8 }}>
+            {logsPreview}
+          </pre>
+        )}
+      </div>
+      </div>
+
+      {/* DEDICATED ONLINE SOFTWARE UPDATES & RELEASE CENTER SECTION */}
+      <div className="card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h2 style={{ fontSize: 16, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Cloud size={18} /> Software Updates &amp; Online Release Center (OTA)
+            </h2>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+              Direct online updates from Shri Ram Clothings Cloud ({String(backendInput || getApiBaseUrl()).replace(/\/api\/?$/i, '')}) · Works across every registered store terminal
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button
+              type="button"
+              className="btn btn-navy"
+              disabled={updateInfo?.status === 'checking' || updateInfo?.status === 'downloading'}
+              onClick={async () => {
+                const origin = String(backendInput || getApiBaseUrl()).replace(/\/api\/?$/i, '').replace(/\/+$/, '');
+                pushUpdateInfo({ status: 'checking', origin, message: `Checking ${origin} for newer releases...` });
+                try {
+                  if (window.posDesktop?.checkUpdates) {
+                    const res = await window.posDesktop.checkUpdates({ backendUrl: origin });
+                    pushUpdateInfo(res);
+                    if (res?.status === 'up_to_date') notify('info', `POS is up to date (v${appInfo?.version || '1.0.2'}).`);
+                    if (res?.status === 'available') notify('success', `New POS release v${res.version} is available!`);
+                  } else {
+                    const r = await api.get('/pos-releases/latest');
+                    const rel = r.data?.release;
+                    pushUpdateInfo(
+                      rel && rel.version !== (appInfo?.version || '1.0.2')
+                        ? {
+                            status: 'available',
+                            version: rel.version,
+                            releaseNumber: rel.release_number,
+                            releaseNotes: rel.release_notes,
+                            fileSizeBytes: Number(rel.file_size_bytes || 0),
+                            downloadUrl: rel.setup_download_url,
+                            origin,
+                            message: `Update v${rel.version} is available online.`,
+                          }
+                        : { status: 'up_to_date', version: appInfo?.version || '1.0.2', origin, message: 'You are on the latest version.' }
+                    );
+                  }
+                  const relRes = await api.get('/pos/enterprise/releases').catch(() => null);
+                  if (relRes?.data?.releases) setRecentReleases(relRes.data.releases.slice(0, 5));
+                } catch (err) {
+                  pushUpdateInfo({ status: 'error', origin, message: err?.message || 'Unable to check updates online' });
+                }
+              }}
+            >
+              <RefreshCw size={14} /> {updateInfo?.status === 'checking' ? 'Checking Online...' : 'Check for Updates'}
+            </button>
+
+            {['available', 'portable_update_available'].includes(updateInfo?.status) && (
+              <button
+                type="button"
+                className="btn btn-gold"
+                onClick={async () => {
+                  const origin = String(backendInput || getApiBaseUrl()).replace(/\/api\/?$/i, '').replace(/\/+$/, '');
+                  if (window.posDesktop?.downloadUpdate) {
+                    const r = await window.posDesktop.downloadUpdate({
+                      backendUrl: origin,
+                      version: updateInfo.version,
+                      downloadUrl: updateInfo.downloadUrl,
+                    });
+                    if (r && r.ok === false && r.message) notify('error', r.message);
+                  } else if (updateInfo.downloadUrl) {
+                    window.open(updateInfo.downloadUrl, '_blank');
+                  }
+                }}
+              >
+                <Download size={14} /> Download Update (v{updateInfo.version})
+              </button>
+            )}
+
+            {updateInfo?.status === 'downloaded' && (
+              <button
+                type="button"
+                className="btn btn-green"
+                onClick={() => window.posDesktop && window.posDesktop.installUpdate()}
+              >
+                <CheckCircle2 size={14} /> Update App &amp; Restart Now (v{updateInfo.version})
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Status Summary Grid */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
+          <div style={{ padding: 10, background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: 10 }}>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Current App Version</div>
+            <div style={{ fontSize: 16, fontWeight: 800, marginTop: 2 }}>v{appInfo?.version || '1.0.2'}</div>
+          </div>
+          <div style={{ padding: 10, background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: 10 }}>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Latest Server Release</div>
+            <div style={{ fontSize: 16, fontWeight: 800, marginTop: 2 }}>
+              {updateInfo?.version ? `v${updateInfo.version}` : 'Click Check'}
+            </div>
+          </div>
+          <div style={{ padding: 10, background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: 10 }}>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Release ID</div>
+            <div style={{ fontSize: 14, fontWeight: 700, marginTop: 4 }}>{updateInfo?.releaseNumber || '—'}</div>
+          </div>
+          <div style={{ padding: 10, background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: 10 }}>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Update Status</div>
+            <div style={{ fontSize: 13.5, fontWeight: 700, marginTop: 4, textTransform: 'capitalize', color: updateInfo?.status === 'error' ? '#DC2626' : updateInfo?.status === 'downloaded' ? '#16A34A' : 'var(--text-primary)' }}>
+              {String(updateInfo?.status || 'idle').replace(/_/g, ' ')}
+            </div>
+          </div>
+        </div>
+
+        {/* Dynamic Status, Progress & Release Notes Panel */}
         {updateInfo && (
           <div
             style={{
-              fontSize: 12.5,
-              padding: 10,
-              background: updateInfo.status === 'downloaded' ? '#DCFCE7' : updateInfo.status === 'error' ? '#FEE2E2' : 'var(--bg-subtle)',
-              color: updateInfo.status === 'downloaded' ? '#166534' : updateInfo.status === 'error' ? '#991B1B' : 'var(--text-primary)',
-              borderRadius: 8,
+              fontSize: 13,
+              padding: 14,
+              border: '1px solid var(--border-color)',
+              background:
+                updateInfo.status === 'downloaded'
+                  ? '#DCFCE7'
+                  : updateInfo.status === 'error'
+                  ? '#FEE2E2'
+                  : updateInfo.status === 'available'
+                  ? '#FEF9EE'
+                  : 'var(--bg-subtle)',
+              color:
+                updateInfo.status === 'downloaded'
+                  ? '#166534'
+                  : updateInfo.status === 'error'
+                  ? '#991B1B'
+                  : '#111317',
+              borderRadius: 10,
               display: 'flex',
               flexDirection: 'column',
-              gap: 6,
+              gap: 8,
             }}
           >
-            <div>
-              <strong>Status ({updateInfo.status}):</strong> {updateInfo.message || 'Up to date'}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ fontWeight: 700 }}>
+                {updateInfo.message || 'Status updated.'}
+              </div>
+              {Number(updateInfo.fileSizeBytes || 0) > 0 && (
+                <span className="badge badge-slate">
+                  Installer Size: {(Number(updateInfo.fileSizeBytes) / (1024 * 1024)).toFixed(1)} MB
+                </span>
+              )}
             </div>
-            {updateInfo.status === 'downloading' && typeof updateInfo.percent === 'number' && (
-              <div style={{ width: '100%', height: 6, background: 'rgba(0,0,0,0.1)', borderRadius: 4, overflow: 'hidden' }}>
-                <div style={{ width: `${Math.min(100, updateInfo.percent)}%`, height: '100%', background: '#2563EB', transition: 'width 0.2s' }} />
+
+            {updateInfo.releaseNotes && ['available', 'downloaded', 'downloading'].includes(updateInfo.status) && (
+              <div style={{ fontSize: 12, opacity: 0.9, whiteSpace: 'pre-wrap' }}>
+                <strong>Release Notes:</strong> {String(updateInfo.releaseNotes)}
               </div>
             )}
-            {updateInfo.downloadUrl && updateInfo.status === 'portable_update_available' && (
-              <div>
+
+            {updateInfo.status === 'downloading' && typeof updateInfo.percent === 'number' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <div style={{ width: '100%', height: 8, background: 'rgba(0,0,0,0.1)', borderRadius: 99, overflow: 'hidden' }}>
+                  <div style={{ width: `${Math.min(100, updateInfo.percent)}%`, height: '100%', background: '#111317', transition: 'width 0.2s' }} />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: '#4B5563' }}>
+                  <span>
+                    {updateInfo.total > 0
+                      ? `${(Number(updateInfo.transferred || 0) / (1024 * 1024)).toFixed(1)} MB / ${(Number(updateInfo.total) / (1024 * 1024)).toFixed(1)} MB`
+                      : 'Downloading...'}
+                  </span>
+                  <span>
+                    {updateInfo.bytesPerSecond > 0
+                      ? `${(updateInfo.bytesPerSecond / (1024 * 1024)).toFixed(2)} MB/s`
+                      : `${updateInfo.percent}%`}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {updateInfo.downloadUrl && ['available', 'portable_update_available'].includes(updateInfo.status) && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
                 <button
                   type="button"
-                  className="btn btn-navy"
-                  style={{ fontSize: 11.5, padding: '4px 10px' }}
-                  onClick={() => window.posDesktop?.openExternal(updateInfo.downloadUrl)}
+                  className="btn btn-gold"
+                  style={{ fontSize: 12, padding: '6px 14px' }}
+                  onClick={async () => {
+                    const origin = String(backendInput || getApiBaseUrl()).replace(/\/api\/?$/i, '').replace(/\/+$/, '');
+                    if (window.posDesktop?.downloadUpdate) {
+                      await window.posDesktop.downloadUpdate({
+                        backendUrl: origin,
+                        version: updateInfo.version,
+                        downloadUrl: updateInfo.downloadUrl,
+                      });
+                    }
+                  }}
                 >
-                  <Download size={13} /> Download v{updateInfo.version} Setup (.EXE)
+                  <Download size={13} /> Download &amp; Prepare Update
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ fontSize: 12, padding: '6px 12px', background: '#FFFFFF' }}
+                  onClick={() => {
+                    if (window.posDesktop?.openExternal) window.posDesktop.openExternal(updateInfo.downloadUrl);
+                    else window.open(updateInfo.downloadUrl, '_blank');
+                  }}
+                >
+                  <ExternalLink size={13} /> Open Direct .EXE Download
+                </button>
+              </div>
+            )}
+
+            {updateInfo.status === 'downloaded' && (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="btn btn-green"
+                  style={{ fontSize: 12.5, padding: '7px 16px' }}
+                  onClick={() => window.posDesktop && window.posDesktop.installUpdate()}
+                >
+                  <ShieldCheck size={15} /> Update App &amp; Restart Now
                 </button>
               </div>
             )}
           </div>
         )}
-        {logsPreview && (
-          <pre style={{ fontSize: 10.5, maxHeight: 140, overflow: 'auto', background: '#0F172A', color: '#E2E8F0', padding: 10, borderRadius: 8 }}>
-            {logsPreview}
-          </pre>
+
+        {recentReleases.length > 0 && (
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6, color: 'var(--text-secondary)' }}>
+              Recent Online POS Releases
+            </div>
+            <div className="table-wrap">
+              <table className="pos-table">
+                <thead>
+                  <tr>
+                    <th>Release</th>
+                    <th>Version</th>
+                    <th>Notes</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentReleases.map((r) => (
+                    <tr key={r.id}>
+                      <td><strong>{r.release_number || `REL-${r.id}`}</strong></td>
+                      <td>v{r.version}</td>
+                      <td style={{ maxWidth: 340, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {r.release_notes || 'POS Release'}
+                      </td>
+                      <td>
+                        <span className={`badge ${r.is_active ? 'badge-green' : 'badge-slate'}`}>
+                          {r.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         )}
-      </div>
       </div>
     </div>
   );

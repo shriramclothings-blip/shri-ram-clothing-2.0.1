@@ -3,6 +3,9 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
+const https = require('https');
+const http = require('http');
+const { spawn } = require('child_process');
 
 const isDev = process.env.NODE_ENV === 'development' && !app.isPackaged;
 let mainWindow = null;
@@ -243,12 +246,26 @@ ipcMain.handle('app:info', () => {
 });
 
 function resolveUpdateFeedOrigin(overrideUrl = '') {
+  const defaultCloud = 'https://shri-ram-clothing-2-0-1.onrender.com';
   const raw = String(
     overrideUrl ||
     vaultGet('pos_settings')?.backendUrl ||
-    'https://shri-ram-clothing-2-0-1.onrender.com'
+    (app.isPackaged ? defaultCloud : 'http://localhost:5000')
   ).trim();
-  return raw.replace(/\/api\/?$/i, '').replace(/\/+$/, '') || 'https://shri-ram-clothing-2-0-1.onrender.com';
+  return raw.replace(/\/api\/?$/i, '').replace(/\/+$/, '') || defaultCloud;
+}
+
+function compareSemver(a = '0.0.0', b = '0.0.0') {
+  const pa = String(a).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
 }
 
 function sendUpdateStatus(payload) {
@@ -256,17 +273,184 @@ function sendUpdateStatus(payload) {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('update:status', {
         currentVersion: app.getVersion(),
+        checkedAt: new Date().toISOString(),
         ...payload,
       });
     }
   } catch (_) {}
 }
 
+let updateRuntime = {
+  mode: null,
+  version: null,
+  releaseNumber: null,
+  releaseNotes: '',
+  fileSizeBytes: 0,
+  sha512: null,
+  downloadUrl: null,
+  origin: null,
+  downloadedInstallerPath: null,
+};
+
+function ensureAppUpdateYml(origin) {
+  if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_FILE) return null;
+  const ymlPath = path.join(process.resourcesPath || '', 'app-update.yml');
+  try {
+    if (!fs.existsSync(ymlPath)) {
+      const content = [
+        'provider: generic',
+        `url: ${origin}/api/pos-releases/feed`,
+        'updaterCacheDirName: shri-ram-clothings-pos-updater',
+        '',
+      ].join('\n');
+      fs.writeFileSync(ymlPath, content, 'utf8');
+      writeLog('info', 'Self-healed missing app-update.yml', { ymlPath, origin });
+    }
+    return ymlPath;
+  } catch (err) {
+    writeLog('warn', 'Could not write app-update.yml (using HTTPS fallback)', { err: err.message });
+    return fs.existsSync(ymlPath) ? ymlPath : null;
+  }
+}
+
+function fetchJsonHttp(urlStr, redirectsLeft = 4) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(urlStr);
+    const mod = u.protocol === 'https:' ? https : http;
+    const req = mod.get(
+      {
+        hostname: u.hostname,
+        port: u.port || undefined,
+        path: u.pathname + u.search,
+        headers: { 'User-Agent': `ShriRamClothings-POS/${app.getVersion()}`, Accept: 'application/json' },
+        timeout: 12000,
+      },
+      (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
+          res.resume();
+          const next = res.headers.location.startsWith('http')
+            ? res.headers.location
+            : new URL(res.headers.location, urlStr).toString();
+          return resolve(fetchJsonHttp(next, redirectsLeft - 1));
+        }
+        let body = '';
+        res.on('data', (c) => { body += c; });
+        res.on('end', () => {
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            try { return resolve(JSON.parse(body || '{}')); } catch (e) { return reject(e); }
+          }
+          reject(new Error(`HTTP ${res.statusCode} checking updates`));
+        });
+      }
+    );
+    req.on('error', reject);
+    req.on('timeout', () => req.destroy(new Error('Update server connection timed out')));
+  });
+}
+
+function downloadExeWithProgress(urlStr, destPath, { expectedSha512 = null, version = '' } = {}, redirectsLeft = 6) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(urlStr);
+    const mod = u.protocol === 'https:' ? https : http;
+    const req = mod.get(
+      {
+        hostname: u.hostname,
+        port: u.port || undefined,
+        path: u.pathname + u.search,
+        headers: { 'User-Agent': `ShriRamClothings-POS/${app.getVersion()}` },
+        timeout: 30000,
+      },
+      (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
+          res.resume();
+          const next = res.headers.location.startsWith('http')
+            ? res.headers.location
+            : new URL(res.headers.location, urlStr).toString();
+          return resolve(downloadExeWithProgress(next, destPath, { expectedSha512, version }, redirectsLeft - 1));
+        }
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          let errBody = '';
+          res.on('data', (c) => { if (errBody.length < 1000) errBody += c.toString('utf8'); });
+          res.on('end', () => {
+            try {
+              const parsed = JSON.parse(errBody);
+              if (parsed?.message) return reject(new Error(parsed.message));
+            } catch (_) {}
+            reject(new Error(`Download failed (HTTP ${res.statusCode})`));
+          });
+          return;
+        }
+
+        const total = Number(res.headers['content-length'] || updateRuntime.fileSizeBytes || 0);
+        const hash = crypto.createHash('sha512');
+        const dir = path.dirname(destPath);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        const ws = fs.createWriteStream(destPath);
+        let transferred = 0;
+        let lastEmit = 0;
+        const startedAt = Date.now();
+        let headerChecked = false;
+
+        res.on('data', (chunk) => {
+          if (!headerChecked && chunk.length >= 2) {
+            headerChecked = true;
+            if (chunk.slice(0, 2).toString('utf8') !== 'MZ') {
+              res.destroy(new Error('Downloaded file is not a valid Windows .exe executable'));
+              ws.close();
+              return;
+            }
+          }
+          transferred += chunk.length;
+          hash.update(chunk);
+          ws.write(chunk);
+
+          const now = Date.now();
+          if (now - lastEmit >= 220 || (total > 0 && transferred >= total)) {
+            lastEmit = now;
+            const elapsedSec = Math.max(0.2, (now - startedAt) / 1000);
+            const bps = Math.round(transferred / elapsedSec);
+            const pct = total > 0 ? Math.min(99, Math.round((transferred / total) * 100)) : 0;
+            sendUpdateStatus({
+              status: 'downloading',
+              version,
+              percent: pct,
+              transferred,
+              total,
+              bytesPerSecond: bps,
+              message: `Downloading v${version} (${pct}%)...`,
+            });
+          }
+        });
+
+        res.on('end', () => {
+          ws.end(() => {
+            const actualSha = hash.digest('base64');
+            if (expectedSha512 && actualSha !== expectedSha512) {
+              try { fs.unlinkSync(destPath); } catch (_) {}
+              return reject(new Error('Downloaded installer failed SHA-512 integrity verification.'));
+            }
+            resolve({ destPath, size: transferred, sha512: actualSha });
+          });
+        });
+
+        res.on('error', (err) => {
+          ws.close();
+          reject(err);
+        });
+      }
+    );
+    req.on('error', reject);
+    req.on('timeout', () => req.destroy(new Error('Download connection timed out')));
+  });
+}
+
 let updaterWired = false;
 function initAutoUpdater(overrideBackendUrl = '') {
   const { autoUpdater } = require('electron-updater');
-  const feedUrl = `${resolveUpdateFeedOrigin(overrideBackendUrl)}/api/pos-releases/feed`;
-  autoUpdater.autoDownload = true;
+  const origin = resolveUpdateFeedOrigin(overrideBackendUrl);
+  const feedUrl = `${origin}/api/pos-releases/feed`;
+  ensureAppUpdateYml(origin);
+  autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowPrerelease = false;
   autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl });
@@ -274,124 +458,234 @@ function initAutoUpdater(overrideBackendUrl = '') {
   if (!updaterWired) {
     updaterWired = true;
     autoUpdater.on('checking-for-update', () => {
-      sendUpdateStatus({ status: 'checking', message: 'Checking Shri Ram Clothings server for updates...' });
+      sendUpdateStatus({ status: 'checking', message: 'Checking online server for updates...' });
     });
     autoUpdater.on('update-available', (info) => {
-      writeLog('info', 'Update available — downloading', { version: info?.version });
+      writeLog('info', 'Update available via OTA feed', { version: info?.version });
+      updateRuntime.version = info?.version || updateRuntime.version;
       sendUpdateStatus({
         status: 'available',
         version: info?.version,
-        releaseNotes: info?.releaseNotes || '',
-        message: `New version v${info?.version} found! Downloading installer automatically...`,
+        releaseNumber: updateRuntime.releaseNumber,
+        releaseNotes: info?.releaseNotes || updateRuntime.releaseNotes || '',
+        fileSizeBytes: updateRuntime.fileSizeBytes || 0,
+        downloadUrl: updateRuntime.downloadUrl,
+        message: `New version v${info?.version} is ready to download.`,
       });
     });
     autoUpdater.on('download-progress', (p) => {
       sendUpdateStatus({
         status: 'downloading',
+        version: updateRuntime.version,
         percent: Math.round(p?.percent || 0),
         bytesPerSecond: p?.bytesPerSecond || 0,
         transferred: p?.transferred || 0,
-        total: p?.total || 0,
-        message: `Downloading update (${Math.round(p?.percent || 0)}%)...`,
+        total: p?.total || updateRuntime.fileSizeBytes || 0,
+        message: `Downloading v${updateRuntime.version || ''} (${Math.round(p?.percent || 0)}%)...`,
       });
     });
     autoUpdater.on('update-downloaded', (info) => {
-      writeLog('info', 'Update downloaded and ready to install', { version: info?.version });
+      updateRuntime.mode = 'electron-updater';
+      updateRuntime.version = info?.version || updateRuntime.version;
+      writeLog('info', 'Update downloaded and ready to install', { version: updateRuntime.version });
       sendUpdateStatus({
         status: 'downloaded',
-        version: info?.version,
-        releaseNotes: info?.releaseNotes || '',
-        message: `v${info?.version} downloaded and verified! Restart app to install update.`,
-      });
-    });
-    autoUpdater.on('update-not-available', (info) => {
-      sendUpdateStatus({
-        status: 'up_to_date',
-        version: info?.version || app.getVersion(),
-        message: `You are running the latest version (v${app.getVersion()}).`,
+        version: updateRuntime.version,
+        releaseNumber: updateRuntime.releaseNumber,
+        releaseNotes: info?.releaseNotes || updateRuntime.releaseNotes || '',
+        message: `v${updateRuntime.version} downloaded & verified! Click "Restart & Update App" to install.`,
       });
     });
     autoUpdater.on('error', (err) => {
-      writeLog('warn', 'AutoUpdater error', { err: err?.message });
-      sendUpdateStatus({
-        status: 'error',
-        message: err?.message || 'Update check failed',
-      });
+      writeLog('warn', 'AutoUpdater native check error (fallback available)', { err: err?.message });
     });
   }
 
-  return { autoUpdater, feedUrl };
+  return { autoUpdater, feedUrl, origin };
 }
 
 ipcMain.handle('app:check-updates', async (_e, opts = {}) => {
   const origin = resolveUpdateFeedOrigin(opts?.backendUrl);
   const currentVersion = app.getVersion();
 
-  if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_FILE) {
-    // Development or Portable build: check backend /latest JSON API cleanly
-    try {
-      const resp = await fetch(`${origin}/api/pos-releases/latest`);
-      const json = await resp.json().catch(() => ({}));
-      const rel = json?.release;
-      if (!rel) {
-        return {
-          status: 'up_to_date',
-          currentVersion,
-          message: `Running v${currentVersion}. No newer published release found on ${origin}.`,
-        };
-      }
-      const isNewer = rel.version && rel.version !== currentVersion;
-      return {
-        status: isNewer ? 'portable_update_available' : 'up_to_date',
-        currentVersion,
-        version: rel.version,
-        releaseNumber: rel.release_number || null,
-        downloadUrl: `${origin}/api/pos-releases/download/latest/ShriRamClothings-POS-Setup-x64.exe?type=nsis&source=pos_app`,
-        message: isNewer
-          ? `New version v${rel.version} (${rel.release_number || 'Release'}) is available! Download Setup installer to enable one-click updates.`
-          : `You are on the latest version (v${currentVersion}).`,
-      };
-    } catch (err) {
-      return { status: 'error', currentVersion, message: `Unable to reach update server (${origin}): ${err.message}` };
-    }
-  }
-
   try {
-    const { autoUpdater } = initAutoUpdater(opts?.backendUrl);
-    sendUpdateStatus({ status: 'checking', message: 'Checking for updates...' });
-    const res = await autoUpdater.checkForUpdates();
-    const latestVer = res?.updateInfo?.version || currentVersion;
-    const isNewer = latestVer !== currentVersion;
-    return {
-      status: isNewer ? 'downloading' : 'up_to_date',
-      currentVersion,
-      version: latestVer,
-      updateInfo: res?.updateInfo || null,
-      message: isNewer
-        ? `Update v${latestVer} found — downloading automatically in the background...`
-        : `You are running the latest version (v${currentVersion}).`,
+    sendUpdateStatus({ status: 'checking', origin, message: `Checking online release server (${origin})...` });
+    const json = await fetchJsonHttp(`${origin}/api/pos-releases/latest`);
+    const rel = json?.release;
+
+    if (!rel || compareSemver(rel.version, currentVersion) <= 0) {
+      const upToDatePayload = {
+        status: 'up_to_date',
+        currentVersion,
+        version: rel?.version || currentVersion,
+        releaseNumber: rel?.release_number || null,
+        origin,
+        message: rel?.version
+          ? `You are running the latest version (v${currentVersion}).`
+          : `Running v${currentVersion}. No published release available yet.`,
+      };
+      sendUpdateStatus(upToDatePayload);
+      return upToDatePayload;
+    }
+
+    const setupUrl =
+      rel.setup_download_url ||
+      `${origin}/api/pos-releases/download/${rel.id || 'latest'}/ShriRamClothings-POS-Setup-${rel.version}-x64.exe?type=nsis&source=pos_app`;
+
+    updateRuntime = {
+      ...updateRuntime,
+      version: rel.version,
+      releaseNumber: rel.release_number || null,
+      releaseNotes: rel.release_notes || '',
+      fileSizeBytes: Number(rel.file_size_bytes || 0),
+      sha512: rel.sha512_checksum || null,
+      downloadUrl: setupUrl,
+      origin,
     };
+
+    const canBinaryDownload = Boolean(rel.setup_available || rel.installer_url || Number(rel.file_size_bytes || 0) > 0);
+
+    // Prime electron-updater metadata quietly when packaged & app-update.yml is valid (no ENOENT failure)
+    if (app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE) {
+      const ymlPath = ensureAppUpdateYml(origin);
+      if (ymlPath && fs.existsSync(ymlPath)) {
+        try {
+          const { autoUpdater } = initAutoUpdater(origin);
+          await autoUpdater.checkForUpdates().catch(() => null);
+        } catch (_) {}
+      }
+    }
+
+    const availPayload = {
+      status: 'available',
+      currentVersion,
+      version: rel.version,
+      releaseNumber: rel.release_number || null,
+      releaseNotes: rel.release_notes || `Shri Ram Clothings POS v${rel.version}`,
+      fileSizeBytes: Number(rel.file_size_bytes || 0),
+      isMandatory: Boolean(rel.is_mandatory),
+      downloadUrl: setupUrl,
+      canDownload: canBinaryDownload,
+      origin,
+      message: `Update v${rel.version} (${rel.release_number || 'Latest'}) is available! Click Download Update to continue.`,
+    };
+    sendUpdateStatus(availPayload);
+    return availPayload;
   } catch (err) {
-    writeLog('warn', 'Update check failed', { err: err.message });
-    return { status: 'error', currentVersion, message: err.message };
+    writeLog('warn', 'Online update check failed', { err: err.message, origin });
+    const errPayload = {
+      status: 'error',
+      currentVersion,
+      origin,
+      message: `Unable to reach online update server (${origin}): ${err.message}`,
+    };
+    sendUpdateStatus(errPayload);
+    return errPayload;
   }
 });
 
 ipcMain.handle('app:download-update', async (_e, opts = {}) => {
-  if (!app.isPackaged) return { ok: false, message: 'Download only runs in packaged builds.' };
-  const { autoUpdater } = initAutoUpdater(opts?.backendUrl);
-  await autoUpdater.downloadUpdate();
-  return { ok: true };
+  const origin = resolveUpdateFeedOrigin(opts?.backendUrl || updateRuntime.origin);
+  try {
+    let targetVer = opts?.version || updateRuntime.version;
+    let downloadUrl = opts?.downloadUrl || updateRuntime.downloadUrl;
+    let sha512 = updateRuntime.sha512;
+
+    if (!targetVer || !downloadUrl) {
+      const json = await fetchJsonHttp(`${origin}/api/pos-releases/latest`);
+      const rel = json?.release;
+      if (!rel || compareSemver(rel.version, app.getVersion()) <= 0) {
+        const up = { status: 'up_to_date', version: app.getVersion(), message: `Already up to date (v${app.getVersion()}).` };
+        sendUpdateStatus(up);
+        return up;
+      }
+      targetVer = rel.version;
+      sha512 = rel.sha512_checksum || null;
+      downloadUrl =
+        rel.setup_download_url ||
+        `${origin}/api/pos-releases/download/${rel.id || 'latest'}/ShriRamClothings-POS-Setup-${targetVer}-x64.exe?type=nsis&source=pos_app`;
+      updateRuntime.fileSizeBytes = Number(rel.file_size_bytes || 0);
+      updateRuntime.releaseNumber = rel.release_number || null;
+      updateRuntime.releaseNotes = rel.release_notes || '';
+    }
+
+    updateRuntime.version = targetVer;
+    updateRuntime.downloadUrl = downloadUrl;
+    sendUpdateStatus({
+      status: 'downloading',
+      version: targetVer,
+      percent: 0,
+      transferred: 0,
+      total: updateRuntime.fileSizeBytes || 0,
+      message: `Connecting to Shri Ram Clothings online download server for v${targetVer}...`,
+    });
+
+    // Try native electron-updater delta download when packaged NSIS & app-update.yml exist
+    if (app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE) {
+      const ymlPath = ensureAppUpdateYml(origin);
+      if (ymlPath && fs.existsSync(ymlPath)) {
+        try {
+          const { autoUpdater } = initAutoUpdater(origin);
+          await autoUpdater.checkForUpdates();
+          await autoUpdater.downloadUpdate();
+          return { ok: true, mode: 'electron-updater', version: targetVer };
+        } catch (nativeErr) {
+          writeLog('warn', 'Native electron-updater failed; switching to direct HTTPS installer', { err: nativeErr.message });
+        }
+      }
+    }
+
+    // Verified direct HTTPS installer fallback (works on ANY install: NSIS, old builds, portable, unpacked)
+    const tmpExe = path.join(app.getPath('temp'), `ShriRamClothings-POS-Setup-${targetVer}-x64.exe`);
+    await downloadExeWithProgress(downloadUrl, tmpExe, { expectedSha512: sha512, version: targetVer });
+    updateRuntime.mode = 'direct-exe';
+    updateRuntime.downloadedInstallerPath = tmpExe;
+
+    const readyPayload = {
+      status: 'downloaded',
+      version: targetVer,
+      releaseNumber: updateRuntime.releaseNumber,
+      releaseNotes: updateRuntime.releaseNotes,
+      message: `v${targetVer} installer downloaded & verified! Click "Update App & Restart Now" to install.`,
+    };
+    sendUpdateStatus(readyPayload);
+    return { ok: true, ...readyPayload };
+  } catch (err) {
+    writeLog('error', 'Download update failed', { err: err.message });
+    const failPayload = { status: 'error', version: updateRuntime.version, message: err.message };
+    sendUpdateStatus(failPayload);
+    return { ok: false, ...failPayload };
+  }
 });
 
 ipcMain.handle('app:install-update', () => {
-  if (!app.isPackaged) return { ok: false, message: 'Cannot restart-install in development mode.' };
-  const { autoUpdater } = initAutoUpdater();
-  writeLog('info', 'Quitting and installing downloaded update');
-  setImmediate(() => {
-    autoUpdater.quitAndInstall(false, true);
-  });
-  return { ok: true };
+  if (updateRuntime.mode === 'electron-updater' && app.isPackaged) {
+    const { autoUpdater } = initAutoUpdater(updateRuntime.origin || '');
+    writeLog('info', 'Quitting and installing downloaded OTA update via electron-updater');
+    setImmediate(() => {
+      autoUpdater.quitAndInstall(false, true);
+    });
+    return { ok: true, mode: 'electron-updater' };
+  }
+
+  if (updateRuntime.downloadedInstallerPath && fs.existsSync(updateRuntime.downloadedInstallerPath)) {
+    writeLog('info', 'Launching verified downloaded Windows Setup .EXE and quitting POS', {
+      installer: updateRuntime.downloadedInstallerPath,
+    });
+    const installerPath = updateRuntime.downloadedInstallerPath;
+    setImmediate(() => {
+      try {
+        const child = spawn(installerPath, [], { detached: true, stdio: 'ignore' });
+        child.unref();
+      } catch (_) {
+        shell.openPath(installerPath);
+      }
+      setTimeout(() => app.quit(), 400);
+    });
+    return { ok: true, mode: 'direct-exe' };
+  }
+
+  return { ok: false, message: 'No downloaded update ready. Click Check for Updates -> Download Update first.' };
 });
 
 // ── IPC: Logging ──────────────────────────────────────────────────────────────

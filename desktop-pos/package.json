@@ -13,7 +13,8 @@
     "build:renderer": "vite build",
     "build": "vite build && electron-builder --win",
     "pack": "vite build && electron-builder --dir",
-    "dist:win": "vite build && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win nsis portable"
+    "dist:win": "vite build && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win nsis portable",
+    "release:publish": "npm run dist:win && node scripts/publish-release.mjs"
   },
   "dependencies": {
     "axios": "^1.7.9",
