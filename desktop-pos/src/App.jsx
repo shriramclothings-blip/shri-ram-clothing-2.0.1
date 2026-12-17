@@ -148,7 +148,7 @@ export default function App() {
     (async () => {
       const [{ auth: savedAuth, settings: savedSettings, device: savedDevice }, info] = await Promise.all([
         initApiFromVault(),
-        window.posDesktop ? window.posDesktop.getAppInfo() : Promise.resolve({ version: '1.0.2', fingerprint: 'BROWSER-DEV' }),
+        window.posDesktop ? window.posDesktop.getAppInfo() : Promise.resolve({ version: '1.0.3', fingerprint: 'BROWSER-DEV' }),
       ]);
       setAppInfo(info);
       setSettings(savedSettings || {});
@@ -387,7 +387,7 @@ export default function App() {
       <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', justifyContent: 'center', background: '#131519', color: '#fff' }}>
         <img src="./logo-light.png" alt="Shri Ram Clothings" style={{ height: 48, objectFit: 'contain' }} />
         <div style={{ fontSize: 13, fontWeight: 600, color: '#E4BB71', letterSpacing: '0.08em' }}>
-          LOADING SHRI RAM CLOTHINGS POS v1.0.2...
+          LOADING SHRI RAM CLOTHINGS POS v1.0.3...
         </div>
       </div>
     );
@@ -466,7 +466,7 @@ export default function App() {
                   borderRadius: 999,
                 }}
               >
-                RETAIL POS · v{appInfo?.version || '1.0.2'}
+                RETAIL POS · v{appInfo?.version || '1.0.3'}
               </span>
             </div>
           )}

@@ -1196,7 +1196,7 @@ export function SettingsView({
         </div>
 
         <div style={{ padding: 10, background: 'var(--bg-subtle)', borderRadius: 8, fontSize: 12, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-          <div><strong>Installed Version:</strong> v{appInfo?.version || '1.0.2'}</div>
+          <div><strong>Installed Version:</strong> v{appInfo?.version || '1.0.3'}</div>
           <div><strong>DPAPI Vault:</strong> {appInfo?.encryptionAvailable ? 'Enabled' : 'Fallback'}</div>
           <div style={{ gridColumn: '1 / -1' }}><strong>Terminal Fingerprint:</strong> {appInfo?.fingerprint || 'DESKTOP'}</div>
         </div>
@@ -1251,13 +1251,13 @@ export function SettingsView({
                   if (window.posDesktop?.checkUpdates) {
                     const res = await window.posDesktop.checkUpdates({ backendUrl: origin });
                     pushUpdateInfo(res);
-                    if (res?.status === 'up_to_date') notify('info', `POS is up to date (v${appInfo?.version || '1.0.2'}).`);
+                    if (res?.status === 'up_to_date') notify('info', `POS is up to date (v${appInfo?.version || '1.0.3'}).`);
                     if (res?.status === 'available') notify('success', `New POS release v${res.version} is available!`);
                   } else {
                     const r = await api.get('/pos-releases/latest');
                     const rel = r.data?.release;
                     pushUpdateInfo(
-                      rel && rel.version !== (appInfo?.version || '1.0.2')
+                      rel && rel.version !== (appInfo?.version || '1.0.3')
                         ? {
                             status: 'available',
                             version: rel.version,
@@ -1268,7 +1268,7 @@ export function SettingsView({
                             origin,
                             message: `Update v${rel.version} is available online.`,
                           }
-                        : { status: 'up_to_date', version: appInfo?.version || '1.0.2', origin, message: 'You are on the latest version.' }
+                        : { status: 'up_to_date', version: appInfo?.version || '1.0.3', origin, message: 'You are on the latest version.' }
                     );
                   }
                   const relRes = await api.get('/pos/enterprise/releases').catch(() => null);
@@ -1319,7 +1319,7 @@ export function SettingsView({
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
           <div style={{ padding: 10, background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: 10 }}>
             <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Current App Version</div>
-            <div style={{ fontSize: 16, fontWeight: 800, marginTop: 2 }}>v{appInfo?.version || '1.0.2'}</div>
+            <div style={{ fontSize: 16, fontWeight: 800, marginTop: 2 }}>v{appInfo?.version || '1.0.3'}</div>
           </div>
           <div style={{ padding: 10, background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: 10 }}>
             <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Latest Server Release</div>
