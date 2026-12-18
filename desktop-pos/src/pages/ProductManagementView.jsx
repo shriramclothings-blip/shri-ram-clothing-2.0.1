@@ -13,6 +13,8 @@ import {
   Star,
   CheckCircle2,
   Shirt,
+  Copy,
+  Share2,
 } from 'lucide-react';
 import { api, formatINR, resolveImageUrl } from '../services/api';
 
@@ -284,8 +286,8 @@ export default function ProductManagementView({ user, notify, onCatalogChanged }
           >
             <input
               className="input"
-              style={{ width: 210, height: 34 }}
-              placeholder="Search title, SKU, barcode..."
+              style={{ width: 230, height: 34 }}
+              placeholder="Search title, 6-char ID, SKU, barcode..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -333,8 +335,25 @@ export default function ProductManagementView({ user, notify, onCatalogChanged }
                     </div>
                   </td>
                   <td style={{ fontSize: 12 }}>
-                    <div><code>{p.product_code || '-'}</code></div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{p.barcode || 'Per-variant'}</div>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <code
+                        onClick={() => { if (p.product_code) { navigator.clipboard?.writeText(p.product_code); notify('success', `Copied Product ID ${p.product_code}`); } }}
+                        title="Click to copy 6-char Unique Product ID"
+                        style={{
+                          fontWeight: 800,
+                          letterSpacing: '0.06em',
+                          background: '#0F172A',
+                          color: '#FFFFFF',
+                          padding: '2px 7px',
+                          borderRadius: 5,
+                          cursor: p.product_code ? 'pointer' : 'default',
+                        }}
+                      >
+                        {p.product_code || '-'}
+                      </code>
+                      {p.product_code && <Copy size={11} style={{ color: '#64748B', cursor: 'pointer' }} onClick={() => { navigator.clipboard?.writeText(p.product_code); notify('success', `Copied Product ID ${p.product_code}`); }} />}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>{p.barcode || 'Per-variant'}</div>
                   </td>
                   <td style={{ fontSize: 12 }}>
                     <div>{p.category_name || 'Apparel'}</div>
@@ -376,6 +395,20 @@ export default function ProductManagementView({ user, notify, onCatalogChanged }
                   </td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <div style={{ display: 'inline-flex', gap: 4 }}>
+                      <button
+                        className="btn btn-outline"
+                        style={{ padding: '4px 8px', color: '#16A34A', borderColor: '#BBF7D0' }}
+                        title="Share product link with preview photo on WhatsApp"
+                        onClick={() => {
+                          const code = p.product_code || p.id;
+                          const url = `https://shriramclothings.in/product/${code}`;
+                          const priceVal = Number(p.selling_price || p.price || 0);
+                          const msg = `${p.title} (ID: ${code})\nPrice: Rs.${priceVal.toLocaleString('en-IN')}\nShop now: ${url}`;
+                          window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+                        }}
+                      >
+                        <Share2 size={13} />
+                      </button>
                       {canEdit && (
                         <button className="btn btn-outline" style={{ padding: '4px 8px' }} title="Edit Product & Upload Images" onClick={() => openEditModal(p)}>
                           <FileEdit size={13} />

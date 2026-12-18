@@ -655,14 +655,20 @@ const getAdminProducts = async (req, res) => {
   const values = [];
   let idx = 1;
   if (status) { conditions.push(`p.status=$${idx++}`); values.push(status); }
-  if (search) { conditions.push(`p.title ILIKE $${idx++}`); values.push(`%${search}%`); }
+  if (search) {
+    conditions.push(`(p.title ILIKE $${idx} OR COALESCE(p.product_code,'') ILIKE $${idx} OR COALESCE(p.barcode,'') ILIKE $${idx} OR p.id::text = $${idx+1})`);
+    values.push(`%${search}%`, search.trim());
+    idx += 2;
+  }
   if (gender) { conditions.push(`p.gender=$${idx++}`); values.push(gender); }
   const where = conditions.join(' AND ');
   try {
     values.push(limit, offset);
     const result = await pool.query(
-      `SELECT p.*, c.name as category_name, u.name as seller_name,
-        (SELECT image_url FROM src_product_images WHERE product_id=p.id AND is_primary=TRUE LIMIT 1) as primary_image
+      `SELECT p.*, c.name as category_name, c.slug as category_slug, u.name as seller_name,
+        (SELECT image_url FROM src_product_images WHERE product_id=p.id AND is_primary=TRUE LIMIT 1) as primary_image,
+        (SELECT COALESCE(SUM(stock),0) FROM src_product_variants WHERE product_id=p.id) as total_stock,
+        (SELECT COUNT(*) FROM src_product_variants WHERE product_id=p.id) as variant_count
        FROM src_products p
        LEFT JOIN src_categories c ON p.category_id=c.id
        LEFT JOIN src_users u ON p.seller_id=u.id

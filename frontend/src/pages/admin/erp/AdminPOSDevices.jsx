@@ -183,7 +183,7 @@ export default function AdminPOSDevices({ initialTab = 'devices', initialFilter 
       setDetailData(res.data);
       setDetailTab('specs');
       setRenameVal(d?.device_name || '');
-      setReqUpdateVer(d?.required_update_version || distribution?.releases?.[0]?.version || '1.0.6');
+      setReqUpdateVer(d?.required_update_version || distribution?.releases?.[0]?.version || '1.0.7');
       setAssignForm({
         store_id: d?.store_id ? String(d.store_id) : '',
         counter_id: d?.counter_id ? String(d.counter_id) : '',

@@ -3,6 +3,7 @@
 const { pool, logAudit } = require('../config/db');
 const xlsx = require('xlsx');
 const crypto = require('crypto');
+const { generateUniqueProductCode, isValidProductCode6 } = require('../utils/productCodeGenerator');
 const getNotifCtrl = () => require('./notificationController');
 
 const getScopedBusinessId = (req) =>
@@ -90,7 +91,7 @@ const listItems = async (req, res) => {
   if (search) {
     params.push(`%${search}%`);
     const p = params.length;
-    conditions.push(`(i.title ILIKE $${p} OR i.sku ILIKE $${p} OR i.barcode ILIKE $${p})`);
+    conditions.push(`(i.title ILIKE $${p} OR i.sku ILIKE $${p} OR i.barcode ILIKE $${p} OR COALESCE(i.product_code,'') ILIKE $${p} OR COALESCE(p.product_code,'') ILIKE $${p})`);
   }
 
   if (warehouse_id) {
@@ -108,6 +109,7 @@ const listItems = async (req, res) => {
     const countRes = await pool.query(
       `SELECT COUNT(*) AS total
          FROM src_erp_inventory_items i
+    LEFT JOIN src_products p ON p.id::text = i.internal_product_id
         WHERE ${where}`,
       params
     );
@@ -115,10 +117,13 @@ const listItems = async (req, res) => {
 
     params.push(limit, offset);
     const dataRes = await pool.query(
-      `SELECT i.*, s.name AS supplier_name, b.name AS brand
+      `SELECT i.*, s.name AS supplier_name, b.name AS brand,
+              COALESCE(NULLIF(i.product_code,''), p.product_code) AS product_code,
+              (SELECT image_url FROM src_product_images img WHERE img.product_id=p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1) AS primary_image
          FROM src_erp_inventory_items i
     LEFT JOIN src_erp_suppliers s ON s.id = i.supplier_id
     LEFT JOIN src_erp_brands b ON b.id = i.brand_id
+    LEFT JOIN src_products p ON p.id::text = i.internal_product_id
         WHERE ${where}
      ORDER BY i.created_at DESC
         LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -179,21 +184,23 @@ const createItem = async (req, res) => {
       return res.status(409).json({ message: 'Barcode already exists for this business' });
     }
 
-    // Auto-generate internal_product_id
+    // Auto-generate internal_product_id & non-sequential 6-char Product ID
     const internal_product_id = `IPI-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const explicitProdCode = req.body.product_code ? String(req.body.product_code).trim().toUpperCase() : '';
+    const product_code = isValidProductCode6(explicitProdCode) ? explicitProdCode : await generateUniqueProductCode(client);
 
     const doInsert = async (c) => {
       const insertRes = await c.query(
         `INSERT INTO src_erp_inventory_items
-           (business_id, title, sku, barcode, internal_product_id, category,
+           (business_id, title, sku, barcode, internal_product_id, product_code, category,
             purchase_price, selling_price, mrp, current_stock, reorder_level,
             gst_rate, hsn_code, variant_size, variant_color, warehouse_id,
             supplier_id, brand_id, notes, status, created_at, updated_at)
          VALUES
-           ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,'active',NOW(),NOW())
+           ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'active',NOW(),NOW())
          RETURNING *`,
         [
-          businessId, title, sku, barcode, internal_product_id, category || null,
+          businessId, title, sku, barcode, internal_product_id, product_code, category || null,
           purchase_price || null, selling_price || null, mrp || null,
           current_stock, reorder_level,
           gst_rate || null, hsn_code || null,
@@ -227,6 +234,7 @@ const createItem = async (req, res) => {
           const typeMap = {
             notes: 'TEXT',
             internal_product_id: 'VARCHAR(80)',
+            product_code: 'VARCHAR(20)',
             hsn_code: 'VARCHAR(30)',
             gst_rate: 'DECIMAL(5,2) DEFAULT 0',
             variant_color: 'VARCHAR(60)',

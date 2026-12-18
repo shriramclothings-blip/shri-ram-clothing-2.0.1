@@ -2,6 +2,7 @@
 const { cached, invalidate, CACHE } = require('../services/cacheService');
 const { getResolvedCategorySettings } = require('./homepageController');
 const { inferProductAttributes } = require('../services/ColourCompatibilityService');
+const { generateUniqueProductCode } = require('../utils/productCodeGenerator');
 const {
   sortVariants,
   resolveProductSizeSystem,
@@ -36,7 +37,11 @@ const getProducts = async (req, res) => {
   const values = [];
   let idx = 1;
 
-  if (search) { conditions.push(`(p.title ILIKE $${idx} OR p.description ILIKE $${idx})`); values.push(`%${search}%`); idx++; }
+  if (search) {
+    conditions.push(`(p.title ILIKE $${idx} OR p.description ILIKE $${idx} OR COALESCE(p.product_code,'') ILIKE $${idx} OR COALESCE(p.barcode,'') ILIKE $${idx})`);
+    values.push(`%${search}%`);
+    idx++;
+  }
   if (category) { conditions.push(`c.slug = $${idx}`); values.push(category); idx++; }
   if (featured === 'true') { conditions.push(`p.is_featured = TRUE`); }
   if (trending === 'true') { conditions.push(`p.is_trending = TRUE`); }
@@ -67,6 +72,7 @@ const getProducts = async (req, res) => {
       const result = await pool.query(
         `SELECT p.*, c.name as category_name, c.slug as category_slug,
           (SELECT image_url FROM src_product_images WHERE product_id=p.id AND is_primary=TRUE LIMIT 1) as primary_image,
+          (SELECT COALESCE(SUM(stock),0) FROM src_product_variants WHERE product_id=p.id) as total_stock,
           (SELECT AVG(rating)::NUMERIC(3,1) FROM src_reviews WHERE product_id=p.id AND is_hidden=FALSE) as avg_rating,
           (SELECT COUNT(*) FROM src_reviews WHERE product_id=p.id AND is_hidden=FALSE) as review_count
          FROM src_products p
@@ -95,7 +101,8 @@ const getProduct = async (req, res) => {
        LEFT JOIN src_categories c ON p.category_id = c.id
        LEFT JOIN src_users u ON p.seller_id = u.id
        LEFT JOIN src_seller_profiles sp ON sp.user_id = u.id
-       WHERE p.id=$1 AND p.deleted_at IS NULL`,
+       WHERE (CASE WHEN $1 ~ '^[0-9]+$' THEN p.id = $1::int ELSE UPPER(p.product_code) = UPPER($1) END)
+         AND p.deleted_at IS NULL`,
       [req.params.id]
     );
     if (!result.rows.length) return res.status(404).json({ message: 'Product not found' });
@@ -175,14 +182,15 @@ const createProduct = async (req, res) => {
       ? (typeof custom_size_guide === 'string' ? JSON.parse(custom_size_guide) : custom_size_guide)
       : null;
 
+    const productCode = await generateUniqueProductCode(pool);
     const result = await pool.query(
       `INSERT INTO src_products
          (title, description, price, discount_percent, category_id, seller_id, status, gender,
-          size_system, size_template_id, size_guide_id, fit_type, custom_size_guide)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+          product_code, size_system, size_template_id, size_guide_id, fit_type, custom_size_guide)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
       [
         title, description, price, discount_percent, category_id || null, req.user.id, status, gender,
-        resolvedSizeSystem, size_template_id || null, size_guide_id || null, fit_type || 'Regular Fit',
+        productCode, resolvedSizeSystem, size_template_id || null, size_guide_id || null, fit_type || 'Regular Fit',
         parsedCustomGuide ? JSON.stringify(parsedCustomGuide) : null,
       ]
     );

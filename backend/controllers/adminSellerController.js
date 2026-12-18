@@ -13,12 +13,7 @@ const {
   sellerPayoutInitiated, sellerPayoutPaid,
 } = require('../services/sellerEmailTemplates');
 
-// ─── Generate a unique, human-readable product code ──────────────────────────
-const generateProductCode = (id) => {
-  const prefix = 'PRD';
-  const padded = String(id).padStart(6, '0');
-  return `${prefix}-${padded}`;
-};
+const { generateUniqueProductCode } = require('../utils/productCodeGenerator');
 
 const sellerAudit = async (actorId, actorRole, sellerId, action, resourceType, resourceId, before, after, ip) => {
   try {
@@ -321,8 +316,8 @@ const reviewSellerProduct = async (req, res) => {
         );
         platformProductId = newProd.rows[0].id;
 
-        // ── BUG FIX: assign a unique, human-readable product_code ───────────
-        const productCode = generateProductCode(platformProductId);
+        // ── Assign unique 6-char alphanumeric product_code ───────────────────
+        const productCode = await generateUniqueProductCode(client);
         await client.query(
           `ALTER TABLE src_products ADD COLUMN IF NOT EXISTS product_code VARCHAR(20) UNIQUE`,
         ).catch(() => {}); // safe if column already exists

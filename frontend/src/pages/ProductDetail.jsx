@@ -387,36 +387,43 @@ export default function ProductDetail() {
   const [recLoading, setRecLoading] = useState(true);
   const [selectedColour, setSelectedColour] = useState('');
 
+  const loadRecommendations = (resolvedNumericId) => {
+    const targetId = resolvedNumericId || id;
+    setRecLoading(true);
+    const sid = getGuestSessionId();
+    api.get(`/recommendations/product/${targetId}`, { headers: { 'X-Session-Id': sid } })
+      .then(r => setRecData(r.data))
+      .catch(() => setRecData(null))
+      .finally(() => setRecLoading(false));
+  };
+
   const loadProduct = () => {
     api.get(`/products/${id}`)
       .then(r => {
-        setProduct(r.data);
-        const vars = r.data.variants || [];
+        const prod = r.data;
+        setProduct(prod);
+        const vars = prod.variants || [];
         if (vars.length) {
           const firstAvail = vars.find(v => v.is_available !== false && Number(v.stock) > 0);
           setSelectedVariant(firstAvail || vars[0]);
         }
-        setSelectedColour(r.data.colour_attributes?.primary_colour || r.data.available_colours?.[0]?.name || '');
+        setSelectedColour(prod.colour_attributes?.primary_colour || prod.available_colours?.[0]?.name || '');
+        if (prod?.title) {
+          document.title = `${prod.title}${prod.product_code ? ` (${prod.product_code})` : ''} | Shri Ram Clothings`;
+        }
+        if (prod?.id) {
+          loadRecommendations(prod.id);
+          trackFashionEvent({ event_type: 'product_view', product_id: Number(prod.id) });
+        }
       })
       .catch(() => navigate('/shop'))
       .finally(() => setLoading(false));
-  };
-
-  const loadRecommendations = () => {
-    setRecLoading(true);
-    const sid = getGuestSessionId();
-    api.get(`/recommendations/product/${id}`, { headers: { 'X-Session-Id': sid } })
-      .then(r => setRecData(r.data))
-      .catch(() => setRecData(null))
-      .finally(() => setRecLoading(false));
   };
 
   useEffect(() => {
     setLoading(true);
     setActiveImg(0);
     loadProduct();
-    loadRecommendations();
-    trackFashionEvent({ event_type: 'product_view', product_id: Number(id) });
   }, [id]);
 
   const variantExtraPrice = Math.round(Number(selectedVariant?.extra_price || 0));
@@ -534,9 +541,28 @@ export default function ProductDetail() {
           {/* Product Info */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             <div>
-              {product.category_name && (
-                <p style={{ fontSize: 11, fontWeight: 700, color: '#c9a96e', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 8 }}>{product.category_name}</p>
-              )}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                {product.category_name ? (
+                  <p style={{ fontSize: 11, fontWeight: 700, color: '#c9a96e', textTransform: 'uppercase', letterSpacing: '0.1em', margin: 0 }}>{product.category_name}</p>
+                ) : <span />}
+                {product.product_code && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(product.product_code).then(() => toast.success(`Copied Product ID: ${product.product_code}`)).catch(() => {});
+                    }}
+                    title="Click to copy Unique Product ID"
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 5,
+                      padding: '3px 9px', borderRadius: 6,
+                      background: '#faf9f6', border: '1px solid #e6e0d8',
+                      fontSize: 11, fontWeight: 700, fontFamily: 'monospace', color: '#4b5563', cursor: 'pointer',
+                    }}
+                  >
+                    ID: {product.product_code}
+                  </button>
+                )}
+              </div>
               <h1 className="font-display" style={{ fontSize: 'clamp(22px, 3vw, 30px)', fontWeight: 900, color: '#111827', lineHeight: 1.2, marginBottom: 12 }}>{product.title}</h1>
               {product.avg_rating > 0 && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>

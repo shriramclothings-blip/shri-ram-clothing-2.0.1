@@ -41,7 +41,7 @@ export default function ProductCard({ product }) {
 
   return (
     <Link
-      to={`/product/${product.id}`}
+      to={`/product/${product.product_code || product.id}`}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       style={{
@@ -141,13 +141,20 @@ export default function ProductCard({ product }) {
           {product.title}
         </h3>
 
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-          <span style={{ fontSize: 15, fontWeight: 700, color: '#1a1a18' }}>
-            ₹{(discounted ?? Number(product.price || 0)).toLocaleString('en-IN')}
-          </span>
-          {discounted && (
-            <span style={{ fontSize: 12, color: '#9e9a94', textDecoration: 'line-through' }}>
-              ₹{Number(product.price || 0).toLocaleString('en-IN')}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: '#1a1a18' }}>
+              ₹{(discounted ?? Number(product.price || 0)).toLocaleString('en-IN')}
+            </span>
+            {discounted && (
+              <span style={{ fontSize: 12, color: '#9e9a94', textDecoration: 'line-through' }}>
+                ₹{Number(product.price || 0).toLocaleString('en-IN')}
+              </span>
+            )}
+          </div>
+          {product.product_code && (
+            <span style={{ fontSize: 10, fontFamily: 'monospace', fontWeight: 700, color: '#8c877e', letterSpacing: '0.04em' }}>
+              {product.product_code}
             </span>
           )}
         </div>

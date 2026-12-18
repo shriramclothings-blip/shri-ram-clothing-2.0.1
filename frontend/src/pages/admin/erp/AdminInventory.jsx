@@ -90,7 +90,7 @@ function PrintLabel({ item }) {
         }
       `}</style>
       <div className="lbl-title">{item.title}</div>
-      <div className="lbl-sku">SKU: {item.sku}</div>
+      <div className="lbl-sku">{item.product_code ? `ID: ${item.product_code} | ` : ''}SKU: {item.sku}</div>
       <div className="lbl-price">{item.selling_price ?? ''}</div>
       <div className="lbl-barcode"><BarcodeSVG value={item.barcode} width={165} height={45} /></div>
     </div>
@@ -352,7 +352,7 @@ export default function AdminInventory() {
           <div style={{ position: 'relative' }}>
             <Search size={13} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
             <input value={search} onChange={e => setSearch(e.target.value)}
-              placeholder="Search title / SKU / barcode"
+              placeholder="Search title / 6-char Product ID / SKU / barcode"
               style={{ ...inp, paddingLeft: 30, width: 230 }} />
           </div>
 
@@ -395,7 +395,7 @@ export default function AdminInventory() {
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead>
               <tr style={{ background: '#f9fafb' }}>
-                {['Item','SKU','Barcode','Stock','Reorder','Price','GST%','Actions'].map(h => (
+                {['Item','Product ID / SKU','Barcode','Stock','Reorder','Price','GST%','Actions'].map(h => (
                   <th key={h} style={{ textAlign: 'left', padding: '10px 12px', fontSize: 11, fontWeight: 700, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>{h}</th>
                 ))}
               </tr>
@@ -426,8 +426,23 @@ export default function AdminInventory() {
                       )}
                     </td>
 
-                    {/* SKU */}
+                    {/* Product ID / SKU */}
                     <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
+                      {item.product_code && (
+                        <div style={{ marginBottom: 3 }}>
+                          <code
+                            onClick={() => navigator.clipboard?.writeText(item.product_code)}
+                            title="Click to copy 6-char Unique Product ID"
+                            style={{
+                              fontSize: 11, fontWeight: 700, letterSpacing: '0.06em',
+                              background: '#111827', color: '#ffffff',
+                              padding: '2px 6px', borderRadius: 4, cursor: 'pointer',
+                            }}
+                          >
+                            ID: {item.product_code}
+                          </code>
+                        </div>
+                      )}
                       <code style={{ fontSize: 11, background: '#f3f4f6', padding: '2px 6px', borderRadius: 4, color: '#374151' }}>{item.sku || ''}</code>
                     </td>
 

@@ -13,6 +13,8 @@ import {
   Package,
   Store,
   ShoppingCart,
+  Copy,
+  Share2,
 } from 'lucide-react';
 import { api, formatINR, resolveImageUrl } from '../services/api';
 import { buildThermalReceiptHtml } from '../services/receiptPrinter';
@@ -379,6 +381,7 @@ export function ProductsView({ products, onRefresh }) {
     if (!lc) return true;
     return (
       (p.title || '').toLowerCase().includes(lc) ||
+      (p.product_code || '').toLowerCase().includes(lc) ||
       (p.sku || '').toLowerCase().includes(lc) ||
       (p.barcode || '').toLowerCase().includes(lc) ||
       (p.category || '').toLowerCase().includes(lc)
@@ -392,8 +395,8 @@ export function ProductsView({ products, onRefresh }) {
         <div style={{ display: 'flex', gap: 8 }}>
           <input
             className="input"
-            style={{ width: 260, height: 34 }}
-            placeholder="Filter by name, SKU, barcode, category..."
+            style={{ width: 290, height: 34 }}
+            placeholder="Filter by name, 6-char Product ID, SKU, barcode..."
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
@@ -408,11 +411,12 @@ export function ProductsView({ products, onRefresh }) {
           <thead>
             <tr>
               <th>Product</th>
-              <th>SKU / Barcode</th>
+              <th>Product ID / SKU</th>
               <th>Category</th>
               <th>Size System</th>
               <th>Variants & Stock</th>
               <th style={{ textAlign: 'right' }}>Price</th>
+              <th style={{ textAlign: 'right' }}>Share</th>
             </tr>
           </thead>
           <tbody>
@@ -432,6 +436,17 @@ export function ProductsView({ products, onRefresh }) {
                   </div>
                 </td>
                 <td style={{ fontSize: 12 }}>
+                  {p.product_code && (
+                    <div style={{ marginBottom: 3 }}>
+                      <code
+                        onClick={() => navigator.clipboard?.writeText(p.product_code)}
+                        title="Click to copy 6-char Unique Product ID"
+                        style={{ fontWeight: 800, letterSpacing: '0.06em', background: '#0F172A', color: '#FFFFFF', padding: '2px 7px', borderRadius: 5, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                      >
+                        {p.product_code} <Copy size={10} />
+                      </code>
+                    </div>
+                  )}
                   <div>{p.sku || '-'}</div>
                   <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{p.barcode || 'No barcode'}</div>
                 </td>
@@ -452,6 +467,22 @@ export function ProductsView({ products, onRefresh }) {
                   </div>
                 </td>
                 <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatINR(p.discount_price || p.price)}</td>
+                <td style={{ textAlign: 'right' }}>
+                  <button
+                    className="btn btn-outline"
+                    style={{ padding: '4px 8px', color: '#16A34A', borderColor: '#BBF7D0' }}
+                    title="Share product link with photo on WhatsApp"
+                    onClick={() => {
+                      const code = p.product_code || p.id;
+                      const url = `https://shriramclothings.in/product/${code}`;
+                      const priceVal = Number(p.discount_price || p.price || 0);
+                      const msg = `${p.title} (ID: ${code})\nPrice: Rs.${priceVal.toLocaleString('en-IN')}\nShop now: ${url}`;
+                      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+                    }}
+                  >
+                    <Share2 size={13} />
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>

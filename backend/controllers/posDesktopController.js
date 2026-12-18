@@ -235,7 +235,7 @@ const getDashboard = async (req, res) => {
     }
 
     const lowStockList = await pool.query(
-      `SELECT v.id AS variant_id, p.id AS product_id, p.title, v.size, v.sku, v.barcode, v.stock
+      `SELECT v.id AS variant_id, p.id AS product_id, p.product_code, p.title, v.size, v.sku, v.barcode, v.stock
        FROM src_product_variants v
        JOIN src_products p ON p.id = v.product_id
        WHERE p.deleted_at IS NULL AND COALESCE(v.is_available,TRUE)=TRUE AND v.stock <= 5

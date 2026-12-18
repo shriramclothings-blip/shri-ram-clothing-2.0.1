@@ -187,7 +187,7 @@ export default function InventoryControlView({ user, products, notify, onStockUp
                 <tr>
                   <th>Product</th>
                   <th>Size</th>
-                  <th>SKU / Barcode</th>
+                  <th>Product ID / SKU / Barcode</th>
                   <th style={{ textAlign: 'right' }}>Available</th>
                   <th style={{ textAlign: 'right' }}>Reserved</th>
                   <th style={{ textAlign: 'right' }}>Damaged</th>
@@ -203,7 +203,18 @@ export default function InventoryControlView({ user, products, notify, onStockUp
                     <tr key={variant.id}>
                       <td><strong>{product.title}</strong></td>
                       <td><span className="badge badge-slate">{variant.size}</span></td>
-                      <td style={{ fontSize: 11.5 }}>{variant.sku || '-'} · {variant.barcode || '-'}</td>
+                      <td style={{ fontSize: 11.5 }}>
+                        {product.product_code && (
+                          <code
+                            onClick={() => { navigator.clipboard?.writeText(product.product_code); notify?.('success', `Copied Product ID ${product.product_code}`); }}
+                            title="Click to copy 6-char Product ID"
+                            style={{ fontWeight: 800, letterSpacing: '0.05em', background: '#0F172A', color: '#FFFFFF', padding: '1px 6px', borderRadius: 4, marginRight: 6, cursor: 'pointer' }}
+                          >
+                            {product.product_code}
+                          </code>
+                        )}
+                        {variant.sku || '-'} · {variant.barcode || '-'}
+                      </td>
                       <td style={{ textAlign: 'right', fontWeight: 800, color: st <= 0 ? '#DC2626' : st <= th ? '#D97706' : '#16A34A' }}>{st}</td>
                       <td style={{ textAlign: 'right' }}>{variant.reserved_stock || 0}</td>
                       <td style={{ textAlign: 'right', color: '#DC2626' }}>{variant.damaged_stock || 0}</td>
@@ -238,13 +249,20 @@ export default function InventoryControlView({ user, products, notify, onStockUp
         <div className="card" style={{ padding: 14 }}>
           <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 10 }}>Low & Out-of-Stock Threshold Alerts</h3>
           <table className="pos-table">
-            <thead><tr><th>Product</th><th>Size</th><th>SKU</th><th>Available Stock</th><th>Threshold</th><th>Quick Restock</th></tr></thead>
+            <thead><tr><th>Product</th><th>Size</th><th>Product ID / SKU</th><th>Available Stock</th><th>Threshold</th><th>Quick Restock</th></tr></thead>
             <tbody>
               {(dash?.low_stock_alerts || []).map((a) => (
                 <tr key={a.variant_id}>
                   <td><strong>{a.title}</strong></td>
                   <td><span className="badge badge-red">{a.size}</span></td>
-                  <td>{a.sku || '-'}</td>
+                  <td>
+                    {a.product_code && (
+                      <code style={{ fontWeight: 800, fontSize: 11, background: '#0F172A', color: '#FFFFFF', padding: '1px 5px', borderRadius: 4, marginRight: 6 }}>
+                        {a.product_code}
+                      </code>
+                    )}
+                    {a.sku || '-'}
+                  </td>
                   <td style={{ fontWeight: 800, color: '#DC2626' }}>{a.stock}</td>
                   <td>{a.low_stock_threshold}</td>
                   <td>

@@ -40,6 +40,21 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/product/:id",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|LinkedInBot|Slackbot|Discordbot|Pinterest|Googlebot|bingbot|Applebot|vkShare|W3C_Validator|redditbot|Embedly|SkypeUriPreview).*"
+        }
+      ],
+      "destination": "https://shri-ram-clothing-2-0-1.onrender.com/og/product/:id"
+    },
+    {
+      "source": "/p/:id",
+      "destination": "https://shri-ram-clothing-2-0-1.onrender.com/og/product/:id"
+    },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

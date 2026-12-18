@@ -248,6 +248,60 @@ async function req(method, path, { token, body, expectJson = true } = {}) {
     });
     assert.strictEqual(waLogRecRes.status, 200, 'POST /pos/whatsapp/logs/record failed');
 
+    console.log('8d. Testing Unique 6-char Alphanumeric Product ID & Product Photo Link Previews...');
+    assert(
+      targetProduct.product_code &&
+        /^[A-Z0-9]{6}$/.test(targetProduct.product_code) &&
+        /[A-Z]/.test(targetProduct.product_code) &&
+        /[0-9]/.test(targetProduct.product_code),
+      `Product must have unique 6-char alphanumeric product_code (got "${targetProduct.product_code}")`
+    );
+    for (const prod of cat.data.products) {
+      assert(
+        prod.product_code && /^[A-Z0-9]{6}$/.test(prod.product_code),
+        `Catalog product #${prod.id} (${prod.title}) missing valid 6-char product_code (got "${prod.product_code}")`
+      );
+    }
+
+    const byCodeRes = await req('GET', `/products/${encodeURIComponent(targetProduct.product_code)}`);
+    assert.strictEqual(byCodeRes.status, 200, `GET /api/products/${targetProduct.product_code} failed`);
+    assert.strictEqual(Number(byCodeRes.data.id), Number(targetProduct.id), '6-char product_code must resolve to matching product id');
+    assert.strictEqual(byCodeRes.data.product_code, targetProduct.product_code);
+
+    const posCodeLookup = await req('GET', `/pos/lookup/${encodeURIComponent(targetProduct.product_code)}`, { token });
+    assert.strictEqual(posCodeLookup.status, 200, 'POS lookup by 6-char product_code must succeed');
+    assert.strictEqual(Number(posCodeLookup.data.product?.id), Number(targetProduct.id));
+
+    const serverOrigin = `http://localhost:${process.env.PORT || 5000}`;
+    const ogHtmlRes = await fetch(`${serverOrigin}/og/product/${encodeURIComponent(targetProduct.product_code)}`);
+    assert.strictEqual(ogHtmlRes.status, 200, `GET /og/product/${targetProduct.product_code} failed`);
+    const ogCt = ogHtmlRes.headers.get('content-type') || '';
+    assert(ogCt.includes('text/html'), `OG endpoint must return text/html for crawlers (got ${ogCt})`);
+    const ogHtml = await ogHtmlRes.text();
+    assert(ogHtml.includes('<meta property="og:image"'), 'OG preview HTML must include og:image meta tag');
+    assert(ogHtml.includes('<meta property="og:image:secure_url"'), 'OG preview HTML must include og:image:secure_url');
+    assert(ogHtml.includes('"@type":"Product"'), 'OG preview HTML must include JSON-LD Product structured data');
+    if (targetProduct.primary_image || (Array.isArray(targetProduct.images) && targetProduct.images[0])) {
+      assert(!ogHtml.includes('/og-image.jpg'), 'Product share OG preview must attach actual product image instead of website logo');
+    }
+
+    const ogJsonRes = await fetch(`${serverOrigin}/og/product/${encodeURIComponent(targetProduct.id)}?format=json`);
+    assert.strictEqual(ogJsonRes.status, 200, 'GET /og/product/:id?format=json failed');
+    const ogJson = await ogJsonRes.json();
+    assert.strictEqual(ogJson.product_code, targetProduct.product_code, 'OG JSON metadata must include 6-char product_code');
+
+    const erpInvRes = await req('GET', '/erp/inventory/items', { token });
+    assert.strictEqual(erpInvRes.status, 200, 'GET /api/erp/inventory/items failed');
+    const invItems = Array.isArray(erpInvRes.data?.items) ? erpInvRes.data.items : Array.isArray(erpInvRes.data) ? erpInvRes.data : [];
+    for (const item of invItems) {
+      if (item.product_id) {
+        assert(
+          item.product_code && /^[A-Z0-9]{6}$/.test(item.product_code),
+          `Inventory item #${item.id} linked to product #${item.product_id} must expose 6-char product_code (got "${item.product_code}")`
+        );
+      }
+    }
+
     console.log('9. Testing controlled Return & automatic Saleable Variant Restock...');
     const lookupRet = await req('GET', `/pos/returns/lookup?q=${encodeURIComponent(orderId)}`, { token });
     assert.strictEqual(lookupRet.status, 200);

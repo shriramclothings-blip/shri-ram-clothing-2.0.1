@@ -279,17 +279,26 @@ let _sitemapMainCache   = null;
 let _sitemapImagesCache = null;
 let _sitemapIndexCache  = null;
 
-// ── LOCKED production URLs — localhost NEVER appears in sitemaps ─────────────
+const { getPublicSiteUrl, getPublicBackendUrl } = require('./utils/publicUrls');
+
+// ── LOCKED production URLs — localhost NEVER appears in sitemaps or OG tags ───
 const PRODUCTION_SITE_URL    = 'https://shriramclothings.in';
 const PRODUCTION_SELLER_URL  = 'https://seller.shriramclothings.in';
 const PRODUCTION_BACKEND_URL = 'https://shri-ram-clothing-2-0-1.onrender.com';
 
 const isProd      = process.env.NODE_ENV === 'production';
-// Always use production URLs for sitemap generation — env vars can override but
-// we never fall back to localhost; that guarantees Google never sees localhost.
-const SITE_URL    = (process.env.SITE_URL    || PRODUCTION_SITE_URL).replace(/\/$/, '');
+const SITE_URL    = getPublicSiteUrl() || PRODUCTION_SITE_URL;
 const SELLER_URL  = (process.env.SELLER_PORTAL_URL || PRODUCTION_SELLER_URL).replace(/\/$/, '');
-const API_BACKEND = (process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || PRODUCTION_BACKEND_URL).replace(/\/$/, '');
+const API_BACKEND = getPublicBackendUrl() || PRODUCTION_BACKEND_URL;
+
+const toOgImageUrl = (raw = '') => {
+  const https = toHttpsUrl(String(raw || '').trim());
+  if (!https) return `${SITE_URL}/og-image.jpg`;
+  if (https.includes('res.cloudinary.com') && https.includes('/upload/')) {
+    return https.replace('/upload/', '/upload/f_jpg,q_85,w_1080,h_1080,c_limit/');
+  }
+  return https;
+};
 
 const escapeXml = (s = '') =>
   String(s)
@@ -632,18 +641,22 @@ Sitemap: https://shri-ram-clothing-2-0-1.onrender.com/sitemap-seller.xml
   return res.status(200).send(robotsTxt);
 });
 
-// ── OG / Social preview endpoint: /og/product/:id ──────────────────────
-// Returns product data optimised for Open Graph crawlers.
-// WhatsApp, Telegram, Slack, Facebook, Google all hit this on link share.
-app.get('/og/product/:id', async (req, res) => {
+// ── OG / Social preview endpoint: /og/product/:id & /p/:id ───────────────
+// Returns rich semantic Open Graph + Twitter Card HTML with the product's
+// actual photo so WhatsApp, Telegram, Facebook, Instagram, X & Google attach
+// the product photo instead of the website logo.
+app.get(['/og/product/:id', '/p/:id', '/api/og/product/:id'], async (req, res) => {
   try {
     const { pool } = require('./config/db');
-    const { id } = req.params;
-    if (!/^\d+$/.test(id)) return res.status(400).json({ message: 'Invalid id' });
+    const rawParam = String(req.params.id || '').trim();
+    if (!/^[A-Za-z0-9_-]{1,30}$/.test(rawParam)) {
+      return res.status(400).send('Invalid product identifier');
+    }
 
     const r = await pool.query(`
       SELECT
-        p.id, p.title, p.description, p.price, p.discount_percent, p.gender,
+        p.id, p.product_code, p.title, p.description, p.price, p.discount_percent, p.gender,
+        p.primary_colour, p.fabric,
         c.name AS category_name,
         (SELECT image_url FROM src_product_images
          WHERE product_id = p.id AND is_primary = TRUE LIMIT 1) AS primary_image,
@@ -654,52 +667,146 @@ app.get('/og/product/:id', async (req, res) => {
            FROM src_product_images WHERE product_id = p.id),
           '[]'
         ) AS all_images,
+        (SELECT STRING_AGG(size, ', ' ORDER BY sort_order ASC, id ASC)
+         FROM src_product_variants WHERE product_id = p.id AND COALESCE(is_available, TRUE) = TRUE AND COALESCE(stock, 0) > 0) AS available_sizes,
+        (SELECT COALESCE(SUM(stock), 0) FROM src_product_variants WHERE product_id = p.id) AS total_stock,
         (SELECT AVG(rating)::NUMERIC(3,1) FROM src_reviews WHERE product_id=p.id AND is_hidden=FALSE) as avg_rating,
         (SELECT COUNT(*) FROM src_reviews WHERE product_id=p.id AND is_hidden=FALSE) as review_count
       FROM src_products p
       LEFT JOIN src_categories c ON c.id = p.category_id
-      WHERE p.id = $1 AND p.deleted_at IS NULL AND p.status = 'approved'
-    `, [id]);
+      WHERE (CASE WHEN $1 ~ '^[0-9]+$' THEN p.id = $1::int ELSE UPPER(p.product_code) = UPPER($1) END)
+        AND p.deleted_at IS NULL
+        AND p.status = 'approved'
+      LIMIT 1
+    `, [rawParam]);
 
-    if (!r.rows.length) return res.status(404).json({ message: 'Product not found' });
+    if (!r.rows.length) {
+      if (req.query.format === 'json') return res.status(404).json({ message: 'Product not found' });
+      return res.redirect(302, `${SITE_URL}/shop`);
+    }
     const p = r.rows[0];
 
-    const price       = parseFloat(p.price || 0);
-    const disc        = parseFloat(p.discount_percent || 0);
-    const finalPrice  = disc > 0 ? (price * (1 - disc / 100)).toFixed(0) : price.toFixed(0);
+    const price      = parseFloat(p.price || 0);
+    const disc       = parseFloat(p.discount_percent || 0);
+    const finalPrice = disc > 0 ? Math.round(price * (1 - disc / 100)) : Math.round(price);
     const genderLabel = p.gender === 'women' ? "Women's " : p.gender === 'men' ? "Men's " : '';
-    const ogImage     = p.primary_image || p.first_image || `${SITE_URL}/og-image.jpg`;
-    const productUrl  = `${SITE_URL}/product/${p.id}`;
+    const rawPrimary  = p.primary_image || p.first_image || '';
+    const ogImage     = rawPrimary ? toOgImageUrl(rawPrimary) : `${SITE_URL}/og-image.jpg`;
+    const allOgImages = (Array.isArray(p.all_images) ? p.all_images : []).map(toOgImageUrl).filter(Boolean);
+    const publicCode  = p.product_code || String(p.id);
+    const productUrl  = `${SITE_URL}/product/${publicCode}`;
+    const sizeInfo    = p.available_sizes ? ` · Sizes: ${p.available_sizes}` : '';
+    const discInfo    = disc > 0 ? ` (${Math.round(disc)}% OFF, MRP Rs.${Math.round(price)})` : '';
+    const shortBody   = p.description && p.description.trim().length > 10
+      ? p.description.trim().replace(/\s+/g, ' ').slice(0, 100)
+      : `${genderLabel}${p.category_name || 'Menswear'} at Shri Ram Clothings`;
+    const fullDesc    = `Rs.${finalPrice}${discInfo}${sizeInfo} · ID: ${publicCode} · ${shortBody}`.slice(0, 190);
+    const pageTitle   = `${p.title} - Rs.${finalPrice} | Shri Ram Clothings`;
 
-    const desc = p.description && p.description.trim().length > 20
-      ? p.description.trim().slice(0, 110) + `... ₹${finalPrice}. Free shipping above ₹999.`
-      : `Buy ${p.title} at Shri Ram Clothings - ${genderLabel}${p.category_name || 'Fashion'}. ₹${finalPrice}. Free delivery across India.`;
+    if (req.query.format === 'json') {
+      return res.json({
+        id:           p.id,
+        product_code: publicCode,
+        title:        p.title,
+        description:  fullDesc,
+        price:        String(finalPrice),
+        currency:     'INR',
+        image:        ogImage,
+        images:       allOgImages,
+        url:          productUrl,
+        category:     p.category_name,
+        gender:       p.gender,
+        avg_rating:   p.avg_rating,
+        review_count: p.review_count,
+        og: {
+          title:       pageTitle,
+          description: fullDesc,
+          image:       ogImage,
+          url:         productUrl,
+          type:        'product',
+          site_name:   'Shri Ram Clothings',
+        },
+      });
+    }
 
-    res.json({
-      id:           p.id,
-      title:        p.title,
-      description:  desc.slice(0, 155),
-      price:        finalPrice,
-      currency:     'INR',
-      image:        ogImage,
-      images:       p.all_images || [],
-      url:          productUrl,
-      category:     p.category_name,
-      gender:       p.gender,
-      avg_rating:   p.avg_rating,
-      review_count: p.review_count,
-      og: {
-        title:       `${p.title} | Shri Ram Clothings`,
-        description: desc.slice(0, 155),
-        image:       ogImage,
-        url:         productUrl,
-        type:        'product',
-        site_name:   'Shri Ram Clothings',
+    const ua = String(req.headers['user-agent'] || '');
+    const isCrawler = /(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|LinkedInBot|Slackbot|Discordbot|Pinterest|Googlebot|bingbot|Applebot|vkShare|W3C_Validator|redditbot|Embedly|SkypeUriPreview)/i.test(ua);
+
+    const ldJson = {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: p.title,
+      sku: publicCode,
+      mpn: publicCode,
+      image: allOgImages.length ? allOgImages : [ogImage],
+      description: fullDesc,
+      brand: { '@type': 'Brand', name: 'Shri Ram Clothings' },
+      category: p.category_name || 'Clothing',
+      color: p.primary_colour || undefined,
+      material: p.fabric || undefined,
+      offers: {
+        '@type': 'Offer',
+        url: productUrl,
+        priceCurrency: 'INR',
+        price: String(finalPrice),
+        availability: Number(p.total_stock || 0) > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+        seller: { '@type': 'Organization', name: 'Shri Ram Clothings' },
       },
-    });
+      ...(Number(p.review_count || 0) > 0 ? {
+        aggregateRating: {
+          '@type': 'AggregateRating',
+          ratingValue: String(p.avg_rating || '5.0'),
+          reviewCount: String(p.review_count),
+        },
+      } : {}),
+    };
+
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeXml(pageTitle)}</title>
+  <meta name="description" content="${escapeXml(fullDesc)}" />
+  <link rel="canonical" href="${escapeXml(productUrl)}" />
+
+  <meta property="og:type" content="product" />
+  <meta property="og:site_name" content="Shri Ram Clothings" />
+  <meta property="og:title" content="${escapeXml(pageTitle)}" />
+  <meta property="og:description" content="${escapeXml(fullDesc)}" />
+  <meta property="og:url" content="${escapeXml(productUrl)}" />
+  <meta property="og:image" content="${escapeXml(ogImage)}" />
+  <meta property="og:image:secure_url" content="${escapeXml(ogImage)}" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1080" />
+  <meta property="og:image:height" content="1080" />
+  <meta property="og:image:alt" content="${escapeXml(p.title + ' - Shri Ram Clothings')}" />
+  <meta property="product:price:amount" content="${finalPrice}" />
+  <meta property="product:price:currency" content="INR" />
+  <meta property="product:retailer_item_id" content="${escapeXml(publicCode)}" />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${escapeXml(pageTitle)}" />
+  <meta name="twitter:description" content="${escapeXml(fullDesc)}" />
+  <meta name="twitter:image" content="${escapeXml(ogImage)}" />
+
+  <script type="application/ld+json">${JSON.stringify(ldJson)}</script>
+</head>
+<body style="font-family:system-ui,sans-serif;max-width:560px;margin:40px auto;padding:20px;color:#111827">
+  <img src="${escapeXml(ogImage)}" alt="${escapeXml(p.title)}" style="width:100%;max-height:420px;object-fit:cover;border-radius:12px" />
+  <h1 style="font-size:22px;margin:16px 0 6px">${escapeXml(p.title)}</h1>
+  <p style="font-size:18px;font-weight:700;margin:0 0 8px">Rs. ${finalPrice} <span style="font-size:13px;color:#6b7280">· Product ID: ${escapeXml(publicCode)}</span></p>
+  <p style="font-size:14px;color:#4b5563;line-height:1.5">${escapeXml(fullDesc)}</p>
+  <p style="margin-top:18px"><a href="${escapeXml(productUrl)}" style="display:inline-block;background:#111827;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">View Product on Shri Ram Clothings</a></p>
+  ${isCrawler ? '' : `<script>window.location.replace(${JSON.stringify(productUrl)});</script>`}
+</body>
+</html>`;
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600');
+    return res.status(200).send(html);
   } catch (err) {
     console.error('[og/product]', err.message);
-    res.status(500).json({ message: err.message });
+    res.status(500).send('Unable to load product preview');
   }
 });
 

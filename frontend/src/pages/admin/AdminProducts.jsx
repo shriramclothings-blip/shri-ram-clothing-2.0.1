@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect, useCallback, Fragment } from 'react';
-import { Search, Trash2, Plus, X, Upload, Pencil, Star as StarIcon, CheckSquare, Square, Zap, Filter, TrendingUp, Award, Eye, EyeOff, Ruler, Copy, History, Sparkles } from 'lucide-react';
+import { Search, Trash2, Plus, X, Upload, Pencil, Star as StarIcon, CheckSquare, Square, Zap, Filter, TrendingUp, Award, Eye, EyeOff, Ruler, Copy, History, Sparkles, Share2, ExternalLink } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import { useSiteSettings } from '../../context/SiteSettingsContext';
@@ -438,8 +438,8 @@ export default function AdminProducts() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <div style={{ position: 'relative' }}>
               <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
-              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search products..."
-                style={{ ...inp, paddingLeft: 32, width: 200 }} />
+              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search title / 6-char ID / barcode..."
+                style={{ ...inp, paddingLeft: 32, width: 230 }} />
             </div>
             <select value={genderFilter} onChange={e => setGenderFilter(e.target.value)} style={{ ...inp, width: 140 }}>
               <option value="">All Segments</option>
@@ -996,8 +996,33 @@ export default function AdminProducts() {
                       <img src={p.primary_image || 'https://placehold.co/40x48/f9fafb/9ca3af?text=IMG'} alt=""
                         style={{ width: 38, height: 46, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} />
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, color: '#111827', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</div>
-                        <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 1 }}>ID #{p.id}</div>
+                        <div style={{ fontWeight: 600, color: '#111827', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
+                          {p.product_code && (
+                            <button
+                              type="button"
+                              onClick={() => { navigator.clipboard?.writeText(p.product_code); toast.success(`Copied Product ID ${p.product_code}`); }}
+                              title="Click to copy 6-char Unique Product ID"
+                              style={{
+                                display: 'inline-flex', alignItems: 'center', gap: 4,
+                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                                fontSize: 10.5, fontWeight: 700, letterSpacing: '0.06em',
+                                color: '#111827', background: '#f3f4f6',
+                                border: '1px solid #e5e7eb', borderRadius: 5,
+                                padding: '1px 6px', cursor: 'pointer',
+                              }}
+                            >
+                              {p.product_code}
+                              <Copy size={9} style={{ color: '#6b7280' }} />
+                            </button>
+                          )}
+                          <span style={{ fontSize: 10.5, color: '#9ca3af' }}>#{p.id}</span>
+                          {p.total_stock !== undefined && (
+                            <span style={{ fontSize: 10, fontWeight: 600, color: Number(p.total_stock) > 0 ? '#15803d' : '#dc2626', background: Number(p.total_stock) > 0 ? '#f0fdf4' : '#fef2f2', padding: '1px 5px', borderRadius: 4 }}>
+                              {Number(p.total_stock)} in stock
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </td>
@@ -1055,6 +1080,24 @@ export default function AdminProducts() {
                   {/* Actions */}
                   <td style={{ padding: '10px 14px' }}>
                     <div style={{ display: 'flex', gap: 6 }}>
+                      <a
+                        href={`https://wa.me/?text=${encodeURIComponent(`${p.title} (ID: ${p.product_code || p.id})\nPrice: Rs.${Number(p.discount_price || p.price || 0).toLocaleString('en-IN')}\nShop now: https://shriramclothings.in/product/${p.product_code || p.id}`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Share product link with photo on WhatsApp"
+                        style={{ width: 30, height: 30, borderRadius: 8, border: 'none', cursor: 'pointer', background: '#ecfdf5', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}
+                      >
+                        <Share2 size={13} />
+                      </a>
+                      <a
+                        href={`/product/${p.product_code || p.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open product page"
+                        style={{ width: 30, height: 30, borderRadius: 8, border: 'none', cursor: 'pointer', background: '#f3f4f6', color: '#374151', display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}
+                      >
+                        <ExternalLink size={13} />
+                      </a>
                       <button onClick={() => openEdit(p)} title="Edit product"
                         style={{ width: 30, height: 30, borderRadius: 8, border: 'none', cursor: 'pointer', background: '#fff7ed', color: '#c9a96e', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <Pencil size={13} />

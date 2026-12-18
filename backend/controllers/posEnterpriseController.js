@@ -235,7 +235,9 @@ const createEnterpriseProduct = async (req, res) => {
     const specsInput = body.specifications ? (typeof body.specifications === 'string' ? JSON.parse(body.specifications) : body.specifications) : {};
     const inferred = inferProductAttributes({ title, description: body.description || '', gender: body.gender || 'men' });
 
-    const productCode = body.sku ? String(body.sku).trim().toUpperCase() : `SRC-${Date.now().toString().slice(-6)}`;
+    const { generateUniqueProductCode, isValidProductCode6 } = require('../utils/productCodeGenerator');
+    const explicitCode = body.product_code ? String(body.product_code).trim().toUpperCase() : '';
+    const productCode = isValidProductCode6(explicitCode) ? explicitCode : await generateUniqueProductCode(client);
     const prodBarcode = body.barcode ? String(body.barcode).trim() : null;
 
     await client.query('BEGIN');
@@ -442,7 +444,7 @@ const getInventoryDashboard = async (req, res) => {
          WHERE p.deleted_at IS NULL AND p.status != 'archived'`
       ),
       pool.query(
-        `SELECT v.id AS variant_id, v.product_id, p.title, v.size, v.sku, v.barcode, v.stock,
+        `SELECT v.id AS variant_id, v.product_id, p.product_code, p.title, v.size, v.sku, v.barcode, v.stock,
                 COALESCE(v.low_stock_threshold, 5) AS low_stock_threshold,
                 COALESCE(v.reserved_stock, 0) AS reserved_stock,
                 COALESCE(v.damaged_stock, 0) AS damaged_stock
@@ -452,7 +454,7 @@ const getInventoryDashboard = async (req, res) => {
          ORDER BY v.stock ASC, p.title ASC LIMIT 50`
       ),
       pool.query(
-        `SELECT h.*, p.title AS product_title, u.name AS actor_name
+        `SELECT h.*, p.title AS product_title, p.product_code, u.name AS actor_name
          FROM src_variant_inventory_history h
          LEFT JOIN src_products p ON p.id = h.product_id
          LEFT JOIN src_users u ON u.id = h.created_by

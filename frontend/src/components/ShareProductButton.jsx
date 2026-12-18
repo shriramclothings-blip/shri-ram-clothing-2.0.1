@@ -99,18 +99,39 @@ function getShareChannels(url, text) {
   ];
 }
 
+export function getLiveProductShareUrl(product) {
+  const origin =
+    typeof window !== 'undefined' && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(window.location.origin)
+      ? window.location.origin
+      : 'https://shriramclothings.in';
+  const code = product?.product_code || product?.id || '';
+  return `${origin}/product/${code}`;
+}
+
+export function buildProductShareText(product) {
+  const basePrice = Number(product?.price || 0);
+  const disc = Number(product?.discount_percent || 0);
+  const finalPrice = disc > 0 ? Math.round(basePrice * (1 - disc / 100)) : Math.round(basePrice);
+  const code = product?.product_code || product?.id || '';
+  return `${product?.title || 'Featured Piece'} — ₹${finalPrice.toLocaleString('en-IN')}\nProduct ID: ${code}\nShri Ram Clothings`;
+}
+
 // ── Main component ────────────────────────────────────────────────────────────
 export default function ShareProductButton({ product }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [codeCopied, setCodeCopied] = useState(false);
   const [instagramCopied, setInstagramCopied] = useState(false);
   const popoverRef = useRef(null);
   const buttonRef = useRef(null);
 
-  // Use window.location.origin so the link is always correct regardless of
-  // whether VITE_SITE_URL is set in the deployment environment.
-  const productUrl = `${window.location.origin}/product/${product.id}`;
-  const shareText = `Check out "${product.title}" on Shri Ram Clothings`;
+  const productUrl = getLiveProductShareUrl(product);
+  const shareText = buildProductShareText(product);
+  const publicCode = product?.product_code || String(product?.id || '');
+  const primaryPhoto = product?.images?.[0]?.image_url || product?.primary_image || product?.image_url || '';
+  const finalPrice = Number(product?.discount_percent || 0) > 0
+    ? Math.round(Number(product?.price || 0) * (1 - Number(product.discount_percent) / 100))
+    : Math.round(Number(product?.price || 0));
   const channels = getShareChannels(productUrl, shareText);
 
   // Close on outside click
@@ -284,22 +305,46 @@ export default function ShareProductButton({ product }) {
             borderBottom: '1px solid #f3f4f6',
             background: '#fafafa',
           }}>
-            {product.images?.[0]?.image_url && (
+            {primaryPhoto && (
               <img
-                src={product.images[0].image_url}
+                src={primaryPhoto}
                 alt={product.title}
-                style={{ width: 40, height: 48, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }}
+                style={{ width: 44, height: 52, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #e5e7eb' }}
               />
             )}
-            <div style={{ minWidth: 0 }}>
+            <div style={{ minWidth: 0, flex: 1 }}>
               <p style={{
-                fontSize: 12, fontWeight: 600, color: '#111827',
-                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                fontSize: 12, fontWeight: 700, color: '#111827',
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', margin: 0,
               }}>
                 {product.title}
               </p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: '#1a1a18' }}>
+                  ₹{finalPrice.toLocaleString('en-IN')}
+                </span>
+                {publicCode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(publicCode).catch(() => {});
+                      setCodeCopied(true);
+                      setTimeout(() => setCodeCopied(false), 1800);
+                    }}
+                    title="Copy 6-character Product ID"
+                    style={{
+                      fontSize: 10, fontFamily: 'monospace', fontWeight: 700,
+                      padding: '1px 6px', borderRadius: 4, border: '1px solid #e5e7eb',
+                      background: codeCopied ? '#ecfdf5' : '#fff', color: codeCopied ? '#16a34a' : '#4b5563',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {codeCopied ? 'Copied ID' : `ID: ${publicCode}`}
+                  </button>
+                )}
+              </div>
               {product.category_name && (
-                <p style={{ fontSize: 10, color: '#9ca3af', marginTop: 2 }}>{product.category_name}</p>
+                <p style={{ fontSize: 10, color: '#9ca3af', marginTop: 2, marginBottom: 0 }}>{product.category_name} · Photo attaches in preview</p>
               )}
             </div>
           </div>
