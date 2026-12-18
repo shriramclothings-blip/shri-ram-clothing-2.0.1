@@ -46,7 +46,7 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|LinkedInBot|Slackbot|Discordbot|Pinterest|Googlebot|bingbot|Applebot|vkShare|W3C_Validator|redditbot|Embedly|SkypeUriPreview).*"
+          "value": "(?i).*(whatsapp|facebookexternalhit|facebot|meta-external|instagram|threads|twitterbot|telegrambot|linkedinbot|slackbot|discordbot|pinterest|snapchat|googlebot|adsbot-google|mediapartners-google|bingbot|bingpreview|applebot|vkshare|w3c_validator|redditbot|embedly|iframely|skypeuripreview|signal|viber|kakaotalk|curl|wget|okhttp).*"
         }
       ],
       "destination": "https://shri-ram-clothing-2-0-1.onrender.com/og/product/:id"

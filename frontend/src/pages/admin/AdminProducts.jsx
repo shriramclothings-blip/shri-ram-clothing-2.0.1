@@ -1081,7 +1081,7 @@ export default function AdminProducts() {
                   <td style={{ padding: '10px 14px' }}>
                     <div style={{ display: 'flex', gap: 6 }}>
                       <a
-                        href={`https://wa.me/?text=${encodeURIComponent(`${p.title} (ID: ${p.product_code || p.id})\nPrice: Rs.${Number(p.discount_price || p.price || 0).toLocaleString('en-IN')}\nShop now: https://shriramclothings.in/product/${p.product_code || p.id}`)}`}
+                        href={`https://wa.me/?text=${encodeURIComponent(`${p.title} (ID: ${p.product_code || p.id})\nPrice: Rs.${Number(p.discount_price || p.price || 0).toLocaleString('en-IN')}\nShop now: https://www.shriramclothings.in/product/${p.product_code || p.id}`)}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         title="Share product link with photo on WhatsApp"

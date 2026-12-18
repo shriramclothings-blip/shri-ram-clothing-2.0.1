@@ -292,10 +292,16 @@ const SELLER_URL  = (process.env.SELLER_PORTAL_URL || PRODUCTION_SELLER_URL).rep
 const API_BACKEND = getPublicBackendUrl() || PRODUCTION_BACKEND_URL;
 
 const toOgImageUrl = (raw = '') => {
-  const https = toHttpsUrl(String(raw || '').trim());
+  let clean = String(raw || '').trim();
+  if (!clean) return `${SITE_URL}/og-image.jpg`;
+  if (clean.startsWith('//')) clean = `https:${clean}`;
+  else if (clean.startsWith('/')) clean = `${API_BACKEND}${clean}`;
+  else if (!/^https?:\/\//i.test(clean)) clean = `${API_BACKEND}/${clean}`;
+  const https = toHttpsUrl(clean);
   if (!https) return `${SITE_URL}/og-image.jpg`;
   if (https.includes('res.cloudinary.com') && https.includes('/upload/')) {
-    return https.replace('/upload/', '/upload/f_jpg,q_85,w_1080,h_1080,c_limit/');
+    if (https.includes('/upload/f_jpg')) return https;
+    return https.replace('/upload/', '/upload/f_jpg,q_85,w_1080,h_1080,c_pad,b_rgb:ffffff/');
   }
   return https;
 };
@@ -693,8 +699,11 @@ app.get(['/og/product/:id', '/p/:id', '/api/og/product/:id'], async (req, res) =
     const rawPrimary  = p.primary_image || p.first_image || '';
     const ogImage     = rawPrimary ? toOgImageUrl(rawPrimary) : `${SITE_URL}/og-image.jpg`;
     const allOgImages = (Array.isArray(p.all_images) ? p.all_images : []).map(toOgImageUrl).filter(Boolean);
+    const canonicalOrigin = /^https?:\/\/shriramclothings\.in$/i.test(SITE_URL)
+      ? 'https://www.shriramclothings.in'
+      : SITE_URL;
     const publicCode  = p.product_code || String(p.id);
-    const productUrl  = `${SITE_URL}/product/${publicCode}`;
+    const productUrl  = `${canonicalOrigin}/product/${publicCode}`;
     const sizeInfo    = p.available_sizes ? ` · Sizes: ${p.available_sizes}` : '';
     const discInfo    = disc > 0 ? ` (${Math.round(disc)}% OFF, MRP Rs.${Math.round(price)})` : '';
     const shortBody   = p.description && p.description.trim().length > 10

@@ -39,7 +39,16 @@
       ]
     }
   ],
+  "functions": {
+    "api/product-og.js": {
+      "includeFiles": "frontend/dist/index.html"
+    }
+  },
   "rewrites": [
+    { "source": "/product/:id", "destination": "/api/product-og?id=:id" },
+    { "source": "/product/:id/", "destination": "/api/product-og?id=:id" },
+    { "source": "/p/:id", "destination": "/api/product-og?id=:id" },
+    { "source": "/p/:id/", "destination": "/api/product-og?id=:id" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "env": {
