@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const BACKEND_URL = 'https://shri-ram-clothing-2-0-1.onrender.com';
-const CANONICAL_ORIGIN = 'https://www.shriramclothings.in';
+const CANONICAL_ORIGIN = 'https://shriramclothings.in';
 const DEFAULT_OG_IMAGE = `${CANONICAL_ORIGIN}/og-image.jpg`;
 
 function escapeHtml(value = '') {
@@ -124,9 +124,9 @@ function loadSpaIndexHtml() {
   return null;
 }
 
-function buildProductHeadTags(meta) {
+function buildProductHeadTags(meta, origin = CANONICAL_ORIGIN) {
   const code = String(meta.product_code || meta.id || '').trim();
-  const productUrl = `${CANONICAL_ORIGIN}/product/${encodeURIComponent(code)}`;
+  const productUrl = `${origin}/product/${encodeURIComponent(code)}`;
   const ogImage = toProductOgImageUrl(meta.image || (Array.isArray(meta.images) && meta.images[0]) || '');
   const title = `${meta.title} - Rs.${meta.price || ''} | Shri Ram Clothings`.replace(/\s+-\s+Rs\.\s+\|/, ' |');
   const desc = String(meta.description || `${meta.title} at Shri Ram Clothings`).slice(0, 200);
@@ -179,7 +179,7 @@ function buildProductHeadTags(meta) {
   ].join('\n    ');
 }
 
-function injectProductMetaIntoSpaHtml(html, meta) {
+function injectProductMetaIntoSpaHtml(html, meta, origin = CANONICAL_ORIGIN) {
   let out = html;
   // Remove generic homepage SEO, OG, Twitter tags & default ClothingStore logo schema so crawlers ONLY see the product photo
   out = out.replace(/<title>[\s\S]*?<\/title>/gi, '');
@@ -189,7 +189,7 @@ function injectProductMetaIntoSpaHtml(html, meta) {
   out = out.replace(/<meta\s+name=["']twitter:[^"']+["'][^>]*>/gi, '');
   out = out.replace(/<!--\s*Structured Data \/ JSON-LD Schema\s*-->[\s\S]*?<script\s+type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi, '');
 
-  const productHeadTags = buildProductHeadTags(meta);
+  const productHeadTags = buildProductHeadTags(meta, origin);
   if (/<meta\s+name=["']viewport["'][^>]*>/i.test(out)) {
     out = out.replace(/(<meta\s+name=["']viewport["'][^>]*>)/i, `$1\n    ${productHeadTags}`);
   } else {
@@ -200,13 +200,15 @@ function injectProductMetaIntoSpaHtml(html, meta) {
 
 module.exports = async function handler(req, res) {
   try {
+    const reqHost = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '').split(',')[0].trim();
+    const servingOrigin = reqHost && !/^(localhost|127\.0\.0\.1)/i.test(reqHost) ? `https://${reqHost}` : CANONICAL_ORIGIN;
     const productId = extractProductId(req);
     const meta = await fetchProductMetadata(productId);
 
     let spaHtml = loadSpaIndexHtml();
     if (!spaHtml) {
       try {
-        const idxRes = await fetch(`${CANONICAL_ORIGIN}/index.html`);
+        const idxRes = await fetch(`${servingOrigin}/index.html`);
         if (idxRes.ok) spaHtml = await idxRes.text();
       } catch {
         spaHtml = null;
@@ -214,7 +216,7 @@ module.exports = async function handler(req, res) {
     }
 
     if (meta && spaHtml) {
-      const html = injectProductMetaIntoSpaHtml(spaHtml, meta);
+      const html = injectProductMetaIntoSpaHtml(spaHtml, meta, servingOrigin);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
       res.setHeader('X-Product-OG-Injected', '1');
@@ -223,10 +225,10 @@ module.exports = async function handler(req, res) {
 
     if (meta && !spaHtml) {
       const code = String(meta.product_code || meta.id || productId);
-      const productUrl = `${CANONICAL_ORIGIN}/product/${encodeURIComponent(code)}`;
+      const productUrl = `${servingOrigin}/product/${encodeURIComponent(code)}`;
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
-      return res.status(200).send(`<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />${buildProductHeadTags(meta)}</head><body><script>window.location.replace(${JSON.stringify(productUrl)});</script></body></html>`);
+      return res.status(200).send(`<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />${buildProductHeadTags(meta, servingOrigin)}</head><body><script>window.location.replace(${JSON.stringify(productUrl)});</script></body></html>`);
     }
 
     if (spaHtml) {

@@ -699,11 +699,8 @@ app.get(['/og/product/:id', '/p/:id', '/api/og/product/:id'], async (req, res) =
     const rawPrimary  = p.primary_image || p.first_image || '';
     const ogImage     = rawPrimary ? toOgImageUrl(rawPrimary) : `${SITE_URL}/og-image.jpg`;
     const allOgImages = (Array.isArray(p.all_images) ? p.all_images : []).map(toOgImageUrl).filter(Boolean);
-    const canonicalOrigin = /^https?:\/\/shriramclothings\.in$/i.test(SITE_URL)
-      ? 'https://www.shriramclothings.in'
-      : SITE_URL;
     const publicCode  = p.product_code || String(p.id);
-    const productUrl  = `${canonicalOrigin}/product/${publicCode}`;
+    const productUrl  = `${SITE_URL}/product/${publicCode}`;
     const sizeInfo    = p.available_sizes ? ` · Sizes: ${p.available_sizes}` : '';
     const discInfo    = disc > 0 ? ` (${Math.round(disc)}% OFF, MRP Rs.${Math.round(price)})` : '';
     const shortBody   = p.description && p.description.trim().length > 10
