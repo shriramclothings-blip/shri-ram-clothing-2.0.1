@@ -22,7 +22,6 @@ import {
   Search,
   Barcode,
   Bell,
-  ChevronRight,
   WifiOff,
   CheckCircle2,
   AlertCircle,
@@ -47,6 +46,7 @@ import {
   getOfflineQueue,
   syncPendingOfflineQueue,
 } from './services/syncEngine';
+import SafePageBoundary from './components/SafePageBoundary';
 import LoginScreen from './pages/LoginScreen';
 import NewSalePage from './pages/NewSalePage';
 import ProductManagementView from './pages/ProductManagementView';
@@ -90,62 +90,6 @@ const NAV_ITEMS = [
   { id: 'sync', label: 'Synchronization', icon: RefreshCw, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager'] },
   { id: 'settings', label: 'Settings', icon: Settings, roles: ['all'] },
 ];
-
-/**
- * Page-level error boundary: if any view throws at runtime the cashier sees a
- * recoverable message instead of a silent white/blank screen, and the fault is
- * written to the desktop log file for diagnosis.
- */
-class SafePageBoundary extends React.Component {
-  constructor(props) {
-    super(props);
-    this.state = { error: null };
-  }
-
-  static getDerivedStateFromError(error) {
-    return { error };
-  }
-
-  componentDidCatch(error, info) {
-    try {
-      window.posDesktop?.writeLog?.('error', 'POS page render crashed', {
-        message: error?.message || String(error),
-        stack: String(info?.componentStack || '').slice(0, 2000),
-      });
-    } catch (_) {}
-    console.error('POS page render crashed', error, info);
-  }
-
-  render() {
-    if (this.state.error) {
-      return (
-        <div className="card" style={{ padding: 24, margin: 24 }}>
-          <h2 style={{ fontSize: 16, fontWeight: 800, marginBottom: 8 }}>This screen hit an unexpected error</h2>
-          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 14 }}>
-            {String(this.state.error?.message || this.state.error)}
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-navy"
-              onClick={() => this.setState({ error: null })}
-            >
-              Retry This Screen
-            </button>
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => window.location.reload()}
-            >
-              Reload POS App
-            </button>
-          </div>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
 
 export default function App() {
   const [booted, setBooted] = useState(false);

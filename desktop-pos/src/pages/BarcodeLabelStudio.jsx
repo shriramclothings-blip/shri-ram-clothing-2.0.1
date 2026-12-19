@@ -448,7 +448,7 @@ export default function BarcodeLabelStudio({ user, notify, settings, focusProduc
       const firstKey = selectedItemKeys[0] || allSelectableKeys[0];
       const entry = firstKey ? productByKey.get(firstKey) : null;
       if (!entry) {
-        setPreviewHtml('');
+        setPreviewDoc('');
         return;
       }
       const { p, v, idx } = entry;
