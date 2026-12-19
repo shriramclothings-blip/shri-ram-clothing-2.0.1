@@ -66,9 +66,14 @@ export default function BarcodeLabelStudio({ user, notify, settings, focusProduc
   const [quantities, setQuantities] = useState({}); // key -> qty
   const [saving, setSaving] = useState(false);
   const [printing, setPrinting] = useState(false);
-  const [previewHtml, setPreviewHtml] = useState('');
+  const [previewDoc, setPreviewDoc] = useState('');
+  const iframeRef = useRef(null);
 
-  const previewRef = useRef(null);
+  // dimensions for the preview iframe (3× scale in px)
+  const SCALE = 3;
+  const PX_PER_MM = 3.7795;
+  const previewW = Math.round(labelSize.w * SCALE * PX_PER_MM);
+  const previewH = Math.round(labelSize.h * SCALE * PX_PER_MM);
 
   const perms = user?.permissions || [];
   const isAdmin = ['super_admin', 'admin', 'business_owner', 'store_admin'].includes(String(user?.role || '').toLowerCase());
@@ -468,16 +473,15 @@ export default function BarcodeLabelStudio({ user, notify, settings, focusProduc
             })();
       try {
         const html = await buildSingleLabelPreviewHtml(item, buildSheetConfig());
-        if (alive) setPreviewHtml(html);
+        if (alive) setPreviewDoc(html);
       } catch (_) {
-        if (alive) setPreviewHtml('');
+        if (alive) setPreviewDoc('');
       }
     })();
     return () => {
       alive = false;
     };
   }, [selectedItemKeys, allSelectableKeys, productByKey, template, symbology, qrPayload, labelSize.w, labelSize.h, printMode, guides, brandBlock, effectiveVariantCodes]);
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {/* HEADER */}
@@ -610,31 +614,45 @@ export default function BarcodeLabelStudio({ user, notify, settings, focusProduc
       {/* PREVIEW + EDIT/SAVE BAR */}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 340px) 1fr', gap: 12, alignItems: 'stretch' }}>
         <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ fontSize: 12, fontWeight: 800 }}>Live Label Preview ({labelSize.w}×{labelSize.h} mm)</div>
-          <div
-            ref={previewRef}
-            style={{
-              background: '#0F172A',
-              borderRadius: 10,
-              padding: 18,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              minHeight: 160,
-              overflow: 'auto',
-            }}
-          >
-            {previewHtml ? (
-              <div
-                style={{ transform: 'scale(2.1)', transformOrigin: 'center center' }}
-                dangerouslySetInnerHTML={{ __html: previewHtml }}
+          <div style={{ fontSize: 12, fontWeight: 800 }}>
+            Live Label Preview — {labelSize.w} × {labelSize.h} mm
+          </div>
+
+          {/* Dark stage — iframe renders the standalone preview doc at exact scale */}
+          <div style={{
+            background: '#1e293b',
+            borderRadius: 10,
+            padding: 16,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: 180,
+            overflow: 'hidden',
+          }}>
+            {previewDoc ? (
+              <iframe
+                ref={iframeRef}
+                srcDoc={previewDoc}
+                scrolling="no"
+                style={{
+                  border: 'none',
+                  width:  previewW,
+                  height: previewH,
+                  display: 'block',
+                  borderRadius: 2,
+                  flexShrink: 0,
+                }}
+                title="Label Preview"
               />
             ) : (
-              <div style={{ color: '#94A3B8', fontSize: 12 }}>Pick a product below to preview its label.</div>
+              <div style={{ color: '#94A3B8', fontSize: 12 }}>
+                Select a product below to preview its label.
+              </div>
             )}
           </div>
+
           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            Preview is enlarged for clarity; printing uses exact millimetre dimensions. Barcode labels embed the Shri Ram Clothings logo, product name, size, price, SKU and a Code128/EAN-13 barcode. QR labels embed a scannable QR block with the same branding.
+            Preview is shown at 3× real size. The printed label will be exactly {labelSize.w} × {labelSize.h} mm with the Shri Ram Clothings logo, price, product name, size/colour, barcode, and SKU code.
           </div>
         </div>
 

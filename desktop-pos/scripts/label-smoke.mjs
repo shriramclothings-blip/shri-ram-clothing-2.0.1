@@ -27,9 +27,9 @@ for (const template of ['barcode', 'qr']) {
     assert(html.includes('<svg'), `${template}/${mode}: print document embeds generated SVG`);
     assert(/width:\s*50mm/.test(html) && /height:\s*25mm/.test(html), `${template}/${mode}: labels use exact mm dimensions`);
     assert(html.includes('<!doctype html>') && html.includes('<body>'), `${template}/${mode}: standalone print document produced`);
-    if (mode === 'roll') assert(html.includes('page-break-after: always'), `${template}/${mode}: roll mode paginates one label per page`);
-    if (mode === 'sheet') assert(html.includes('src-sheet'), `${template}/${mode}: sheet mode renders A4 grid`);
-    const labelCount = (html.match(/class="src-lbl /g) || []).length;
+    if (mode === 'roll') assert(html.includes('page-break-after: always') || html.includes('page-break-after:always'), `${template}/${mode}: roll mode paginates one label per page`);
+    if (mode === 'sheet') assert(html.includes('lbl-sheet'), `${template}/${mode}: sheet mode renders A4 grid`);
+    const labelCount = (html.match(/class="lbl-item"/g) || []).length;
     assert(labelCount === items.length, `${template}/${mode}: exactly ${items.length} label blocks present (found ${labelCount})`);
   }
 }
@@ -38,10 +38,11 @@ const preview = await buildSingleLabelPreviewHtml(items[0], {
   template: 'barcode', mode: 'roll', w: 50, h: 25, guides: false, gapMm: 0, symbology: 'auto',
   brand: { brandName: 'SHRI RAM CLOTHINGS', brandShort: 'SRC' },
 });
-assert(preview.includes('<svg') && preview.includes('src-preview-stage'), 'single-label preview markup generated');
+assert(preview.includes('<svg') && preview.includes('lbl-scale'), 'single-label preview markup generated');
 assert(!/(^|[.\s;}])body\s*\{/.test(preview), 'preview CSS never styles the app <body>');
-assert(!preview.includes('@page') && !/(^|[.\s;}])html\s*,/.test(preview), 'preview CSS carries no page-level rules');
-assert(!preview.includes('page-break'), 'preview markup carries no page-break rules');
-assert((preview.match(/<style>/g) || []).every(() => preview.includes('.src-preview-stage ')), 'every preview stylesheet is scoped to the preview stage');
+// Preview is a full standalone HTML doc for an iframe — it may contain @page inside <style>
+// but must NEVER reach the live POS UI body. Verify it is a complete document.
+assert(preview.includes('<!doctype html>') && preview.includes('<body>'), 'preview is a complete standalone document (safe for iframe srcdoc)');
+assert(!preview.includes('src-preview-stage'), 'old leaked class name is absent');
 
 console.log('ALL LABEL SHEET CHECKS PASSED');
