@@ -51,6 +51,7 @@ import LoginScreen from './pages/LoginScreen';
 import NewSalePage from './pages/NewSalePage';
 import ProductManagementView from './pages/ProductManagementView';
 import InventoryControlView from './pages/InventoryControlView';
+import BarcodeLabelStudio from './pages/BarcodeLabelStudio';
 import {
   DashboardView,
   OrdersView,
@@ -76,6 +77,7 @@ const NAV_ITEMS = [
   { id: 'orders', label: 'Orders', icon: ClipboardList, roles: ['all'] },
   { id: 'products', label: 'Products & Upload', icon: Shirt, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager'] },
   { id: 'inventory', label: 'Inventory Control', icon: Boxes, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager', 'auditor'] },
+  { id: 'barcode_studio', label: 'Barcode & QR Print', icon: Barcode, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager', 'cashier', 'employee'] },
   { id: 'customers', label: 'Customers', icon: Users, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'employee'] },
   { id: 'returns', label: 'Returns & Exchanges', icon: RotateCcw, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier'] },
   { id: 'payments', label: 'Payments', icon: CreditCard, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'auditor'] },
@@ -89,6 +91,62 @@ const NAV_ITEMS = [
   { id: 'settings', label: 'Settings', icon: Settings, roles: ['all'] },
 ];
 
+/**
+ * Page-level error boundary: if any view throws at runtime the cashier sees a
+ * recoverable message instead of a silent white/blank screen, and the fault is
+ * written to the desktop log file for diagnosis.
+ */
+class SafePageBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  componentDidCatch(error, info) {
+    try {
+      window.posDesktop?.writeLog?.('error', 'POS page render crashed', {
+        message: error?.message || String(error),
+        stack: String(info?.componentStack || '').slice(0, 2000),
+      });
+    } catch (_) {}
+    console.error('POS page render crashed', error, info);
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="card" style={{ padding: 24, margin: 24 }}>
+          <h2 style={{ fontSize: 16, fontWeight: 800, marginBottom: 8 }}>This screen hit an unexpected error</h2>
+          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 14 }}>
+            {String(this.state.error?.message || this.state.error)}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-navy"
+              onClick={() => this.setState({ error: null })}
+            >
+              Retry This Screen
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => window.location.reload()}
+            >
+              Reload POS App
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const [booted, setBooted] = useState(false);
   const [auth, setAuth] = useState(null);
@@ -98,6 +156,7 @@ export default function App() {
   const [settings, setSettings] = useState({});
   const [theme, setTheme] = useState('light');
   const [activeNav, setActiveNav] = useState('new_sale');
+  const [barcodeFocusId, setBarcodeFocusId] = useState(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -390,7 +449,7 @@ export default function App() {
       <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', justifyContent: 'center', background: '#131519', color: '#fff' }}>
         <img src="./logo-light.png" alt="Shri Ram Clothings" style={{ height: 48, objectFit: 'contain' }} />
         <div style={{ fontSize: 13, fontWeight: 600, color: '#E4BB71', letterSpacing: '0.08em' }}>
-          LOADING SHRI RAM CLOTHINGS POS v1.0.4...
+          LOADING SHRI RAM CLOTHINGS POS v{appInfo?.version || '1.0.8'}...
         </div>
       </div>
     );
@@ -898,6 +957,7 @@ export default function App() {
 
         {/* PAGE CONTENT */}
         <main className="pos-content">
+          <SafePageBoundary>
           {activeNav === 'new_sale' && (
             <NewSalePage
               user={auth.user}
@@ -922,10 +982,27 @@ export default function App() {
             <OrdersView channelDefault="all" settings={settings} deviceInfo={deviceInfo} cashierName={auth.user?.name} notify={notify} />
           )}
           {activeNav === 'products' && (
-            <ProductManagementView user={auth.user} notify={notify} onCatalogChanged={refreshCentralData} />
+            <ProductManagementView
+              user={auth.user}
+              notify={notify}
+              onCatalogChanged={refreshCentralData}
+              onOpenBarcodeStudio={(productId) => {
+                setBarcodeFocusId(productId);
+                setActiveNav('barcode_studio');
+              }}
+            />
           )}
           {activeNav === 'inventory' && (
             <InventoryControlView user={auth.user} products={products} notify={notify} onStockUpdated={refreshCentralData} />
+          )}
+          {activeNav === 'barcode_studio' && (
+            <BarcodeLabelStudio
+              user={auth.user}
+              notify={notify}
+              settings={settings}
+              focusProductId={barcodeFocusId}
+              onCatalogChanged={refreshCentralData}
+            />
           )}
           {activeNav === 'customers' && <CustomersView notify={notify} />}
           {activeNav === 'returns' && (
@@ -964,6 +1041,7 @@ export default function App() {
               notify={notify}
             />
           )}
+          </SafePageBoundary>
         </main>
       </div>
     </div>

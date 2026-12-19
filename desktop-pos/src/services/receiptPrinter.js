@@ -45,7 +45,7 @@ export function buildThermalReceiptHtml({ sale, order, items, settings, cashierN
       <tr>
         <td style="padding:4px 0;vertical-align:top;">
           <div style="font-weight:600;">${escapeHtml(it.title || it.product_name)}</div>
-          <div style="font-size:10px;color:#555;">Size: ${escapeHtml(it.size || '-')} | Rate: ₹${unitPrice.toFixed(2)} ${it.sku ? '| ' + escapeHtml(it.sku) : ''}</div>
+          <div style="font-size:10px;color:#555;">${it.color ? `Colour: ${escapeHtml(it.color)} | ` : ''}Size: ${escapeHtml(it.size || '-')} | Rate: ₹${unitPrice.toFixed(2)} ${it.sku ? '| ' + escapeHtml(it.sku) : ''}</div>
         </td>
         <td style="padding:4px 4px;text-align:center;vertical-align:top;">${qty}</td>
         <td style="padding:4px 0;text-align:right;vertical-align:top;">₹${lineAmt.toFixed(2)}</td>

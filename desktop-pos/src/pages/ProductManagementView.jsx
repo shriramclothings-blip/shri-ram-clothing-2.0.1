@@ -15,6 +15,7 @@ import {
   Shirt,
   Copy,
   Share2,
+  Barcode,
 } from 'lucide-react';
 import { api, formatINR, resolveImageUrl } from '../services/api';
 
@@ -54,7 +55,7 @@ const EMPTY_FORM = {
   store_id: '',
 };
 
-export default function ProductManagementView({ user, notify, onCatalogChanged }) {
+export default function ProductManagementView({ user, notify, onCatalogChanged, onOpenBarcodeStudio }) {
   const [products, setProducts] = useState([]);
   const [meta, setMeta] = useState({ categories: [], brands: [], suppliers: [], stores: [] });
   const [statusFilter, setStatusFilter] = useState('all');
@@ -313,13 +314,12 @@ export default function ProductManagementView({ user, notify, onCatalogChanged }
                 <th>Size System & Stock</th>
                 <th>Website Status</th>
                 <th style={{ textAlign: 'right' }}>Selling / MRP</th>
-                <th style={{ textAlign: 'right' }}>Publishing & Edit</th>
+                <th style={{ textAlign: 'right' }}>Labels, Publishing & Edit</th>
               </tr>
             </thead>
             <tbody>
               {products.map((p) => (
-                <tr key={p.id}>
-                  <td>
+                <tr key={p.id}>                  <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <img
                         src={resolveImageUrl(p.primary_image || p.images?.[0])}
@@ -409,6 +409,16 @@ export default function ProductManagementView({ user, notify, onCatalogChanged }
                       >
                         <Share2 size={13} />
                       </button>
+                      {onOpenBarcodeStudio && (
+                        <button
+                          className="btn btn-outline"
+                          style={{ padding: '4px 8px', color: '#0F2143', borderColor: '#C7D2FE' }}
+                          title="Print barcode & QR labels for this product"
+                          onClick={() => onOpenBarcodeStudio(p.id)}
+                        >
+                          <Barcode size={13} />
+                        </button>
+                      )}
                       {canEdit && (
                         <button className="btn btn-outline" style={{ padding: '4px 8px' }} title="Edit Product & Upload Images" onClick={() => openEditModal(p)}>
                           <FileEdit size={13} />
@@ -433,7 +443,7 @@ export default function ProductManagementView({ user, notify, onCatalogChanged }
                   </td>
                 </tr>
               ))}
-              {!loading && !products.length && (
+                {!loading && !products.length && (
                 <tr><td colSpan={7} style={{ textAlign: 'center', padding: 24 }}>No products found.</td></tr>
               )}
             </tbody>

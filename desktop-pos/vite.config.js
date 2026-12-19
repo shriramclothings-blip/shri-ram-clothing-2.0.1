@@ -12,5 +12,13 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        // Keep a single renderer chunk: the POS is loaded from file:// in the
+        // packaged app, and lazy modules (bwip-js barcode engine) must resolve
+        // from the same chunk rather than a runtime-fetched split chunk.
+        inlineDynamicImports: true,
+      },
+    },
   },
 });
