@@ -193,6 +193,10 @@ const cancelOrder = async (req, res) => {
     } catch (_) {}
 
     await notifyUser(order.user_id, id, `❌ Order #${order.order_id} has been cancelled.${refundStatus === 'refund_pending' ? ' Refund will be processed in 5-7 days.' : ''}`);
+    try {
+      const { cancelOrderCommissions } = require('./influencerController');
+      cancelOrderCommissions(id, reason || 'Cancelled by customer', req.user?.id || null).catch(() => {});
+    } catch (_) {}
 
     res.json({ message: 'Order cancelled successfully', refund_status: refundStatus });
   } catch (err) {
@@ -248,6 +252,10 @@ const adminCancelOrder = async (req, res) => {
     }
 
     await notifyUser(order.user_id, id, `❌ Your order #${order.order_id} has been cancelled by admin.`);
+    try {
+      const { cancelOrderCommissions } = require('./influencerController');
+      cancelOrderCommissions(id, reason || 'Cancelled by admin', req.user?.id || null).catch(() => {});
+    } catch (_) {}
     res.json({ message: 'Order cancelled' });
   } catch (err) {
     res.status(500).json({ message: err.message });

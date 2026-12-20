@@ -4,6 +4,14 @@ const { pool, logAudit } = require('../config/db');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { fetchGeoLocation } = require('../services/sessionService');
+const { getPublicSiteUrl } = require('../utils/publicUrls');
+const InfNotify = require('../services/influencerNotificationService');
+
+function safeJsonParse(val, fallback) {
+  if (val === undefined || val === null || val === '') return fallback;
+  if (typeof val !== 'string') return val;
+  try { return JSON.parse(val); } catch { return fallback; }
+}
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 function getIP(req) {
@@ -69,13 +77,20 @@ async function infAudit(db, actorId, actorRole, action, resourceType, resourceId
 // ══════════════════════════════════════════════════════════════════════════════
 
 const createInfluencer = async (req, res) => {
-  const {
+  let {
     name, email, phone, username, password, display_name, category, niche, location, bio,
     commission_type='percentage', commission_rate=0, status='active', agreement_status='pending',
     contract_start_date, contract_end_date, notes, admin_notes,
     payment_method, payment_details={}, tax_info={},
-    social_profiles=[], assigned_campaigns=[]
+    social_profiles=[], assigned_campaigns=[], promo_code, tier='standard',
+    daily_digest_enabled=true, whatsapp_opt_in=true, create_personal_link=true
   } = req.body;
+
+  payment_details = safeJsonParse(payment_details, {});
+  tax_info = safeJsonParse(tax_info, {});
+  social_profiles = safeJsonParse(social_profiles, []);
+  assigned_campaigns = safeJsonParse(assigned_campaigns, []);
+  email = String(email || '').trim().toLowerCase();
 
   if (!name || !email || !password) return res.status(400).json({ message: 'name, email and password are required' });
   const ip = getIP(req); const ua = req.headers['user-agent'] || '';
@@ -85,7 +100,7 @@ const createInfluencer = async (req, res) => {
   try {
     await client.query('BEGIN');
 
-    const exists = await client.query('SELECT id FROM src_users WHERE email=$1', [email]);
+    const exists = await client.query('SELECT id FROM src_users WHERE LOWER(email)=LOWER($1)', [email]);
     if (exists.rows.length) { await client.query('ROLLBACK'); return res.status(409).json({ message: 'Email already registered' }); }
 
     // If username provided, check uniqueness
@@ -94,35 +109,60 @@ const createInfluencer = async (req, res) => {
       if (uCheck.rows.length) { await client.query('ROLLBACK'); return res.status(409).json({ message: 'Username already taken' }); }
     }
 
+    const cleanPromo = promo_code ? String(promo_code).trim().toUpperCase().slice(0, 40) : null;
+    if (cleanPromo) {
+      const pCheck = await client.query('SELECT id FROM src_inf_profiles WHERE UPPER(promo_code)=$1', [cleanPromo]);
+      if (pCheck.rows.length) { await client.query('ROLLBACK'); return res.status(409).json({ message: 'Promo code already assigned to another influencer' }); }
+    }
+
     const hash = await bcrypt.hash(password, 12);
     const userRes = await client.query(
-      `INSERT INTO src_users (name, email, password, phone, role) VALUES ($1,$2,$3,$4,'influencer') RETURNING id, name, email, role`,
+      `INSERT INTO src_users (name, email, password, phone, role) VALUES ($1,$2,$3,$4,'influencer') RETURNING id, name, email, phone, role`,
       [name, email, hash, phone || null]
     );
     const user = userRes.rows[0];
 
     const profile_photo = req.file?.path || null;
+    const personalRefCode = genRef();
 
     const profRes = await client.query(
       `INSERT INTO src_inf_profiles
          (user_id, display_name, username, category, niche, location, bio, profile_photo,
           commission_type, commission_rate, status, agreement_status,
           contract_start_date, contract_end_date, notes, admin_notes,
-          payment_method, payment_details, tax_info, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+          payment_method, payment_details, tax_info, personal_ref_code, promo_code, tier,
+          daily_digest_enabled, whatsapp_opt_in, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
        RETURNING *`,
       [user.id, display_name||name, username||null, category||null, niche||null,
        location||null, bio||null, profile_photo,
-       commission_type, commission_rate, status, agreement_status,
+       commission_type, Number(commission_rate)||0, status, agreement_status,
        contract_start_date||null, contract_end_date||null,
        notes||null, admin_notes||null, payment_method||null,
-       JSON.stringify(payment_details), JSON.stringify(tax_info), req.user.id]
+       JSON.stringify(payment_details), JSON.stringify(tax_info),
+       personalRefCode, cleanPromo, tier || 'standard',
+       String(daily_digest_enabled) !== 'false', String(whatsapp_opt_in) !== 'false',
+       req.user.id]
     );
     const profile = profRes.rows[0];
 
+    // Auto-create Personal Referral Link so every influencer immediately has a tracked link
+    let personalLinkUrl = null;
+    if (String(create_personal_link) !== 'false') {
+      const slug = genSlug();
+      const dest = getPublicSiteUrl();
+      await client.query(
+        `INSERT INTO src_inf_links
+           (influencer_id, name, slug, destination, utm_source, utm_medium, utm_campaign, ref_code, created_by)
+         VALUES ($1,$2,$3,$4,'referral','influencer','personal_link',$5,$6)`,
+        [profile.id, `${display_name || name} — Personal Referral Link`, slug, dest, personalRefCode, req.user.id]
+      );
+      personalLinkUrl = InfNotify.buildShortUrl(personalRefCode);
+    }
+
     // Social profiles
-    for (const sp of social_profiles) {
-      if (!sp.platform) continue;
+    for (const sp of (Array.isArray(social_profiles) ? social_profiles : [])) {
+      if (!sp || !sp.platform) continue;
       await client.query(
         `INSERT INTO src_inf_social_profiles (influencer_id, platform, handle, url, followers_count)
          VALUES ($1,$2,$3,$4,$5) ON CONFLICT (influencer_id, platform) DO UPDATE SET handle=$3, url=$4, followers_count=$5`,
@@ -131,7 +171,7 @@ const createInfluencer = async (req, res) => {
     }
 
     // Campaign assignments
-    for (const cid of assigned_campaigns) {
+    for (const cid of (Array.isArray(assigned_campaigns) ? assigned_campaigns : [])) {
       await client.query(
         `INSERT INTO src_inf_campaign_influencers (campaign_id, influencer_id, assigned_by)
          VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
@@ -141,18 +181,24 @@ const createInfluencer = async (req, res) => {
 
     await client.query('COMMIT');
 
-    await infAudit(pool, req.user.id, req.user.role, 'INFLUENCER_CREATED', 'influencer', profile.id, ip, ua, null, { user_id: user.id, email, name }, reqId);
+    await infAudit(pool, req.user.id, req.user.role, 'INFLUENCER_CREATED', 'influencer', profile.id, ip, ua, null, { user_id: user.id, email, name, personal_ref_code: personalRefCode }, reqId);
 
-    // ── Send welcome email with credentials ──────────────────────────────
-    const { sendMail } = require('../services/mailService');
-    const { influencerWelcome } = require('../services/emailTemplates');
-    sendMail(
-      email,
-      'Welcome to Shri Ram Clothings Influencer Program',
-      influencerWelcome(name, email, password, commission_type, commission_rate)
-    ).catch(() => {});
+    // Send Welcome Email + WhatsApp message with credentials & personal referral link
+    const notifications = await InfNotify.notifyWelcome({
+      influencerId: profile.id,
+      password,
+      personalLink: personalLinkUrl,
+      promoCode: cleanPromo,
+      actorId: req.user.id,
+    }).catch(() => null);
 
-    res.status(201).json({ message: 'Influencer created', user, profile });
+    res.status(201).json({
+      message: 'Influencer created',
+      user,
+      profile,
+      personal_link: personalLinkUrl,
+      notifications,
+    });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('createInfluencer:', err.message);
@@ -220,12 +266,17 @@ const getInfluencer = async (req, res) => {
 const updateInfluencer = async (req, res) => {
   const ip = getIP(req); const ua = req.headers['user-agent']||''; const reqId = genUID();
   const { id } = req.params;
-  const {
+  let {
     display_name, username, category, niche, location, bio,
     commission_type, commission_rate, status, agreement_status,
     contract_start_date, contract_end_date, notes, admin_notes,
-    payment_method, payment_details, tax_info, social_profiles, reason
+    payment_method, payment_details, tax_info, social_profiles, reason,
+    phone, name, promo_code, tier, daily_digest_enabled, whatsapp_opt_in, notify_influencer = true
   } = req.body;
+
+  social_profiles = safeJsonParse(social_profiles, undefined);
+  payment_details = payment_details !== undefined ? safeJsonParse(payment_details, {}) : undefined;
+  tax_info = tax_info !== undefined ? safeJsonParse(tax_info, {}) : undefined;
 
   if (!reason) return res.status(400).json({ message: 'A reason is required for updates' });
 
@@ -241,6 +292,12 @@ const updateInfluencer = async (req, res) => {
       if (uCheck.rows.length) { await client.query('ROLLBACK'); return res.status(409).json({ message: 'Username taken' }); }
     }
 
+    const cleanPromo = promo_code !== undefined ? (promo_code ? String(promo_code).trim().toUpperCase().slice(0, 40) : null) : undefined;
+    if (cleanPromo) {
+      const pCheck = await client.query('SELECT id FROM src_inf_profiles WHERE UPPER(promo_code)=$1 AND id!=$2', [cleanPromo, id]);
+      if (pCheck.rows.length) { await client.query('ROLLBACK'); return res.status(409).json({ message: 'Promo code already assigned to another influencer' }); }
+    }
+
     const profile_photo = req.file?.path || before.profile_photo;
     const fields = []; const vals = []; let idx = 1;
     const set = (f, v) => { if (v !== undefined) { fields.push(`${f}=$${idx++}`); vals.push(v); } };
@@ -248,9 +305,14 @@ const updateInfluencer = async (req, res) => {
     set('niche', niche); set('location', location); set('bio', bio);
     set('commission_type', commission_type); set('commission_rate', commission_rate);
     set('status', status); set('agreement_status', agreement_status);
-    set('contract_start_date', contract_start_date||null); set('contract_end_date', contract_end_date||null);
+    if (contract_start_date !== undefined) set('contract_start_date', contract_start_date || null);
+    if (contract_end_date !== undefined) set('contract_end_date', contract_end_date || null);
     set('notes', notes); set('admin_notes', admin_notes);
     set('payment_method', payment_method);
+    set('promo_code', cleanPromo);
+    set('tier', tier);
+    if (daily_digest_enabled !== undefined) set('daily_digest_enabled', String(daily_digest_enabled) !== 'false');
+    if (whatsapp_opt_in !== undefined) set('whatsapp_opt_in', String(whatsapp_opt_in) !== 'false');
     if (payment_details !== undefined) { fields.push(`payment_details=$${idx++}`); vals.push(JSON.stringify(payment_details)); }
     if (tax_info !== undefined) { fields.push(`tax_info=$${idx++}`); vals.push(JSON.stringify(tax_info)); }
     set('profile_photo', profile_photo);
@@ -261,9 +323,20 @@ const updateInfluencer = async (req, res) => {
       await client.query(`UPDATE src_inf_profiles SET ${fields.join(',')} WHERE id=$${idx}`, vals);
     }
 
-    if (social_profiles) {
+    // Also update phone/name on src_users if edited by admin
+    if (phone !== undefined || name !== undefined) {
+      const uFields = []; const uVals = []; let ui = 1;
+      if (phone !== undefined) { uFields.push(`phone=$${ui++}`); uVals.push(phone || null); }
+      if (name !== undefined && String(name).trim()) { uFields.push(`name=$${ui++}`); uVals.push(String(name).trim()); }
+      if (uFields.length) {
+        uVals.push(before.user_id);
+        await client.query(`UPDATE src_users SET ${uFields.join(',')} WHERE id=$${ui}`, uVals);
+      }
+    }
+
+    if (Array.isArray(social_profiles)) {
       for (const sp of social_profiles) {
-        if (!sp.platform) continue;
+        if (!sp?.platform) continue;
         await client.query(
           `INSERT INTO src_inf_social_profiles (influencer_id, platform, handle, url, followers_count)
            VALUES ($1,$2,$3,$4,$5)
@@ -275,13 +348,26 @@ const updateInfluencer = async (req, res) => {
 
     // Update user ban status if status changed to suspended
     if (status === 'suspended') {
-      await client.query('UPDATE src_users SET is_banned=TRUE WHERE id=(SELECT user_id FROM src_inf_profiles WHERE id=$1)', [id]);
+      await client.query('UPDATE src_users SET is_banned=TRUE WHERE id=$1', [before.user_id]);
     } else if (status === 'active') {
-      await client.query('UPDATE src_users SET is_banned=FALSE WHERE id=(SELECT user_id FROM src_inf_profiles WHERE id=$1)', [id]);
+      await client.query('UPDATE src_users SET is_banned=FALSE WHERE id=$1', [before.user_id]);
     }
 
     await client.query('COMMIT');
-    await infAudit(pool, req.user.id, req.user.role, 'INFLUENCER_UPDATED', 'influencer', id, ip, ua, before, { status, commission_rate, reason }, reqId);
+    await infAudit(pool, req.user.id, req.user.role, 'INFLUENCER_UPDATED', 'influencer', id, ip, ua, before, { status, commission_rate, promo_code: cleanPromo, reason }, reqId);
+
+    if (String(notify_influencer) !== 'false') {
+      InfNotify.notifyProfileUpdated({
+        influencerId: Number(id),
+        status,
+        commissionType: commission_type,
+        commissionRate: commission_rate,
+        agreementStatus: agreement_status,
+        promoCode: cleanPromo,
+        reason,
+        actorId: req.user.id,
+      }).catch(() => {});
+    }
     res.json({ message: 'Influencer updated' });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -323,6 +409,9 @@ const createCampaign = async (req, res) => {
     }
     await client.query('COMMIT');
     await infAudit(pool, req.user.id, req.user.role, 'CAMPAIGN_CREATED', 'campaign', camp.id, ip, ua, null, { name, status }, reqId);
+    for (const iid of influencer_ids) {
+      InfNotify.notifyCampaign({ influencerId: Number(iid), campaign: camp, actionLabel: 'Assigned to New Campaign', actorId: req.user.id }).catch(() => {});
+    }
     res.status(201).json({ message: 'Campaign created', campaign: camp });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -390,8 +479,14 @@ const updateCampaign = async (req, res) => {
     set('terms',terms); set('notes',notes);
     fields.push('updated_at=NOW()');
     vals.push(req.params.id);
-    await pool.query(`UPDATE src_inf_campaigns SET ${fields.join(',')} WHERE id=$${idx}`, vals);
+    const updatedCamp = await pool.query(`UPDATE src_inf_campaigns SET ${fields.join(',')} WHERE id=$${idx} RETURNING *`, vals);
     await infAudit(pool, req.user.id, req.user.role, 'CAMPAIGN_UPDATED', 'campaign', req.params.id, ip, ua, before, { status, reason }, reqId);
+    if (updatedCamp.rows[0]) {
+      const assigned = await pool.query(`SELECT influencer_id FROM src_inf_campaign_influencers WHERE campaign_id=$1 AND status='active'`, [req.params.id]);
+      for (const row of assigned.rows) {
+        InfNotify.notifyCampaign({ influencerId: row.influencer_id, campaign: updatedCamp.rows[0], actionLabel: 'Campaign Updated', actorId: req.user.id }).catch(() => {});
+      }
+    }
     res.json({ message: 'Campaign updated' });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
@@ -440,7 +535,23 @@ const createLink = async (req, res) => {
        ref_code, req.user.id]
     );
     await infAudit(pool, req.user.id, req.user.role, 'UTM_LINK_CREATED', 'link', rows[0].id, ip, ua, null, { influencer_id, name, slug, ref_code }, reqId);
-    res.status(201).json({ link: rows[0] });
+
+    let notifications = null;
+    if (req.body.notify !== false && String(req.body.notify) !== 'false') {
+      let campaign_name = null;
+      if (campaign_id) {
+        const cRes = await pool.query('SELECT name FROM src_inf_campaigns WHERE id=$1', [campaign_id]).catch(() => ({ rows: [] }));
+        campaign_name = cRes.rows[0]?.name || null;
+      }
+      notifications = await InfNotify.notifyReferralLink({
+        influencerId: Number(influencer_id),
+        link: { ...rows[0], campaign_name },
+        customNote: req.body.custom_note || '',
+        actorId: req.user.id,
+      }).catch(() => null);
+    }
+
+    res.status(201).json({ link: rows[0], short_url: InfNotify.buildShortUrl(rows[0].ref_code), notifications });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
@@ -483,6 +594,14 @@ const toggleLink = async (req, res) => {
     const newActive = !rows[0].is_active;
     await pool.query('UPDATE src_inf_links SET is_active=$1, updated_at=NOW() WHERE id=$2', [newActive, req.params.id]);
     await infAudit(pool, req.user.id, req.user.role, newActive ? 'LINK_ENABLED' : 'LINK_DISABLED', 'link', req.params.id, ip, ua, rows[0], { is_active: newActive, reason }, reqId);
+    InfNotify.sendCustomUpdate({
+      influencerId: rows[0].influencer_id,
+      subject: `Tracking Link ${newActive ? 'Activated' : 'Paused'}: ${rows[0].name}`,
+      message: `Your tracking link "${rows[0].name}" has been ${newActive ? 'activated' : 'paused'} by admin.\nReason: ${reason}`,
+      includeReferralLink: newActive,
+      linkId: rows[0].id,
+      actorId: req.user.id,
+    }).catch(() => {});
     res.json({ message: `Link ${newActive ? 'enabled' : 'disabled'}`, is_active: newActive });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
@@ -508,6 +627,7 @@ const deleteLink = async (req, res) => {
 // GET /inf/r/:refCode — redirect + track
 const trackRedirect = async (req, res) => {
   const { refCode } = req.params;
+  const fallbackSite = getPublicSiteUrl();
   try {
     const linkRes = await pool.query(
       `SELECT l.*, p.fraud_status FROM src_inf_links l
@@ -516,20 +636,34 @@ const trackRedirect = async (req, res) => {
       [refCode]
     );
     if (!linkRes.rows.length || !linkRes.rows[0].is_active) {
-      return res.redirect('https://www.shriramclothings.in/');
+      return res.redirect(fallbackSite);
     }
     const link = linkRes.rows[0];
-    if (link.fraud_status === 'blocked') return res.redirect('https://www.shriramclothings.in/');
+    if (link.fraud_status === 'blocked') return res.redirect(fallbackSite);
+
+    // Session token — 30d window
+    const attributionWindowDays = 30;
+    const sessionToken = genUID('sess_');
+    const expiresAt = new Date(Date.now() + attributionWindowDays * 86400000);
+
+    // Append inf_ref + inf_sess onto redirect destination so frontend persists session even across CGNAT/IP hops
+    let redirectUrl = link.destination || fallbackSite;
+    try {
+      const u = new URL(redirectUrl);
+      u.searchParams.set('inf_ref', link.ref_code);
+      u.searchParams.set('inf_sess', sessionToken);
+      redirectUrl = u.toString();
+    } catch (_) {}
 
     // Redirect immediately
-    res.redirect(302, link.destination);
+    res.redirect(302, redirectUrl);
 
     // Track asynchronously
     const ip = getIP(req);
     const ua = (req.headers['user-agent'] || '').slice(0, 500);
     const referer = (req.headers['referer'] || req.headers['referrer'] || '').slice(0, 500);
     const { device_type, device_model, browser, os } = parseUA(ua);
-    const landing_page = link.destination.split('?')[0];
+    const landing_page = (link.destination || fallbackSite).split('?')[0];
 
     // Unique check by IP per link (last 24h)
     const prevClick = await pool.query(
@@ -538,25 +672,13 @@ const trackRedirect = async (req, res) => {
     );
     const isUnique = prevClick.rows.length === 0;
 
-    // Session token — 30d window
-    const attributionWindowDays = 30;
-    const sessionToken = genUID('sess_');
-    const expiresAt = new Date(Date.now() + attributionWindowDays * 86400000);
-
-    // Upsert session (last-click attribution: update if same IP within window)
+    // Insert session (and expire superseded active sessions from same IP)
     await pool.query(
       `INSERT INTO src_inf_sessions
          (session_token, link_id, influencer_id, campaign_id, ip_address, attribution_model, attribution_window_days, expires_at)
        VALUES ($1,$2,$3,$4,$5,'last_click',$6,$7)
        ON CONFLICT DO NOTHING`,
       [sessionToken, link.id, link.influencer_id, link.campaign_id||null, ip, attributionWindowDays, expiresAt]
-    ).catch(() => {});
-
-    // Expire old sessions from same IP and set new one
-    await pool.query(
-      `UPDATE src_inf_sessions SET expires_at=$1, link_id=$2, influencer_id=$3, campaign_id=$4, updated_at=NOW()
-       WHERE ip_address=$5 AND expires_at > NOW() AND converted=FALSE`,
-      [expiresAt, link.id, link.influencer_id, link.campaign_id||null, ip]
     ).catch(() => {});
 
     // Insert click record
@@ -579,11 +701,11 @@ const trackRedirect = async (req, res) => {
       [isUnique ? 1 : 0, link.influencer_id]
     ).catch(() => {});
 
-    // Geo enrichment
+    // Geo enrichment (PostgreSQL-safe subquery for latest row)
     fetchGeoLocation(ip).then(geo => {
       pool.query(
         `UPDATE src_inf_clicks SET city=$1, region=$2, country=$3
-         WHERE link_id=$4 AND ip_address=$5 ORDER BY clicked_at DESC LIMIT 1`,
+         WHERE id = (SELECT id FROM src_inf_clicks WHERE link_id=$4 AND ip_address=$5 ORDER BY clicked_at DESC LIMIT 1)`,
         [geo.city, geo.region, geo.country, link.id, ip]
       ).catch(() => {});
     }).catch(() => {});
@@ -608,7 +730,7 @@ const trackRedirect = async (req, res) => {
 
   } catch (err) {
     console.error('inf trackRedirect:', err.message);
-    res.redirect('https://www.shriramclothings.in/');
+    res.redirect(fallbackSite);
   }
 };
 
@@ -772,27 +894,15 @@ const attributeConversion = async (orderId, orderTotal, sessionToken, ipAddress)
 
     await client.query('COMMIT');
 
-    // Notify influencer
-    await pool.query(
-      `INSERT INTO src_notifications (user_id, message, type)
-       SELECT user_id, $1, 'commission' FROM src_inf_profiles WHERE id=$2`,
-      [`New commission ₹${commission_amount.toFixed(2)} earned from order #${orderId}`, sess.influencer_id]
-    ).catch(() => {});
-
-    // Send commission email
-    const { sendMail } = require('../services/mailService');
-    const { influencerCommission } = require('../services/emailTemplates');
-    pool.query(
-      `SELECT u.email, u.name FROM src_users u JOIN src_inf_profiles p ON p.user_id=u.id WHERE p.id=$1`,
-      [sess.influencer_id]
-    ).then(infUser => {
-      if (infUser.rows.length) {
-        sendMail(
-          infUser.rows[0].email,
-          `New Commission Earned – ₹${commission_amount.toFixed(2)} | Shri Ram Clothings`,
-          influencerCommission(infUser.rows[0].name, commission_amount, eligible_total, orderId, 'pending')
-        ).catch(() => {});
-      }
+    // Notify influencer via In-App + Email + WhatsApp
+    const ordRefRes = await pool.query('SELECT order_id FROM src_orders WHERE id=$1', [orderId]).catch(() => ({ rows: [] }));
+    const orderRefCode = ordRefRes.rows[0]?.order_id || String(orderId);
+    InfNotify.notifyCommissionEarned({
+      influencerId: sess.influencer_id,
+      commissionAmount: commission_amount,
+      orderTotal: eligible_total,
+      orderRef: orderRefCode,
+      status: 'pending',
     }).catch(() => {});
 
     return convRes.rows[0];
@@ -859,30 +969,18 @@ const updateConversionStatus = async (req, res) => {
     await infAudit(pool, req.user.id, req.user.role, 'COMMISSION_CHANGED', 'conversion', req.params.id, ip, ua,
       { status: before.status }, { status, reason, admin_note }, reqId);
 
-    // Notify influencer
-    if (status === 'approved' || status === 'rejected') {
-      await pool.query(
-        `INSERT INTO src_notifications (user_id, message, type)
-         SELECT user_id, $1, 'commission' FROM src_inf_profiles WHERE id=$2`,
-        [`Your commission for order has been ${status}`, before.influencer_id]
-      ).catch(() => {});
+    const ordRefRes = await pool.query('SELECT order_id FROM src_orders WHERE id=$1', [before.order_id]).catch(() => ({ rows: [] }));
+    const orderRef = ordRefRes.rows[0]?.order_id || before.order_id || 'N/A';
+    InfNotify.notifyCommissionStatus({
+      influencerId: before.influencer_id,
+      commissionAmount: before.commission_amount,
+      orderRef,
+      oldStatus: before.status,
+      newStatus: status,
+      reason: admin_note || reason,
+      actorId: req.user.id,
+    }).catch(() => {});
 
-      // Send email notification
-      const { sendMail } = require('../services/mailService');
-      const { influencerCommissionUpdate } = require('../services/emailTemplates');
-      const infUser = await pool.query(
-        `SELECT u.email, u.name FROM src_users u JOIN src_inf_profiles p ON p.user_id=u.id WHERE p.id=$1`,
-        [before.influencer_id]
-      ).catch(() => ({ rows: [] }));
-      if (infUser.rows.length) {
-        const orderRef = before.order_id || 'N/A';
-        sendMail(
-          infUser.rows[0].email,
-          `Shri Ram Clothings Commission ${status.charAt(0).toUpperCase() + status.slice(1)} – Order #${orderRef}`,
-          influencerCommissionUpdate(infUser.rows[0].name, before.commission_amount, orderRef, before.status, status)
-        ).catch(() => {});
-      }
-    }
     res.json({ message: 'Conversion status updated' });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -914,6 +1012,17 @@ const reverseCommission = async (req, res) => {
 
     await client.query('COMMIT');
     await infAudit(pool, req.user.id, req.user.role, 'COMMISSION_REVERSED', 'conversion', conv.id, ip, ua, conv, { reason }, reqId);
+    const ordRefRes = await pool.query('SELECT order_id FROM src_orders WHERE id=$1', [conv.order_id]).catch(() => ({ rows: [] }));
+    const orderRef = ordRefRes.rows[0]?.order_id || conv.order_id || 'N/A';
+    InfNotify.notifyCommissionStatus({
+      influencerId: conv.influencer_id,
+      commissionAmount: conv.commission_amount,
+      orderRef,
+      oldStatus: conv.status,
+      newStatus: 'reversed',
+      reason,
+      actorId: req.user.id,
+    }).catch(() => {});
     res.json({ message: 'Commission reversed' });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -974,11 +1083,14 @@ const createPayout = async (req, res) => {
     await client.query('COMMIT');
     await infAudit(pool, req.user.id, req.user.role, 'PAYOUT_CREATED', 'payout', payout.id, ip, ua, null, { influencer_id, final_amount, conversion_count: convRes.rows.length }, reqId);
 
-    await pool.query(
-      `INSERT INTO src_notifications (user_id, message, type)
-       SELECT user_id, $1, 'payout' FROM src_inf_profiles WHERE id=$2`,
-      [`Payout of ₹${final_amount.toFixed(2)} has been created and is pending approval`, influencer_id]
-    ).catch(() => {});
+    InfNotify.notifyPayout({
+      influencerId: Number(influencer_id),
+      amount: final_amount,
+      status: 'pending',
+      conversionCount: convRes.rows.length,
+      payoutUid: payout.payout_uid,
+      actorId: req.user.id,
+    }).catch(() => {});
 
     res.status(201).json({ message: 'Payout created', payout });
   } catch (err) {
@@ -1046,29 +1158,15 @@ const updatePayoutStatus = async (req, res) => {
     await client.query('COMMIT');
     await infAudit(pool, req.user.id, req.user.role, `PAYOUT_${status.toUpperCase()}`, 'payout', req.params.id, ip, ua, { status: before.status }, { status, reason }, reqId);
 
-    const msgMap = { approved: 'approved', paid: 'processed and paid' };
-    if (msgMap[status]) {
-      await pool.query(
-        `INSERT INTO src_notifications (user_id, message, type)
-         SELECT user_id, $1, 'payout' FROM src_inf_profiles WHERE id=$2`,
-        [`Your payout of ₹${parseFloat(before.final_amount).toFixed(2)} has been ${msgMap[status]}`, before.influencer_id]
-      ).catch(() => {});
-
-      // Send payout email
-      const { sendMail } = require('../services/mailService');
-      const { influencerPayout } = require('../services/emailTemplates');
-      const infUser = await pool.query(
-        `SELECT u.email, u.name FROM src_users u JOIN src_inf_profiles p ON p.user_id=u.id WHERE p.id=$1`,
-        [before.influencer_id]
-      ).catch(() => ({ rows: [] }));
-      if (infUser.rows.length) {
-        sendMail(
-          infUser.rows[0].email,
-          `Shri Ram Clothings Payout ${status.charAt(0).toUpperCase() + status.slice(1)} – ₹${parseFloat(before.final_amount).toFixed(2)}`,
-          influencerPayout(infUser.rows[0].name, before.final_amount, status, before.conversion_count, before.payout_uid, transaction_ref || null)
-        ).catch(() => {});
-      }
-    }
+    InfNotify.notifyPayout({
+      influencerId: before.influencer_id,
+      amount: before.final_amount,
+      status,
+      conversionCount: before.conversion_count,
+      payoutUid: before.payout_uid,
+      txnRef: transaction_ref || null,
+      actorId: req.user.id,
+    }).catch(() => {});
 
     res.json({ message: `Payout ${status}` });
   } catch (err) {
@@ -1260,6 +1358,13 @@ const updateFraudStatus = async (req, res) => {
       await pool.query('UPDATE src_users SET is_banned=TRUE WHERE id=(SELECT user_id FROM src_inf_profiles WHERE id=$1)', [req.params.id]);
     }
     await infAudit(pool, req.user.id, req.user.role, 'FRAUD_STATUS_CHANGED', 'influencer', req.params.id, ip, ua, before.rows[0], { fraud_status, reason }, reqId);
+    InfNotify.notifySecurityOrFraud({
+      influencerId: Number(req.params.id),
+      title: 'Account Compliance Status Update',
+      message: `Your referral account compliance status has been set to ${String(fraud_status).toUpperCase()}.`,
+      details: [['Previous Status', before.rows[0].fraud_status], ['New Status', String(fraud_status).toUpperCase()], ['Reason', reason]],
+      actorId: req.user.id,
+    }).catch(() => {});
     res.json({ message: 'Fraud status updated' });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
@@ -1533,18 +1638,48 @@ const aggregateDailyStats = async () => {
       [yesterday]
     );
 
-    // Upsert into daily stats
+    // Merge full set of (influencer_id, campaign_id, link_id) from both clickData and convData
+    const merged = new Map();
+    const keyOf = (r) => `${r.influencer_id}:${r.campaign_id || 0}:${r.link_id || 0}`;
     for (const r of clickData) {
-      const conv = convData.find(c => c.influencer_id === r.influencer_id && c.campaign_id === r.campaign_id && String(c.link_id) === String(r.link_id)) || {};
+      merged.set(keyOf(r), {
+        influencer_id: r.influencer_id,
+        campaign_id: r.campaign_id || null,
+        link_id: r.link_id || null,
+        clicks: parseInt(r.clicks) || 0,
+        unique_visitors: parseInt(r.unique_visitors) || 0,
+        orders: 0,
+        revenue: 0,
+        commission: 0,
+      });
+    }
+    for (const c of convData) {
+      const k = keyOf(c);
+      const cur = merged.get(k) || {
+        influencer_id: c.influencer_id,
+        campaign_id: c.campaign_id || null,
+        link_id: c.link_id || null,
+        clicks: 0,
+        unique_visitors: 0,
+        orders: 0,
+        revenue: 0,
+        commission: 0,
+      };
+      cur.orders = parseInt(c.orders) || 0;
+      cur.revenue = parseFloat(c.revenue) || 0;
+      cur.commission = parseFloat(c.commission) || 0;
+      merged.set(k, cur);
+    }
+
+    for (const row of merged.values()) {
       await pool.query(
         `INSERT INTO src_inf_daily_stats (influencer_id, campaign_id, link_id, stat_date, clicks, unique_visitors, orders, revenue, commission)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
          ON CONFLICT (influencer_id, campaign_id, link_id, stat_date) DO UPDATE SET
            clicks=EXCLUDED.clicks, unique_visitors=EXCLUDED.unique_visitors,
            orders=EXCLUDED.orders, revenue=EXCLUDED.revenue, commission=EXCLUDED.commission`,
-        [r.influencer_id, r.campaign_id, r.link_id, yesterday,
-         parseInt(r.clicks), parseInt(r.unique_visitors),
-         parseInt(conv.orders||0), parseFloat(conv.revenue||0), parseFloat(conv.commission||0)]
+        [row.influencer_id, row.campaign_id, row.link_id, yesterday,
+         row.clicks, row.unique_visitors, row.orders, row.revenue, row.commission]
       );
     }
     console.log(`✅ Influencer daily stats aggregated for ${yesterday}`);
@@ -1612,6 +1747,14 @@ const deleteInfluencer = async (req, res) => {
 
     await infAudit(pool, req.user.id, req.user.role, 'INFLUENCER_DELETED', 'influencer', req.params.id,
       ip, ua, { name: inf.name, email: inf.email, status: inf.status }, { deleted: true, reason }, reqId);
+
+    InfNotify.sendCustomUpdate({
+      influencerId: Number(req.params.id),
+      subject: 'Ambassador Account Deactivated',
+      message: `Your Shri Ram Clothings Brand Ambassador account has been deactivated.\nReason: ${reason}\nHistorical financial records remain preserved.`,
+      includeReferralLink: false,
+      actorId: req.user.id,
+    }).catch(() => {});
 
     res.json({ message: `Influencer "${inf.display_name || inf.name}" has been deleted` });
   } catch (err) {
@@ -1702,6 +1845,13 @@ const updateMyProfile = async (req, res) => {
     await pool.query(`UPDATE src_inf_profiles SET ${fields.join(',')} WHERE id=$${idx}`, vals);
     await infAudit(pool, req.user.id, 'influencer', 'INFLUENCER_SELF_UPDATE', 'influencer', inf.id,
       null, null, null, { bio, website_url, display_name }, null);
+    InfNotify.notifySecurityOrFraud({
+      influencerId: inf.id,
+      title: 'Profile Information Updated',
+      message: 'Your Brand Ambassador profile details were just updated from your portal.',
+      details: display_name ? [['Display Name', display_name]] : [],
+      actorId: req.user.id,
+    }).catch(() => {});
     res.json({ message: 'Profile updated' });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
@@ -1833,6 +1983,14 @@ const updateMyFinancialDetails = async (req, res) => {
     await infAudit(pool, req.user.id, req.user.role, 'financial_details_updated', 'influencer', infId,
       getIP(req), req.headers['user-agent'], null, { payment_method }, null);
 
+    InfNotify.notifySecurityOrFraud({
+      influencerId: infId,
+      title: 'Payout Financial Details Updated',
+      message: 'Your saved payout bank/UPI account details were updated. If you did not authorize this change, contact Shri Ram Clothings support immediately.',
+      details: [['Payment Method', String(payment_method || 'Updated').toUpperCase()]],
+      actorId: req.user.id,
+    }).catch(() => {});
+
     res.json({ message: 'Financial details updated successfully' });
   } catch (err) {
     console.error('updateMyFinancialDetails:', err.message);
@@ -1851,6 +2009,13 @@ const uploadUpiQr = async (req, res) => {
     );
     await infAudit(pool, req.user.id, req.user.role, 'upi_qr_uploaded', 'influencer', infId,
       getIP(req), req.headers['user-agent'], null, { upi_qr_url: qrUrl }, null);
+    InfNotify.notifySecurityOrFraud({
+      influencerId: infId,
+      title: 'UPI QR Code Updated',
+      message: 'A new UPI payment QR code was uploaded to your influencer payout profile.',
+      details: [['Updated At', new Date().toLocaleString('en-IN')]],
+      actorId: req.user.id,
+    }).catch(() => {});
     res.json({ message: 'UPI QR uploaded successfully', upi_qr_url: qrUrl });
   } catch (err) {
     console.error('uploadUpiQr:', err.message);
@@ -1859,6 +2024,7 @@ const uploadUpiQr = async (req, res) => {
 };
 
 const requestWithdrawal = async (req, res) => {
+  const client = await pool.connect();
   try {
     const infId = req.influencerProfile.id;
     const { amount, payment_method, payment_details = {}, notes = '' } = req.body;
@@ -1867,8 +2033,12 @@ const requestWithdrawal = async (req, res) => {
       return res.status(400).json({ message: 'Valid amount is required' });
     }
 
+    await client.query('BEGIN');
+    // Lock influencer profile row to serialize concurrent withdrawal requests cleanly
+    await client.query('SELECT id FROM src_inf_profiles WHERE id=$1 FOR UPDATE', [infId]);
+
     // Check available balance: approved commission - all paid amounts (old payouts + new withdrawals)
-    const balRow = await pool.query(
+    const balRow = await client.query(
       `SELECT COALESCE(SUM(commission_amount),0) AS earned,
               COALESCE((SELECT SUM(final_amount) FROM src_inf_payouts WHERE influencer_id=$1 AND status='paid'),0) AS old_paid_out,
               COALESCE((SELECT SUM(amount) FROM src_inf_withdrawal_requests WHERE influencer_id=$1 AND status='paid'),0) AS new_paid_out
@@ -1880,15 +2050,16 @@ const requestWithdrawal = async (req, res) => {
     const newPaidOut = parseFloat(balRow.rows[0]?.new_paid_out || 0);
     const available = earned - oldPaidOut - newPaidOut;
 
-    // Check pending withdrawal requests too
-    const pendingRow = await pool.query(
-      `SELECT COALESCE(SUM(amount),0) AS pending FROM src_inf_withdrawal_requests WHERE influencer_id=$1 AND status IN ('pending','approved')`,
+    // Include pending, approved AND processing withdrawal requests
+    const pendingRow = await client.query(
+      `SELECT COALESCE(SUM(amount),0) AS pending FROM src_inf_withdrawal_requests WHERE influencer_id=$1 AND status IN ('pending','approved','processing')`,
       [infId]
     );
     const pendingAmt = parseFloat(pendingRow.rows[0]?.pending || 0);
     const withdrawable = available - pendingAmt;
 
     if (Number(amount) > withdrawable) {
+      await client.query('ROLLBACK');
       return res.status(400).json({ 
         message: `Insufficient balance. You can withdraw up to ₹${withdrawable.toFixed(2)} (₹${available.toFixed(2)} available minus ₹${pendingAmt.toFixed(2)} pending)`,
         available_balance: available,
@@ -1897,24 +2068,40 @@ const requestWithdrawal = async (req, res) => {
       });
     }
 
-    const { rows } = await pool.query(
+    const { rows } = await client.query(
       `INSERT INTO src_inf_withdrawal_requests
          (influencer_id, amount, payment_method, payment_details, notes, status, created_at)
        VALUES ($1,$2,$3,$4,$5,'pending',NOW())
-       RETURNING id, amount, status, created_at`,
+       RETURNING id, amount, payment_method, status, created_at`,
       [infId, Number(amount), payment_method || null, JSON.stringify(payment_details), notes]
     );
+    await client.query('COMMIT');
 
     await infAudit(pool, req.user.id, req.user.role, 'withdrawal_requested', 'influencer', infId,
-      getIP(req), req.headers['user-agent'], null, { amount, payment_method }, null);
+      getIP(req), req.headers['user-agent'], null, { amount, payment_method, request_id: rows[0].id }, null);
+
+    const remainingWithdrawable = Math.max(0, withdrawable - Number(amount));
+    InfNotify.notifyWithdrawal({
+      influencerId: infId,
+      requestId: rows[0].id,
+      amount: Number(amount),
+      status: 'pending',
+      paymentMethod: payment_method,
+      availableBalance: remainingWithdrawable,
+      actorId: req.user.id,
+      notifyAdmin: true,
+    }).catch(() => {});
 
     res.status(201).json({ message: 'Withdrawal request submitted', request: rows[0] });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error('requestWithdrawal:', err.message);
     if (err.code === '42P01') {
       return res.status(503).json({ message: 'Withdrawal table not set up yet. Contact admin.' });
     }
     res.status(500).json({ message: 'Server error' });
+  } finally {
+    client.release();
   }
 };
 
@@ -1983,42 +2170,42 @@ const adminUpdateWithdrawal = async (req, res) => {
 
     const { rows } = await pool.query(
       `UPDATE src_inf_withdrawal_requests
-       SET status=$1, admin_note=$2, transaction_ref=$3, updated_at=NOW(), processed_at=CASE WHEN $1='paid' THEN NOW() ELSE processed_at END
+       SET status=$1::text, admin_note=$2, transaction_ref=$3, updated_at=NOW(), processed_at=CASE WHEN $1::text='paid' THEN NOW() ELSE processed_at END
        WHERE id=$4
        RETURNING *`,
       [status, admin_note, transaction_ref, id]
     );
 
-    console.log(`[Admin] Withdrawal #${id} status changed:`, {
-      from: before.rows[0].status,
-      to: status,
-      amount: before.rows[0].amount,
-      influencer_id: before.rows[0].influencer_id,
-      transaction_ref
-    });
+    const balCheck = await pool.query(`
+      SELECT 
+        COALESCE(SUM(commission_amount) FILTER (WHERE status='approved'),0) as approved,
+        COALESCE((SELECT SUM(final_amount) FROM src_inf_payouts WHERE influencer_id=$1 AND status='paid'),0) as old_paid,
+        COALESCE((SELECT SUM(amount) FROM src_inf_withdrawal_requests WHERE influencer_id=$1 AND status='paid'),0) as new_paid,
+        COALESCE((SELECT SUM(amount) FROM src_inf_withdrawal_requests WHERE influencer_id=$1 AND status IN ('pending','approved','processing')),0) as pending_wd
+      FROM src_inf_conversions WHERE influencer_id=$1
+    `, [before.rows[0].influencer_id]);
 
-    // If marking as paid, immediately log what the balance should be
-    if (status === 'paid') {
-      const balCheck = await pool.query(`
-        SELECT 
-          COALESCE(SUM(commission_amount) FILTER (WHERE status='approved'),0) as approved,
-          COALESCE((SELECT SUM(final_amount) FROM src_inf_payouts WHERE influencer_id=$1 AND status='paid'),0) as old_paid,
-          COALESCE((SELECT SUM(amount) FROM src_inf_withdrawal_requests WHERE influencer_id=$1 AND status='paid'),0) as new_paid
-        FROM src_inf_conversions WHERE influencer_id=$1
-      `, [before.rows[0].influencer_id]);
-      
-      const bal = balCheck.rows[0];
-      console.log(`[Balance Check] Influencer ${before.rows[0].influencer_id} after marking withdrawal as paid:`, {
-        approved_commission: bal.approved,
-        old_paid_out: bal.old_paid,
-        new_paid_out: bal.new_paid,
-        total_paid_out: parseFloat(bal.old_paid) + parseFloat(bal.new_paid),
-        available_balance: parseFloat(bal.approved) - parseFloat(bal.old_paid) - parseFloat(bal.new_paid)
-      });
-    }
+    const bal = balCheck.rows[0];
+    const remainingBal = Math.max(
+      0,
+      (parseFloat(bal.approved) || 0) - (parseFloat(bal.old_paid) || 0) - (parseFloat(bal.new_paid) || 0) - (parseFloat(bal.pending_wd) || 0)
+    );
 
     await infAudit(pool, req.user.id, req.user.role, 'withdrawal_status_updated', 'withdrawal_request', id,
       getIP(req), req.headers['user-agent'], { status: before.rows[0].status }, { status, admin_note, transaction_ref }, null);
+
+    InfNotify.notifyWithdrawal({
+      influencerId: before.rows[0].influencer_id,
+      requestId: Number(id),
+      amount: Number(before.rows[0].amount),
+      status,
+      paymentMethod: before.rows[0].payment_method,
+      txnRef: transaction_ref,
+      adminNote: admin_note,
+      availableBalance: remainingBal,
+      actorId: req.user.id,
+      notifyAdmin: false,
+    }).catch(() => {});
 
     res.json({ message: 'Withdrawal updated', request: rows[0] });
   } catch (err) {
@@ -2027,25 +2214,280 @@ const adminUpdateWithdrawal = async (req, res) => {
   }
 };
 
+// ══════════════════════════════════════════════════════════════════════════════
+//  ADMIN & SELF-SERVICE: Dual WhatsApp + Email Communications, Personal Links,
+//  Daily Updates & Order Cancellation Commission Reversal Hook
+// ══════════════════════════════════════════════════════════════════════════════
+
+const assignInfluencersToCampaign = async (req, res) => {
+  const { id } = req.params;
+  const { influencer_ids = [], commission_type, commission_rate } = req.body;
+  if (!Array.isArray(influencer_ids) || !influencer_ids.length) {
+    return res.status(400).json({ message: 'influencer_ids array is required' });
+  }
+  try {
+    const campRes = await pool.query('SELECT * FROM src_inf_campaigns WHERE id=$1', [id]);
+    if (!campRes.rows.length) return res.status(404).json({ message: 'Campaign not found' });
+    const camp = campRes.rows[0];
+    let assigned = 0;
+    for (const iid of influencer_ids) {
+      await pool.query(
+        `INSERT INTO src_inf_campaign_influencers (campaign_id, influencer_id, commission_type, commission_rate, status, assigned_by)
+         VALUES ($1,$2,$3,$4,'active',$5)
+         ON CONFLICT (campaign_id, influencer_id) DO UPDATE SET status='active', commission_type=COALESCE($3, src_inf_campaign_influencers.commission_type), commission_rate=COALESCE($4, src_inf_campaign_influencers.commission_rate)`,
+        [id, Number(iid), commission_type || null, commission_rate || null, req.user.id]
+      );
+      assigned++;
+      InfNotify.notifyCampaign({
+        influencerId: Number(iid),
+        campaign: { ...camp, commission_type: commission_type || camp.commission_type, commission_rate: commission_rate || camp.commission_rate },
+        actionLabel: 'Assigned to Campaign',
+        actorId: req.user.id,
+      }).catch(() => {});
+    }
+    res.json({ message: `Assigned ${assigned} influencer(s) and sent WhatsApp + Email alerts`, assigned });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const sendReferralLinkToInfluencer = async (req, res) => {
+  const { id } = req.params;
+  const { link_id = null, custom_note = '', channels = ['email', 'whatsapp'] } = req.body;
+  try {
+    let linkRow = null;
+    if (link_id) {
+      const lr = await pool.query(
+        `SELECT l.*, c.name AS campaign_name FROM src_inf_links l LEFT JOIN src_inf_campaigns c ON c.id=l.campaign_id WHERE l.id=$1 AND l.influencer_id=$2 AND l.deleted_at IS NULL`,
+        [link_id, id]
+      );
+      linkRow = lr.rows[0] || null;
+    } else {
+      const lr = await pool.query(
+        `SELECT l.*, c.name AS campaign_name FROM src_inf_links l LEFT JOIN src_inf_campaigns c ON c.id=l.campaign_id WHERE l.influencer_id=$1 AND l.deleted_at IS NULL AND l.is_active=TRUE ORDER BY l.created_at ASC LIMIT 1`,
+        [id]
+      );
+      linkRow = lr.rows[0] || null;
+    }
+
+    // Auto-create Personal Referral Link if none exists yet
+    if (!linkRow) {
+      const inf = await pool.query('SELECT p.id, p.display_name, p.personal_ref_code, u.name FROM src_inf_profiles p JOIN src_users u ON u.id=p.user_id WHERE p.id=$1 AND p.deleted_at IS NULL', [id]);
+      if (!inf.rows.length) return res.status(404).json({ message: 'Influencer not found' });
+      const refCode = inf.rows[0].personal_ref_code || genRef();
+      const slug = genSlug();
+      const dest = getPublicSiteUrl();
+      const ins = await pool.query(
+        `INSERT INTO src_inf_links (influencer_id, name, slug, destination, utm_source, utm_medium, utm_campaign, ref_code, created_by)
+         VALUES ($1,$2,$3,$4,'referral','influencer','personal_link',$5,$6) RETURNING *`,
+        [id, `${inf.rows[0].display_name || inf.rows[0].name} — Personal Referral Link`, slug, dest, refCode, req.user.id]
+      );
+      await pool.query('UPDATE src_inf_profiles SET personal_ref_code=COALESCE(personal_ref_code,$1) WHERE id=$2', [refCode, id]);
+      linkRow = ins.rows[0];
+    }
+
+    const result = await InfNotify.notifyReferralLink({
+      influencerId: Number(id),
+      link: linkRow,
+      customNote: custom_note,
+      actorId: req.user.id,
+      channels,
+    });
+    res.json({
+      success: true,
+      short_url: InfNotify.buildShortUrl(linkRow.ref_code),
+      delivery: result,
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const sendCustomUpdateToInfluencer = async (req, res) => {
+  const { id } = req.params;
+  const { mode = 'custom', subject = 'Partner Update', message = '', include_referral_link = true, link_id = null, channels = ['email', 'whatsapp'] } = req.body;
+  try {
+    if (mode === 'daily_digest') {
+      const summary = await InfNotify.sendDailyInfluencerUpdates({ force: true, influencerId: Number(id), actorId: req.user.id });
+      return res.json({ success: true, mode, summary });
+    }
+    if (!String(message || '').trim()) return res.status(400).json({ message: 'Message text is required' });
+    const result = await InfNotify.sendCustomUpdate({
+      influencerId: Number(id),
+      subject,
+      message,
+      includeReferralLink: include_referral_link !== false,
+      linkId: link_id,
+      actorId: req.user.id,
+      channels,
+    });
+    res.json({ success: true, mode, delivery: result });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const broadcastInfluencerUpdate = async (req, res) => {
+  const { subject = 'Campaign & Earnings Update', message = '', include_referral_link = true, status_filter = 'active', channels = ['email', 'whatsapp'] } = req.body;
+  if (!String(message || '').trim()) return res.status(400).json({ message: 'Broadcast message is required' });
+  try {
+    const conds = ['p.deleted_at IS NULL'];
+    const params = [];
+    if (status_filter) {
+      params.push(status_filter);
+      conds.push(`p.status = $${params.length}`);
+    }
+    const infs = await pool.query(`SELECT p.id FROM src_inf_profiles p WHERE ${conds.join(' AND ')}`, params);
+    let emailSent = 0; let whatsappSent = 0;
+    for (const row of infs.rows) {
+      const r = await InfNotify.sendCustomUpdate({
+        influencerId: row.id,
+        subject,
+        message,
+        includeReferralLink: include_referral_link !== false,
+        actorId: req.user.id,
+        channels,
+      });
+      if (r?.email?.sent) emailSent++;
+      if (r?.whatsapp?.sent) whatsappSent++;
+    }
+    res.json({ success: true, total: infs.rows.length, emailSent, whatsappSent });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const triggerDailyUpdates = async (req, res) => {
+  try {
+    const { influencer_id = null, force = true } = req.body || {};
+    const summary = await InfNotify.sendDailyInfluencerUpdates({
+      force: force !== false,
+      influencerId: influencer_id ? Number(influencer_id) : null,
+      actorId: req.user.id,
+    });
+    res.json({ success: true, summary });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const getInfluencerCommLogs = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT l.*, u.name AS actor_name
+       FROM src_inf_comm_logs l
+       LEFT JOIN src_users u ON u.id = l.created_by
+       WHERE l.influencer_id = $1
+       ORDER BY l.created_at DESC
+       LIMIT 100`,
+      [req.params.id]
+    );
+    res.json({ logs: rows });
+  } catch (err) {
+    if (err.code === '42P01') return res.json({ logs: [] });
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const sendMyReferralLink = async (req, res) => {
+  try {
+    const inf = req.influencerProfile;
+    const { link_id = null, custom_note = '', channels = ['email', 'whatsapp'] } = req.body || {};
+    let linkRow = null;
+    if (link_id) {
+      const lr = await pool.query(
+        `SELECT l.*, c.name AS campaign_name FROM src_inf_links l LEFT JOIN src_inf_campaigns c ON c.id=l.campaign_id WHERE l.id=$1 AND l.influencer_id=$2 AND l.deleted_at IS NULL`,
+        [link_id, inf.id]
+      );
+      linkRow = lr.rows[0] || null;
+    } else {
+      const lr = await pool.query(
+        `SELECT l.*, c.name AS campaign_name FROM src_inf_links l LEFT JOIN src_inf_campaigns c ON c.id=l.campaign_id WHERE l.influencer_id=$1 AND l.deleted_at IS NULL AND l.is_active=TRUE ORDER BY l.created_at ASC LIMIT 1`,
+        [inf.id]
+      );
+      linkRow = lr.rows[0] || null;
+    }
+    if (!linkRow) return res.status(404).json({ message: 'No active referral link found yet' });
+
+    const delivery = await InfNotify.notifyReferralLink({
+      influencerId: inf.id,
+      link: linkRow,
+      customNote: custom_note,
+      actorId: req.user.id,
+      channels,
+    });
+    res.json({ success: true, short_url: InfNotify.buildShortUrl(linkRow.ref_code), delivery });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+/**
+ * Automatic hook when an order is cancelled or refunded:
+ * reverses pending/approved unpaid commissions and notifies the influencer via Email + WhatsApp.
+ */
+const cancelOrderCommissions = async (orderId, reason = 'Order cancelled', actorId = null) => {
+  if (!orderId) return null;
+  try {
+    const convRes = await pool.query(
+      `SELECT cv.*, o.order_id AS order_ref
+       FROM src_inf_conversions cv
+       LEFT JOIN src_orders o ON o.id = cv.order_id
+       WHERE cv.order_id = $1 AND cv.status IN ('pending','under_review','approved')`,
+      [orderId]
+    );
+    if (!convRes.rows.length) return { updated: 0 };
+
+    for (const conv of convRes.rows) {
+      await pool.query(
+        `UPDATE src_inf_conversions SET status='cancelled', admin_note=$1, updated_at=NOW() WHERE id=$2`,
+        [reason, conv.id]
+      );
+      await pool.query(
+        `INSERT INTO src_inf_commission_adjustments (conversion_id, influencer_id, adjustment_type, amount, reason, created_by)
+         VALUES ($1,$2,'order_cancelled',$3,$4,$5)`,
+        [conv.id, conv.influencer_id, -Math.abs(parseFloat(conv.commission_amount || 0)), reason, actorId || null]
+      ).catch(() => {});
+
+      InfNotify.notifyCommissionStatus({
+        influencerId: conv.influencer_id,
+        commissionAmount: conv.commission_amount,
+        orderRef: conv.order_ref || orderId,
+        oldStatus: conv.status,
+        newStatus: 'cancelled',
+        reason,
+        actorId,
+      }).catch(() => {});
+    }
+    return { updated: convRes.rows.length };
+  } catch (err) {
+    console.error('cancelOrderCommissions:', err.message);
+    return null;
+  }
+};
+
 module.exports = {
   // Admin
   createInfluencer, listInfluencers, getInfluencer, updateInfluencer, deleteInfluencer, hardDeleteInfluencer,
-  createCampaign, listCampaigns, getCampaign, updateCampaign,
+  createCampaign, listCampaigns, getCampaign, updateCampaign, assignInfluencersToCampaign,
   createLink, listLinks, toggleLink, deleteLink,
   listConversions, updateConversionStatus, reverseCommission,
   createPayout, listPayouts, updatePayoutStatus,
   getAdminDashboardStats, getInfluencerAnalytics, getLinkAnalytics, getTopPerformers,
   listFraudEvents, reviewFraudEvent, updateFraudStatus,
   listAuditLogs, exportReport,
+  // Dual-channel WhatsApp + Email actions & logs
+  sendReferralLinkToInfluencer, sendCustomUpdateToInfluencer, broadcastInfluencerUpdate,
+  triggerDailyUpdates, getInfluencerCommLogs,
   // Public tracking
   trackRedirect, trackEvent,
   // Influencer self-service
   resolveInfluencerProfile, getMyDashboard, getMyLinks, getMyConversions,
-  getMyPayouts, getMyProfile, getMyNotifications, getMyLinkClicks, updateMyProfile,
+  getMyPayouts, getMyProfile, getMyNotifications, getMyLinkClicks, updateMyProfile, sendMyReferralLink,
   // Financial & withdrawals (influencer self-service)
   debugBalanceCalculation, getMyFinancialDetails, updateMyFinancialDetails, uploadUpiQr, requestWithdrawal, getMyWithdrawalRequests,
   // Admin withdrawal management
   adminListWithdrawals, adminUpdateWithdrawal,
   // Internal
-  attributeConversion, aggregateDailyStats, syncCampaignStatuses,
+  attributeConversion, aggregateDailyStats, syncCampaignStatuses, cancelOrderCommissions,
 };

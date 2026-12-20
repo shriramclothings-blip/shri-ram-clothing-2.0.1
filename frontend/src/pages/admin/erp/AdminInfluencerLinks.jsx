@@ -137,6 +137,7 @@ export default function AdminInfluencerLinks() {
                       </td>
                       <td style={{ padding:'11px 14px' }}>
                         <div style={{ display:'flex', gap:5 }}>
+                          <button onClick={() => handleSendLink(l)} title="Send Referral Link via WhatsApp & Email" style={{ width:28, height:28, borderRadius:7, border:'1.5px solid #86efac', background:'#f0fdf4', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}><Send size={12} color="#15803d"/></button>
                           <button onClick={() => setAnalytics(l)} title="Analytics" style={{ width:28, height:28, borderRadius:7, border:'1.5px solid #e5e7eb', background:'#f9fafb', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}><BarChart2 size={12} color="#374151"/></button>
                           <button onClick={() => handleToggle(l)} title={l.is_active?'Disable':'Enable'} style={{ width:28, height:28, borderRadius:7, border:'1.5px solid #e5e7eb', background:l.is_active?'#fef9c3':'#f0fdf4', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}>
                             {l.is_active ? <ToggleRight size={12} color="#854d0e"/> : <ToggleLeft size={12} color="#15803d"/>}
@@ -160,7 +161,7 @@ export default function AdminInfluencerLinks() {
 }
 
 function CreateLinkModal({ influencers, campaigns, onClose, onDone }) {
-  const [form, setForm] = useState({ influencer_id:'', campaign_id:'', name:'', destination:'https://www.shriramclothings.in/', utm_source:'instagram', utm_medium:'influencer', utm_campaign:'', utm_content:'', utm_term:'' });
+  const [form, setForm] = useState({ influencer_id:'', campaign_id:'', name:'', destination:'https://www.shriramclothings.in/', utm_source:'instagram', utm_medium:'influencer', utm_campaign:'', utm_content:'', utm_term:'', notify: true, custom_note: '' });
   const [sub, setSub] = useState(false);
   const set = (k,v) => setForm(f=>({...f,[k]:v}));
 
@@ -218,6 +219,15 @@ function CreateLinkModal({ influencers, campaigns, onClose, onDone }) {
                 </div>
               ))}
             </div>
+          </div>
+          <div style={{ background:'#f9fafb', borderRadius:10, padding:'12px 14px' }}>
+            <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:12, fontWeight:600, color:'#15803d', cursor:'pointer' }}>
+              <input type="checkbox" checked={form.notify !== false} onChange={e => set('notify', e.target.checked)} />
+              Automatically send this link to influencer via WhatsApp & Email
+            </label>
+            {form.notify !== false && (
+              <input value={form.custom_note} onChange={e => set('custom_note', e.target.value)} placeholder="Optional welcome note with link…" style={inp({ marginTop:8, fontSize:12 })} />
+            )}
           </div>
           <div style={{ display:'flex', gap:10, paddingTop:4 }}>
             <button type="submit" disabled={sub} style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'9px 20px', borderRadius:9, border:'none', background:'#1a1a18', color:'#fff', fontSize:13, fontWeight:600, cursor:'pointer', opacity:sub?0.7:1 }}>

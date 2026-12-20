@@ -1254,15 +1254,17 @@ const initDB = async () => {
 
     // G��G�� Migrate src_users role CHECK constraint to include all ERP roles G��G��G��G��G��G��
     // Drop old constraint and recreate with full role list (idempotent via catch)
-    await client.query(`ALTER TABLE src_users DROP CONSTRAINT IF EXISTS src_users_role_check`).catch(() => {});
+    await client.query(`ALTER TABLE src_users DROP CONSTRAINT IF EXISTS src_users_role_check`).catch((e) => console.warn('role_check drop warn:', e.message));
     await client.query(`
       ALTER TABLE src_users ADD CONSTRAINT src_users_role_check
         CHECK (role IN (
           'user','seller','admin','super_admin',
           'business_owner','store_admin','store_manager',
-          'cashier','warehouse_manager','accountant','employee'
+          'cashier','warehouse_manager','accountant','employee',
+          'influencer','warehouse_staff','shipment_manager',
+          'support_staff','returns_staff','staff','manager','auditor'
         ))
-    `).catch(() => {});
+    `).catch((e) => console.warn('role_check add warn:', e.message));
 
     // G��G�� Migrate ERP customer table columns G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��G��
     await client.query(`
@@ -1844,16 +1846,17 @@ const initDB = async () => {
     // ═══════════════════════════════════════════════════════════════════════
 
     // 3a. Add 'influencer' to the users role CHECK constraint
-    await client.query(`ALTER TABLE src_users DROP CONSTRAINT IF EXISTS src_users_role_check`).catch(() => {});
+    await client.query(`ALTER TABLE src_users DROP CONSTRAINT IF EXISTS src_users_role_check`).catch((e) => console.warn('role_check drop warn:', e.message));
     await client.query(`
       ALTER TABLE src_users ADD CONSTRAINT src_users_role_check
         CHECK (role IN (
           'user','seller','admin','super_admin',
           'business_owner','store_admin','store_manager',
           'cashier','warehouse_manager','accountant','employee',
-          'influencer'
+          'influencer','warehouse_staff','shipment_manager',
+          'support_staff','returns_staff','staff','manager','auditor'
         ))
-    `).catch(() => {});
+    `).catch((e) => console.warn('role_check add warn:', e.message));
 
     // 3b. Influencer profiles (extended info beyond src_users)
     await client.query(`
@@ -2463,17 +2466,18 @@ const initDB = async () => {
       ON CONFLICT DO NOTHING;
     `);
 
-    // 4i. Update role CHECK to keep 'seller' in the list (belt-and-suspenders)
-    await client.query(`ALTER TABLE src_users DROP CONSTRAINT IF EXISTS src_users_role_check`).catch(() => {});
+    // 4i. Update role CHECK to keep all roles in the list (belt-and-suspenders)
+    await client.query(`ALTER TABLE src_users DROP CONSTRAINT IF EXISTS src_users_role_check`).catch((e) => console.warn('role_check drop warn:', e.message));
     await client.query(`
       ALTER TABLE src_users ADD CONSTRAINT src_users_role_check
         CHECK (role IN (
           'user','seller','admin','super_admin',
           'business_owner','store_admin','store_manager',
           'cashier','warehouse_manager','accountant','employee',
-          'influencer'
+          'influencer','warehouse_staff','shipment_manager',
+          'support_staff','returns_staff','staff','manager','auditor'
         ))
-    `).catch(() => {});
+    `).catch((e) => console.warn('role_check add warn:', e.message));
 
     // 4j. Add updated_at to src_products if missing (used by seller product sync)
     await client.query(`

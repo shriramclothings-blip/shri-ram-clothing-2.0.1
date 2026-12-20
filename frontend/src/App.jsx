@@ -69,6 +69,26 @@ function Layout({ children, hideFooter }) {
 }
 
 export default function App() {
+  // Persist 30-day influencer referral session if redirected from /inf/r/:refCode
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const infSess = params.get('inf_sess');
+      const infRef = params.get('inf_ref');
+      if (infSess) {
+        localStorage.setItem(
+          'src_inf_session',
+          JSON.stringify({ token: infSess, ref: infRef || '', expiresAt: Date.now() + 30 * 86400000 })
+        );
+        params.delete('inf_sess');
+        params.delete('inf_ref');
+        const nextSearch = params.toString();
+        const cleanUrl = `${window.location.pathname}${nextSearch ? '?' + nextSearch : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', cleanUrl);
+      }
+    } catch {}
+  }, []);
+
   // Validate production configuration on app start
   useEffect(() => {
     if (import.meta.env.MODE === 'production') {

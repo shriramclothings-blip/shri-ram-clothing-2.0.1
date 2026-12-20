@@ -373,20 +373,91 @@ module.exports = {
   // ─────────────────────────────────────────────────────────────
   // INFLUENCER: Welcome / account created
   // ─────────────────────────────────────────────────────────────
-  influencerWelcome: (name, email, password, commissionType, commissionRate) => wrap(`
-    ${badge('Welcome, Influencer', '#c9a96e')}
-    ${h2(`Hi ${name},`)}
-    ${para('Congratulations! You have been onboarded as a Shri Ram Clothings Brand Ambassador. Your influencer account is now active.')}
-    ${infoBox([
-      ['Email', email],
+  influencerWelcome: (name, email, password, commissionType, commissionRate, personalLink = null, promoCode = null) => {
+    const rows = [
+      ['Login Email', email],
       ['Temporary Password', `<code style="background:#e6e0d8;padding:2px 8px;font-size:13px;letter-spacing:0.08em;border-radius:2px">${password}</code>`],
       ['Commission Type', commissionType === 'percentage' ? 'Percentage' : 'Fixed'],
       ['Commission Rate', commissionType === 'percentage' ? `${commissionRate}%` : `₹${commissionRate} per order`],
-    ])}
-    ${btn('Go to Influencer Dashboard', SITE + '/influencer/dashboard')}
-    ${divider()}
-    <p style="color:#b8a898;font-size:12px;margin:0">Change your password after first login. Your unique tracking links will be available in your dashboard.</p>
-  `),
+    ];
+    if (promoCode) rows.push(['Promo Code', `<strong style="color:#8f6e33">${promoCode}</strong>`]);
+    if (personalLink) rows.push(['Personal Referral Link', `<a href="${personalLink}" style="color:#8f6e33;word-break:break-all">${personalLink}</a>`]);
+    return wrap(`
+      ${badge('Welcome, Brand Ambassador', '#c9a96e')}
+      ${h2(`Hi ${name},`)}
+      ${para('Congratulations! You have been onboarded as an official Shri Ram Clothings Brand Ambassador. Your influencer account and referral tracking tools are now active.')}
+      ${infoBox(rows)}
+      ${btn('Go to Influencer Dashboard', SITE + '/influencer/dashboard')}
+      ${divider()}
+      <p style="color:#b8a898;font-size:12px;margin:0">Please update your password after your first login. Share your personal referral link on Instagram, YouTube & WhatsApp to earn on every order.</p>
+    `);
+  },
+
+  // ─────────────────────────────────────────────────────────────
+  // INFLUENCER: Profile, commission rate, or status updated
+  // ─────────────────────────────────────────────────────────────
+  influencerProfileUpdated: (name, { status, commissionType, commissionRate, agreementStatus, reason, promoCode } = {}) => {
+    const colorMap = { active: '#16a34a', pending: '#d97706', inactive: '#6b7280', suspended: '#dc2626' };
+    const rows = [];
+    if (status) rows.push(['Account Status', `<strong style="color:${colorMap[status] || '#1a1a18'}">${status.toUpperCase()}</strong>`]);
+    if (commissionType && commissionRate !== undefined) {
+      rows.push(['Commission Rate', commissionType === 'percentage' ? `${commissionRate}% per order` : `₹${commissionRate} flat per order`]);
+    }
+    if (agreementStatus) rows.push(['Agreement Status', agreementStatus.toUpperCase()]);
+    if (promoCode) rows.push(['Promo Code', promoCode]);
+    if (reason) rows.push(['Update Note', reason]);
+    return wrap(`
+      ${badge('Account Update', colorMap[status] || '#c9a96e')}
+      ${h2(`Hi ${name},`)}
+      ${para('Your Shri Ram Clothings Brand Ambassador account configuration has been updated by our team.')}
+      ${rows.length ? infoBox(rows) : ''}
+      ${btn('Open Influencer Portal', SITE + '/influencer/profile')}
+    `);
+  },
+
+  // ─────────────────────────────────────────────────────────────
+  // INFLUENCER: Personal / Referral Link shared
+  // ─────────────────────────────────────────────────────────────
+  influencerReferralLink: (name, { linkName, shortUrl, destinationUrl, campaignName, commissionLabel, promoCode, customNote } = {}) => {
+    const rows = [
+      ['Link Name', linkName || 'Personal Referral Link'],
+      ['Your Referral Link', `<a href="${shortUrl}" style="color:#8f6e33;font-weight:700;word-break:break-all">${shortUrl}</a>`],
+    ];
+    if (campaignName) rows.push(['Campaign', campaignName]);
+    if (commissionLabel) rows.push(['Commission Rate', commissionLabel]);
+    if (promoCode) rows.push(['Promo Code', `<strong>${promoCode}</strong>`]);
+    if (destinationUrl) rows.push(['Landing Page', destinationUrl]);
+    if (customNote) rows.push(['Message', customNote]);
+    return wrap(`
+      ${badge('Your Personal Referral Link 🔗', '#c9a96e')}
+      ${h2(`Hi ${name},`)}
+      ${para('Here is your personalized Shri Ram Clothings referral link. Share it in your bio, reels, stories, YouTube descriptions, or WhatsApp — every order tracked through this link earns you commission.')}
+      ${infoBox(rows)}
+      ${btn('Manage My Links', SITE + '/influencer/links')}
+      ${divider()}
+      <p style="color:#b8a898;font-size:12px;margin:0">Tip: Always share the exact short link above so our 30-day attribution window credits your account accurately.</p>
+    `);
+  },
+
+  // ─────────────────────────────────────────────────────────────
+  // INFLUENCER: Campaign assigned / updated
+  // ─────────────────────────────────────────────────────────────
+  influencerCampaignAssigned: (name, { campaignName, status, commissionType, commissionRate, startDate, endDate, terms, actionLabel } = {}) => {
+    const rows = [
+      ['Campaign', `<strong>${campaignName}</strong>`],
+      ['Status', String(status || 'active').toUpperCase()],
+      ['Commission', commissionType === 'percentage' ? `${commissionRate}%` : `₹${commissionRate} per order`],
+    ];
+    if (startDate || endDate) rows.push(['Campaign Window', `${startDate || 'Now'} → ${endDate || 'Ongoing'}`]);
+    if (terms) rows.push(['Terms', terms]);
+    return wrap(`
+      ${badge(actionLabel || 'Campaign Assignment 📣', '#2563eb')}
+      ${h2(`Hi ${name},`)}
+      ${para(`You have an update regarding the <strong>${campaignName}</strong> campaign on Shri Ram Clothings.`)}
+      ${infoBox(rows)}
+      ${btn('View Campaign Links', SITE + '/influencer/links')}
+    `);
+  },
 
   // ─────────────────────────────────────────────────────────────
   // INFLUENCER: Payout created / processed
@@ -398,6 +469,7 @@ module.exports = {
       processing: { badge: 'Payout Processing', color: '#d97706', msg: 'Your payout is currently being processed. Funds will be credited shortly.' },
       paid: { badge: 'Payout Completed ✓', color: '#16a34a', msg: 'Your payout has been successfully processed. The funds have been transferred to your registered payment account.' },
       failed: { badge: 'Payout Failed', color: '#dc2626', msg: 'Unfortunately, your payout could not be processed. Please contact support or verify your payment details.' },
+      cancelled: { badge: 'Payout Cancelled', color: '#6b7280', msg: 'This payout batch was cancelled by the finance team. Check your dashboard for details.' },
     };
     const s = statusMessages[status] || statusMessages.pending;
     const rows = [
@@ -418,6 +490,55 @@ module.exports = {
   },
 
   // ─────────────────────────────────────────────────────────────
+  // INFLUENCER: Withdrawal request update
+  // ─────────────────────────────────────────────────────────────
+  influencerWithdrawalUpdate: (name, { amount, status, requestId, paymentMethod, txnRef, adminNote, withdrawableAfter } = {}) => {
+    const cfg = {
+      pending:    { badge: 'Withdrawal Requested', color: '#d97706', msg: 'We have received your withdrawal request and queued it for finance review.' },
+      approved:   { badge: 'Withdrawal Approved ✓', color: '#2563eb', msg: 'Your withdrawal request has been approved and is scheduled for transfer.' },
+      processing: { badge: 'Withdrawal Processing', color: '#0284c7', msg: 'Your payout transfer is currently processing.' },
+      paid:       { badge: 'Withdrawal Paid 🎉', color: '#16a34a', msg: 'Your withdrawal has been transferred to your selected payment account.' },
+      rejected:   { badge: 'Withdrawal Rejected', color: '#dc2626', msg: 'Your withdrawal request could not be approved. The requested amount remains in your withdrawable balance.' },
+      cancelled:  { badge: 'Withdrawal Cancelled', color: '#6b7280', msg: 'Your withdrawal request has been cancelled.' },
+    };
+    const s = cfg[status] || cfg.pending;
+    const rows = [
+      ['Request ID', `#WR-${requestId}`],
+      ['Amount', `<strong style="color:#1a1a18;font-size:16px">₹${Number(amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>`],
+      ['Method', String(paymentMethod || 'Registered Method').toUpperCase()],
+      ['Status', `<strong style="color:${s.color}">${status.toUpperCase()}</strong>`],
+    ];
+    if (txnRef) rows.push(['Transaction / UTR Ref', `<code>${txnRef}</code>`]);
+    if (adminNote) rows.push(['Finance Note', adminNote]);
+    if (withdrawableAfter !== undefined) rows.push(['Withdrawable Balance', `₹${Number(withdrawableAfter).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`]);
+    return wrap(`
+      ${badge(s.badge, s.color)}
+      ${h2(`Hi ${name},`)}
+      ${para(s.msg)}
+      ${infoBox(rows)}
+      ${btn('View Financials & Withdrawals', SITE + '/influencer/financials')}
+    `);
+  },
+
+  // ─────────────────────────────────────────────────────────────
+  // ADMIN ALERT: New Influencer Withdrawal Request
+  // ─────────────────────────────────────────────────────────────
+  adminWithdrawalAlert: ({ influencerName, email, phone, requestId, amount, paymentMethod, availableBalance }) => wrap(`
+    ${badge('Finance Action Required', '#d97706')}
+    ${h2('New Influencer Withdrawal Request')}
+    ${para(`${influencerName} has submitted a commission withdrawal request on Shri Ram Clothings.`)}
+    ${infoBox([
+      ['Request ID', `#WR-${requestId}`],
+      ['Influencer', `${influencerName} (${email})`],
+      ['Phone / WhatsApp', phone || '—'],
+      ['Requested Amount', `<strong style="color:#1a1a18;font-size:15px">₹${Number(amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>`],
+      ['Method', String(paymentMethod || 'Not specified').toUpperCase()],
+      ['Remaining Withdrawable', `₹${Number(availableBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`],
+    ])}
+    ${btn('Review Withdrawals in Admin', SITE + '/admin')}
+  `),
+
+  // ─────────────────────────────────────────────────────────────
   // INFLUENCER: New commission earned
   // ─────────────────────────────────────────────────────────────
   influencerCommission: (name, commission, orderTotal, orderId, commissionStatus) => wrap(`
@@ -430,22 +551,73 @@ module.exports = {
       ['Your Commission', `<strong style="color:#16a34a;font-size:15px">₹${Number(commission).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>`],
       ['Status', commissionStatus.charAt(0).toUpperCase() + commissionStatus.slice(1)],
     ])}
-    ${btn('View Conversions', SITE + '/influencer/conversions')}
+    ${btn('View Conversions', SITE + '/influencer/orders')}
   `),
 
   // ─────────────────────────────────────────────────────────────
   // INFLUENCER: Commission status updated
   // ─────────────────────────────────────────────────────────────
-  influencerCommissionUpdate: (name, commission, orderId, oldStatus, newStatus) => wrap(`
-    ${badge('Commission Update', newStatus === 'approved' ? '#16a34a' : newStatus === 'rejected' ? '#dc2626' : '#2563eb')}
-    ${h2(`Hi ${name},`)}
-    ${para(`Your commission for order <strong style="color:#1a1a18">#${orderId}</strong> has been updated.`)}
-    ${infoBox([
+  influencerCommissionUpdate: (name, commission, orderId, oldStatus, newStatus, reason = '') => {
+    const color = newStatus === 'approved' ? '#16a34a' : ['rejected', 'cancelled', 'reversed'].includes(newStatus) ? '#dc2626' : '#2563eb';
+    const rows = [
+      ['Order Reference', `#${orderId}`],
       ['Commission Amount', `₹${Number(commission).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`],
-      ['Previous Status', oldStatus.charAt(0).toUpperCase() + oldStatus.slice(1)],
-      ['New Status', `<strong style="color:${newStatus === 'approved' ? '#16a34a' : newStatus === 'rejected' ? '#dc2626' : '#2563eb'}">${newStatus.charAt(0).toUpperCase() + newStatus.slice(1)}</strong>`],
-    ])}
-    ${btn('View in Dashboard', SITE + '/influencer/conversions')}
+      ['Previous Status', String(oldStatus || 'pending').replace(/_/g, ' ').toUpperCase()],
+      ['New Status', `<strong style="color:${color}">${String(newStatus || '').replace(/_/g, ' ').toUpperCase()}</strong>`],
+    ];
+    if (reason) rows.push(['Note / Reason', reason]);
+    return wrap(`
+      ${badge('Commission Update', color)}
+      ${h2(`Hi ${name},`)}
+      ${para(`Your commission for order <strong style="color:#1a1a18">#${orderId}</strong> has been updated.`)}
+      ${infoBox(rows)}
+      ${btn('View in Dashboard', SITE + '/influencer/orders')}
+    `);
+  },
+
+  // ─────────────────────────────────────────────────────────────
+  // INFLUENCER: Daily Performance & Commission Digest
+  // ─────────────────────────────────────────────────────────────
+  influencerDailyDigest: (name, { dateLabel, clicks, uniqueVisitors, orders, revenue, commissionToday, approvedBalance, personalLink } = {}) => {
+    const rows = [
+      ['Date', dateLabel || new Date().toLocaleDateString('en-IN')],
+      ['Today Link Clicks', String(Number(clicks || 0).toLocaleString('en-IN'))],
+      ['Unique Visitors', String(Number(uniqueVisitors || 0).toLocaleString('en-IN'))],
+      ['Attributed Orders', String(Number(orders || 0).toLocaleString('en-IN'))],
+      ['Attributed Sales', `₹${Number(revenue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`],
+      ['Commission Earned Today', `<strong style="color:#16a34a">₹${Number(commissionToday || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>`],
+      ['Withdrawable Approved Balance', `<strong style="color:#8f6e33">₹${Number(approvedBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>`],
+    ];
+    if (personalLink) rows.push(['Personal Referral Link', `<a href="${personalLink}" style="color:#8f6e33">${personalLink}</a>`]);
+    return wrap(`
+      ${badge('Daily Performance Update 📊', '#c9a96e')}
+      ${h2(`Daily Summary for ${name}`)}
+      ${para('Here is your daily Shri Ram Clothings referral performance, commissions, and withdrawable balance snapshot.')}
+      ${infoBox(rows)}
+      ${btn('Open Live Earnings Dashboard', SITE + '/influencer/earnings')}
+    `);
+  },
+
+  // ─────────────────────────────────────────────────────────────
+  // INFLUENCER: Security / Fraud / Financial Alert
+  // ─────────────────────────────────────────────────────────────
+  influencerSecurityAlert: (name, { title, message, details = [] } = {}) => wrap(`
+    ${badge('Account Security Notice 🔐', '#d97706')}
+    ${h2(`Hi ${name},`)}
+    ${para(message)}
+    ${details.length ? infoBox(details) : ''}
+    ${btn('Check Account Settings', SITE + '/influencer/financials')}
+  `),
+
+  // ─────────────────────────────────────────────────────────────
+  // INFLUENCER: Custom Campaign / Broadcast Update
+  // ─────────────────────────────────────────────────────────────
+  influencerCustomUpdate: (name, { subject, message, referralUrl, actionLabel, actionUrl } = {}) => wrap(`
+    ${badge('Partner Update', '#c9a96e')}
+    ${h2(`Hi ${name},`)}
+    ${para(String(message || '').replace(/\n/g, '<br/>'))}
+    ${referralUrl ? infoBox([['Your Referral Link', `<a href="${referralUrl}" style="color:#8f6e33;font-weight:700">${referralUrl}</a>`]]) : ''}
+    ${btn(actionLabel || 'Open Influencer Portal', actionUrl || (SITE + '/influencer/dashboard'))}
   `),
 
   // ─────────────────────────────────────────────────────────────

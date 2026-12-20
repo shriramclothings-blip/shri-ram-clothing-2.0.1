@@ -802,6 +802,12 @@ const updateOrderStatus = async (req, res) => {
       [order.user_id, `Your order #${order.order_id} status updated to: ${status.toUpperCase()}`]
     );
     await log(pool, req.user.id, `order_${status}`, 'order', req.params.id, order.order_id);
+    if (status === 'cancelled' || status === 'refunded') {
+      try {
+        const { cancelOrderCommissions } = require('./influencerController');
+        cancelOrderCommissions(req.params.id, rejection_reason || `Order marked ${status}`, req.user?.id || null).catch(() => {});
+      } catch (_) {}
+    }
 
     // Send order status email (non-blocking)
     const { sendMail } = require('../services/mailService');

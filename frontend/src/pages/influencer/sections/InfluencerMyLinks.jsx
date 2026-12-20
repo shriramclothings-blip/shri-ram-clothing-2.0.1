@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link2, Copy, Check, BarChart2, ExternalLink, X } from 'lucide-react';
+import { Link2, Copy, Check, BarChart2, ExternalLink, X, Send } from 'lucide-react';
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
 import { getBackendConfig } from '../../../config/apiConfig';
@@ -22,6 +22,19 @@ export default function InfluencerMyLinks() {
   const [links, setLinks]     = useState([]);
   const [loading, setLoading] = useState(true);
   const [analytics, setAnalytics] = useState(null);
+  const [sendingId, setSendingId] = useState(null);
+
+  const handleSendMyLink = async (linkId) => {
+    setSendingId(linkId);
+    try {
+      const r = await api.post('/influencer/me/send-my-link', { link_id: linkId });
+      const d = r.data?.delivery || {};
+      const via = [d.whatsapp?.sent && 'WhatsApp', d.email?.sent && 'Email'].filter(Boolean).join(' & ');
+      toast.success(via ? `Sent to your ${via}!` : 'Request processed (check WhatsApp/Email availability)');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to send link');
+    } finally { setSendingId(null); }
+  };
 
   useEffect(() => {
     api.get('/influencer/me/links')
@@ -84,9 +97,14 @@ export default function InfluencerMyLinks() {
                   ))}
                 </div>
 
-                <button onClick={() => setAnalytics(l)} style={{ marginTop:12, display:'inline-flex', alignItems:'center', gap:5, padding:'6px 14px', borderRadius:8, border:'1.5px solid #e5e7eb', background:'#fff', fontSize:12, fontWeight:600, cursor:'pointer', color:'#374151' }}>
-                  <BarChart2 size={12}/> View Analytics
-                </button>
+                <div style={{ display:'flex', gap:8, marginTop:12, flexWrap:'wrap' }}>
+                  <button onClick={() => setAnalytics(l)} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'6px 14px', borderRadius:8, border:'1.5px solid #e5e7eb', background:'#fff', fontSize:12, fontWeight:600, cursor:'pointer', color:'#374151' }}>
+                    <BarChart2 size={12}/> View Analytics
+                  </button>
+                  <button onClick={() => handleSendMyLink(l.id)} disabled={sendingId === l.id} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'6px 14px', borderRadius:8, border:'1.5px solid #86efac', background:'#f0fdf4', fontSize:12, fontWeight:700, cursor:'pointer', color:'#15803d', opacity:sendingId===l.id?0.6:1 }}>
+                    <Send size={12}/> {sendingId === l.id ? 'Sending…' : 'Send to My WhatsApp & Email'}
+                  </button>
+                </div>
               </div>
             );
           })}

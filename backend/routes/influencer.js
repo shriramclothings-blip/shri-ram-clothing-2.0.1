@@ -74,10 +74,18 @@ router.get   ('/admin/influencers/:id/analytics', auth, requirePermission('influ
 router.put   ('/admin/influencers/:id/fraud-status', auth, requireAnyPermission('influencer.disable','security.view'), ctrl.updateFraudStatus);
 
 // Campaigns
-router.post('/admin/campaigns',     auth, requirePermission('campaign.create'), ctrl.createCampaign);
-router.get ('/admin/campaigns',     auth, requirePermission('campaign.view'),   ctrl.listCampaigns);
-router.get ('/admin/campaigns/:id', auth, requirePermission('campaign.view'),   ctrl.getCampaign);
-router.put ('/admin/campaigns/:id', auth, requirePermission('campaign.update'), ctrl.updateCampaign);
+router.post('/admin/campaigns',            auth, requirePermission('campaign.create'), ctrl.createCampaign);
+router.get ('/admin/campaigns',            auth, requirePermission('campaign.view'),   ctrl.listCampaigns);
+router.get ('/admin/campaigns/:id',        auth, requirePermission('campaign.view'),   ctrl.getCampaign);
+router.put ('/admin/campaigns/:id',        auth, requirePermission('campaign.update'), ctrl.updateCampaign);
+router.post('/admin/campaigns/:id/assign', auth, requirePermission('campaign.update'), ctrl.assignInfluencersToCampaign);
+
+// Dual-channel (WhatsApp + Email) Referral Links, Broadcasts, Daily Updates & Logs
+router.post('/admin/influencers/:id/send-referral-link', auth, requirePermission('influencer.update'), ctrl.sendReferralLinkToInfluencer);
+router.post('/admin/influencers/:id/send-update',        auth, requirePermission('influencer.update'), ctrl.sendCustomUpdateToInfluencer);
+router.get ('/admin/influencers/:id/communications',     auth, requirePermission('influencer.view'),   ctrl.getInfluencerCommLogs);
+router.post('/admin/broadcast-update',                   auth, requirePermission('influencer.update'), ctrl.broadcastInfluencerUpdate);
+router.post('/admin/send-daily-updates',                 auth, requirePermission('influencer.update'), ctrl.triggerDailyUpdates);
 
 // Tracking links
 router.post  ('/admin/links',              auth, requirePermission('tracking.view'), ctrl.createLink);
@@ -110,6 +118,7 @@ router.get('/me/dashboard',        ...requireInfluencer, ctrl.getMyDashboard);
 router.get('/me/profile',          ...requireInfluencer, ctrl.getMyProfile);
 router.patch('/me/profile',        ...requireInfluencer, ctrl.updateMyProfile);
 router.get('/me/links',            ...requireInfluencer, ctrl.getMyLinks);
+router.post('/me/send-my-link',    ...requireInfluencer, ctrl.sendMyReferralLink);
 router.get('/me/links/:link_id/analytics', ...requireInfluencer, ctrl.getMyLinkClicks);
 router.get('/me/conversions',      ...requireInfluencer, ctrl.getMyConversions);
 router.get('/me/payouts',          ...requireInfluencer, ctrl.getMyPayouts);

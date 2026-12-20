@@ -56,6 +56,7 @@ const BROADCAST_MIGRATIONS = [
   'upgrade_unique_6char_product_id.sql',
   'upgrade_colour_size_variants.sql',
   'upgrade_shipping_ecosystem.sql',
+  'fix_src_users_role_check_and_inf_comm.sql',
 ];
 
 async function runSqlOnPool(sql, dbPool, label) {

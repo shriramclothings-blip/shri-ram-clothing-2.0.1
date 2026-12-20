@@ -1521,11 +1521,20 @@ httpServer.listen(PORT, '0.0.0.0', () => {
     } catch (e) { console.error('Low stock cron error:', e.message); }
   });
   const { aggregateDailyStats, syncCampaignStatuses } = require('./controllers/influencerController');
+  const InfNotify = require('./services/influencerNotificationService');
   cron.schedule('0 2 * * *', () => {
     console.log('📊 Aggregating influencer daily stats...');
     aggregateDailyStats();
     syncCampaignStatuses();
   });
+
+  // ── Cron: Daily Influencer Commission & Performance WhatsApp + Email Update (8:30 PM IST) ──
+  cron.schedule('30 20 * * *', () => {
+    console.log('📲 Dispatching daily influencer WhatsApp & Email performance updates...');
+    InfNotify.sendDailyInfluencerUpdates({ force: false })
+      .then((res) => console.log(`✅ Influencer daily digest sent: total=${res.total}, email=${res.emailSent}, whatsapp=${res.whatsappSent}`))
+      .catch((err) => console.error('❌ Influencer daily digest cron error:', err.message));
+  }, { scheduled: true, timezone: 'Asia/Kolkata' });
   const { sendCampaign } = require('./controllers/notificationController');
   cron.schedule('* * * * *', async () => {
     try {
