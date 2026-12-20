@@ -26,7 +26,7 @@ function makePool(url) {
     ssl: { rejectUnauthorized: false },
     max: 2,
     idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 8000,
+    connectionTimeoutMillis: 15000,
   });
 }
 
@@ -134,7 +134,8 @@ class DatabaseMonitor {
         })
       );
       
-      const allSame = counts.every((count, _, arr) => count === arr[0] && count !== -1);
+      const validCounts = counts.filter((c) => c >= 0);
+      const allSame = validCounts.length < 2 ? true : validCounts.every((c) => c === validCounts[0]);
       const icon = allSame ? '✅' : '⚠️';
       
       console.log(`${icon} ${table}:`);
@@ -160,11 +161,15 @@ class DatabaseMonitor {
 
   getStatus() {
     return {
-      databases: this.healthStatus.map((status, index) => ({
-        name: `DB${index + 1}`,
-        ...status,
-        url: RAW_URLS[index]?.substring(0, 50) + '...'
-      })),
+      databases: this.healthStatus.map((status, index) => {
+        let host = null;
+        try { host = RAW_URLS[index] ? new URL(RAW_URLS[index]).hostname : null; } catch {}
+        return {
+          name: `DB${index + 1}`,
+          ...status,
+          host,
+        };
+      }),
       sync: this.syncStatus,
       summary: {
         healthy: this.healthStatus.filter(s => s.healthy).length,
@@ -174,25 +179,43 @@ class DatabaseMonitor {
     };
   }
 
-  async triggerSync(sourceIndex = 0) {
+  async triggerSync(preferredSource = null) {
     if (this.syncStatus.syncInProgress) {
       console.log('⚠️  Sync already in progress, skipping...');
       return false;
     }
-    
-    console.log('\n🔄 Triggering database sync...');
+
     this.syncStatus.syncInProgress = true;
     const startTime = Date.now();
-    
+
     try {
+      await this.checkAllHealth();
+      const healthyIndices = this.healthStatus
+        .map((st, idx) => (st.healthy ? idx : -1))
+        .filter((idx) => idx !== -1);
+
+      if (healthyIndices.length < 2) {
+        console.warn(`⚠️  Only ${healthyIndices.length} healthy DB(s) online — skipping sync`);
+        this.syncStatus.syncInProgress = false;
+        return false;
+      }
+
+      const sourceIndex =
+        preferredSource !== null && preferredSource !== undefined && healthyIndices.includes(preferredSource)
+          ? preferredSource
+          : healthyIndices[0];
+      const targets = healthyIndices.filter((i) => i !== sourceIndex);
+
+      console.log(`\n🔄 Triggering database sync DB${sourceIndex + 1} -> ${targets.map(i => `DB${i + 1}`).join(', ')}...`);
       const { syncDatabases } = require('./sync-databases');
-      await syncDatabases(sourceIndex, [1, 2].filter(i => i !== sourceIndex));
-      
+      const res = await syncDatabases(sourceIndex, targets);
+
       const duration = Date.now() - startTime;
       this.syncStatus.lastSync = new Date();
       this.syncStatus.lastSyncDuration = duration;
+      this.syncStatus.lastResult = res;
       this.syncStatus.syncInProgress = false;
-      
+
       console.log(`✅ Sync completed in ${(duration / 1000).toFixed(1)}s`);
       return true;
     } catch (err) {

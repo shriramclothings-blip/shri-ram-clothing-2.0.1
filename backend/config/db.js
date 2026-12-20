@@ -31,9 +31,9 @@ function makePool(index) {
   return new Pool({
     connectionString: cleanUrl(url),
     ssl: { rejectUnauthorized: false },
-    max: 5,
+    max: 6,
     idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 8000,
+    connectionTimeoutMillis: 15000,
   });
 }
 
@@ -44,11 +44,13 @@ let pools = [];
 let queryCountOnBackup = 0;
 let lastRecoveryAttempt = 0;
 let lastSyncAttempt = 0;
+let syncRunning = false;
 let dbHealthStatus = [];
 
-const RECOVERY_MS       = 60 * 60 * 1000;
-const RECOVERY_QUERIES  = 100;
-const SYNC_INTERVAL_MS  = 5 * 60 * 1000;
+const RECOVERY_MS        = 3 * 60 * 1000;   // Probe primary DB1 recovery every 3 mins
+const RECOVERY_QUERIES   = 25;              // ...or every 25 backup writes
+const QUOTA_COOLDOWN_MS  = 30 * 60 * 1000;  // Skip quota-exceeded Neon nodes for 30 mins
+const SYNC_INTERVAL_MS   = 15 * 60 * 1000;  // Check & replicate DBs every 15 mins
 
 // Initialize pools safely
 try {
@@ -58,7 +60,12 @@ try {
     console.warn('⚠️  Set DATABASE_URL_1, DATABASE_URL_2, DATABASE_URL_3 to enable database');
   } else {
     pools = RAW_URLS.map((_, i) => makePool(i));
-    dbHealthStatus = RAW_URLS.map(() => ({ healthy: true, lastCheck: Date.now() }));
+    dbHealthStatus = RAW_URLS.map(() => ({
+      healthy: true,
+      quotaExceeded: false,
+      quotaRetryAt: 0,
+      lastCheck: Date.now(),
+    }));
     RAW_URLS.forEach((_, i) => console.log(`✅ DB${i + 1} pool created`));
   }
 } catch (err) {
@@ -66,6 +73,56 @@ try {
   console.warn('⚠️  Server will start but database operations will fail');
   pools = [];
   dbHealthStatus = [];
+}
+
+function isQuotaError(err) {
+  if (!err) return false;
+  return /quota|compute time|upgrade your plan|exceeded|project is disabled/i.test(err.message || '');
+}
+
+function markNodeUnhealthy(index, err) {
+  const quota = isQuotaError(err);
+  dbHealthStatus[index] = {
+    healthy: false,
+    quotaExceeded: quota,
+    quotaRetryAt: quota ? Date.now() + QUOTA_COOLDOWN_MS : 0,
+    lastError: err?.message || 'Error',
+    lastCheck: Date.now(),
+  };
+}
+
+function markNodeHealthy(index) {
+  dbHealthStatus[index] = {
+    healthy: true,
+    quotaExceeded: false,
+    quotaRetryAt: 0,
+    lastError: null,
+    lastCheck: Date.now(),
+  };
+}
+
+/**
+ * Return ordered DB candidate indices with wrap-around, preferring startIndex first,
+ * then other healthy non-quota nodes, and lastly expired-cooldown quota nodes as last resort.
+ */
+function getCandidateIndices(startIndex = 0) {
+  const now = Date.now();
+  const total = pools.length;
+  const wrapped = [];
+  for (let offset = 0; offset < total; offset++) {
+    wrapped.push((startIndex + offset) % total);
+  }
+  const active = [];
+  const cooled = [];
+  for (const idx of wrapped) {
+    const st = dbHealthStatus[idx];
+    if (st?.quotaExceeded && now < (st.quotaRetryAt || 0)) {
+      cooled.push(idx);
+    } else {
+      active.push(idx);
+    }
+  }
+  return active.length > 0 ? active : wrapped;
 }
 
 // ─── Is this error a reason to failover? ───────────────────────────────────────
@@ -97,21 +154,25 @@ function shouldFailover(err) {
 
 // ─── Check DB health ───────────────────────────────────────────────────────────
 async function checkDbHealth(index) {
+  const st = dbHealthStatus[index];
+  if (st?.quotaExceeded && Date.now() < (st.quotaRetryAt || 0)) {
+    return false;
+  }
   try {
     const client = await pools[index].connect();
     await client.query('SELECT 1');
     client.release();
-    dbHealthStatus[index] = { healthy: true, lastCheck: Date.now() };
+    markNodeHealthy(index);
     return true;
   } catch (err) {
-    dbHealthStatus[index] = { healthy: false, lastCheck: Date.now() };
+    markNodeUnhealthy(index, err);
     return false;
   }
 }
 
 // ─── Get next healthy DB ───────────────────────────────────────────────────────
 async function getNextHealthyDb(startIndex = 0) {
-  for (let i = startIndex; i < pools.length; i++) {
+  for (const i of getCandidateIndices(startIndex)) {
     if (await checkDbHealth(i)) {
       return i;
     }
@@ -119,14 +180,13 @@ async function getNextHealthyDb(startIndex = 0) {
   return -1; // No healthy DB found
 }
 
-// ─── Sync critical tables from primary to replicas ─────────────────────────────
+// ─── Real non-destructive background sync across healthy replicas ─────────────
 async function syncDatabases() {
   const now = Date.now();
-  if (now - lastSyncAttempt < SYNC_INTERVAL_MS) return;
+  if (syncRunning || now - lastSyncAttempt < SYNC_INTERVAL_MS) return;
   lastSyncAttempt = now;
+  syncRunning = true;
 
-  console.log('🔄 Starting database synchronization...');
-  
   try {
     const primaryHealthy = await checkDbHealth(primaryIndex);
     if (!primaryHealthy) {
@@ -134,68 +194,34 @@ async function syncDatabases() {
       return;
     }
 
-    // Critical tables that MUST be synced for authentication and core functionality
-    const criticalTables = [
-      'src_users',
-      'src_businesses',
-      'src_stores',
-      'src_settings'
-    ];
-
+    const healthyTargets = [];
     for (let targetIndex = 0; targetIndex < pools.length; targetIndex++) {
       if (targetIndex === primaryIndex) continue;
-      
-      const targetHealthy = await checkDbHealth(targetIndex);
-      if (!targetHealthy) continue;
-
-      console.log(`🔄 Syncing DB${primaryIndex + 1} → DB${targetIndex + 1}...`);
-
-      for (const table of criticalTables) {
-        try {
-          // Get row count from primary
-          const primaryClient = await pools[primaryIndex].connect();
-          const countResult = await primaryClient.query(`SELECT COUNT(*) FROM ${table}`);
-          const primaryCount = parseInt(countResult.rows[0].count);
-          primaryClient.release();
-
-          // Get row count from target
-          const targetClient = await pools[targetIndex].connect();
-          const targetCountResult = await targetClient.query(`SELECT COUNT(*) FROM ${table}`);
-          const targetCount = parseInt(targetCountResult.rows[0].count);
-
-          if (primaryCount !== targetCount) {
-            console.log(`📊 ${table}: Primary=${primaryCount}, Target=${targetCount} - needs sync`);
-            
-            // For now, log the difference. Full sync requires more complex logic
-            // to handle conflicts, primary keys, etc.
-            console.warn(`⚠️  Table ${table} has ${primaryCount - targetCount} row difference`);
-          }
-          
-          targetClient.release();
-        } catch (err) {
-          console.error(`❌ Sync error for ${table}:`, err.message);
-        }
-      }
+      if (await checkDbHealth(targetIndex)) healthyTargets.push(targetIndex);
     }
-    
-    console.log('✅ Database sync check completed');
+    if (!healthyTargets.length) return;
+
+    const { syncDatabases: runFullSync } = require('../sync-databases');
+    await runFullSync(primaryIndex, healthyTargets);
   } catch (err) {
     console.error('❌ Sync error:', err.message);
+  } finally {
+    syncRunning = false;
   }
 }
 
-// ─── Lazy recovery — try to get back to primary ────────────────────────────────
+// ─── Lazy recovery — try to return to DB1 as canonical primary ─────────────────
 async function tryRecoverToPrimary() {
   if (primaryIndex === 0 && activeReadIndex === 0) return;
-  
+  const st0 = dbHealthStatus[0];
   const now = Date.now();
+  if (st0?.quotaExceeded && now < (st0.quotaRetryAt || 0)) return;
   if (queryCountOnBackup < RECOVERY_QUERIES && (now - lastRecoveryAttempt) < RECOVERY_MS) return;
 
   lastRecoveryAttempt = now;
   queryCountOnBackup  = 0;
 
   try {
-    // Rebuild the primary pool fresh (old one may be in a broken state)
     await pools[0].end().catch(() => {});
     pools[0] = makePool(0);
     const client = await pools[0].connect();
@@ -204,89 +230,76 @@ async function tryRecoverToPrimary() {
     console.log(`✅ Primary DB1 is back — switching from DB${primaryIndex + 1} to DB1`);
     primaryIndex = 0;
     activeReadIndex = 0;
-    dbHealthStatus[0] = { healthy: true, lastCheck: Date.now() };
-  } catch {
-    // Still down — stay on current backup, rebuild pool so next attempt is fresh
+    markNodeHealthy(0);
+  } catch (err) {
     await pools[0].end().catch(() => {});
     pools[0] = makePool(0);
+    markNodeUnhealthy(0, err);
   }
 }
 
-// ─── Core query with full failover and sync awareness ──────────────────────────
+// ─── Core query with wrapped failover and quota skip ───────────────────────────
 async function query(text, params) {
-  // Guard against no database pools
   if (pools.length === 0) {
     throw new Error('No database connections available - DATABASE_URL environment variables not set');
   }
 
   await tryRecoverToPrimary();
-  
-  // Trigger background sync periodically
-  syncDatabases().catch(() => {}); // Fire and forget
 
-  // Determine if this is a write operation
   const isWrite = /^\s*(INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|TRUNCATE)/i.test(text);
-  
-  // For writes, always use primary DB
-  if (isWrite) {
-    for (let i = primaryIndex; i < pools.length; i++) {
-      try {
-        const result = await pools[i].query(text, params);
+  const startIdx = isWrite ? primaryIndex : activeReadIndex;
+  const candidates = getCandidateIndices(startIdx);
+  let lastErr = null;
+
+  for (let pos = 0; pos < candidates.length; pos++) {
+    const i = candidates[pos];
+    try {
+      const result = await pools[i].query(text, params);
+      markNodeHealthy(i);
+      if (isWrite) {
         if (i !== primaryIndex) {
           console.log(`🔀 Primary switched to DB${i + 1} (DB${primaryIndex + 1} was unavailable)`);
           primaryIndex = i;
           activeReadIndex = i;
           queryCountOnBackup = 0;
+        } else if (primaryIndex > 0) {
+          queryCountOnBackup++;
         }
-        if (primaryIndex > 0) queryCountOnBackup++;
-        return result;
-      } catch (err) {
-        if (shouldFailover(err) && i < pools.length - 1) {
-          console.warn(`⚠️  DB${i + 1} WRITE error: "${err.message}" — trying DB${i + 2}...`);
-          await pools[i].end().catch(() => {});
-          pools[i] = makePool(i);
-          dbHealthStatus[i].healthy = false;
-          continue;
-        }
-        throw err;
+      } else if (i !== activeReadIndex) {
+        console.log(`🔀 Read switched to DB${i + 1} (DB${activeReadIndex + 1} was unavailable)`);
+        activeReadIndex = i;
       }
-    }
-  } else {
-    // For reads, try current read index first, then failover
-    for (let i = activeReadIndex; i < pools.length; i++) {
-      try {
-        const result = await pools[i].query(text, params);
-        if (i !== activeReadIndex) {
-          console.log(`🔀 Read switched to DB${i + 1} (DB${activeReadIndex + 1} was unavailable)`);
-          activeReadIndex = i;
-        }
-        return result;
-      } catch (err) {
-        if (shouldFailover(err) && i < pools.length - 1) {
-          console.warn(`⚠️  DB${i + 1} READ error: "${err.message}" — trying DB${i + 2}...`);
-          await pools[i].end().catch(() => {});
-          pools[i] = makePool(i);
-          dbHealthStatus[i].healthy = false;
-          continue;
-        }
-        throw err;
+      return result;
+    } catch (err) {
+      lastErr = err;
+      if (shouldFailover(err) && pos < candidates.length - 1) {
+        console.warn(`⚠️  DB${i + 1} ${isWrite ? 'WRITE' : 'READ'} error: "${err.message}" — failing over...`);
+        await pools[i].end().catch(() => {});
+        pools[i] = makePool(i);
+        markNodeUnhealthy(i, err);
+        continue;
       }
+      throw err;
     }
   }
+  throw lastErr || new Error('All database nodes failed');
 }
 
 // ─── connect() for transaction clients ─────────────────────────────────────────
 async function connect() {
-  // Guard against no database pools
   if (pools.length === 0) {
     throw new Error('No database connections available - DATABASE_URL environment variables not set');
   }
 
   await tryRecoverToPrimary();
 
-  for (let i = primaryIndex; i < pools.length; i++) {
+  const candidates = getCandidateIndices(primaryIndex);
+  let lastErr = null;
+  for (let pos = 0; pos < candidates.length; pos++) {
+    const i = candidates[pos];
     try {
       const client = await pools[i].connect();
+      markNodeHealthy(i);
       if (i !== primaryIndex) {
         console.log(`🔀 Connected to DB${i + 1} (DB${primaryIndex + 1} was unavailable)`);
         primaryIndex = i;
@@ -295,16 +308,18 @@ async function connect() {
       }
       return client;
     } catch (err) {
-      if (shouldFailover(err) && i < pools.length - 1) {
-        console.warn(`⚠️  DB${i + 1} connect error: "${err.message}" — trying DB${i + 2}...`);
+      lastErr = err;
+      if (shouldFailover(err) && pos < candidates.length - 1) {
+        console.warn(`⚠️  DB${i + 1} connect error: "${err.message}" — failing over...`);
         await pools[i].end().catch(() => {});
         pools[i] = makePool(i);
-        dbHealthStatus[i].healthy = false;
+        markNodeUnhealthy(i, err);
         continue;
       }
       throw err;
     }
   }
+  throw lastErr || new Error('All database nodes failed');
 }
 
 // ─── Exported pool object (drop-in replacement for pg.Pool) ────────────────────
@@ -2554,7 +2569,7 @@ async function forceSwitch(targetIndex) {
   if (isNaN(idx) || idx < 0 || idx >= RAW_URLS.length) {
     return { ok: false, error: `Invalid target index ${targetIndex}. Available: 0–${RAW_URLS.length - 1}` };
   }
-  const from = activeIndex;
+  const from = primaryIndex;
   try {
     // Rebuild a fresh pool for the target node to guarantee a clean connection
     await pools[idx].end().catch(() => {});
@@ -2562,12 +2577,15 @@ async function forceSwitch(targetIndex) {
     const client = await pools[idx].connect();
     await client.query('SELECT 1');
     client.release();
-    activeIndex        = idx;
+    primaryIndex       = idx;
+    activeReadIndex    = idx;
+    markNodeHealthy(idx);
     queryCountOnBackup = idx === 0 ? 0 : queryCountOnBackup;
     lastRecoveryAttempt = 0; // reset recovery timer
     console.log(`🎛️  Manual DB switch: DB${from + 1} → DB${idx + 1}`);
     return { ok: true, from: from + 1, to: idx + 1 };
   } catch (e) {
+    markNodeUnhealthy(idx, e);
     return { ok: false, from: from + 1, to: idx + 1, error: e.message };
   }
 }
@@ -2586,16 +2604,18 @@ async function pingAllNodes() {
         const r = await c.query('SELECT NOW() AS t, version() AS v');
         c.release();
         await p.end().catch(() => {});
+        markNodeHealthy(i);
         return {
           node:       i + 1,
           status:     'ok',
           latencyMs:  Date.now() - start,
           serverTime: r.rows[0].t,
           pgVersion:  r.rows[0].v.split(' ').slice(0, 2).join(' '),
-          active:     i === activeIndex,
+          active:     i === primaryIndex,
         };
       } catch (e) {
-        return { node: i + 1, status: 'error', error: e.message, latencyMs: Date.now() - start, active: i === activeIndex };
+        markNodeUnhealthy(i, e);
+        return { node: i + 1, status: 'error', error: e.message, latencyMs: Date.now() - start, active: i === primaryIndex };
       }
     })
   );

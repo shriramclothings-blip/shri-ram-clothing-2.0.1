@@ -67,13 +67,22 @@ router.get('/compare', async (req, res) => {
 // ══════════════════════════════════════════════════════════════════════════════
 router.post('/sync', async (req, res) => {
   try {
-    const { secret, sourceIndex = 0 } = req.body;
-    
-    // Verify secret
-    if (secret !== process.env.MONITOR_SECRET) {
+    const { secret, sourceIndex = 0 } = req.body || {};
+    let authorized = Boolean(process.env.MONITOR_SECRET && secret === process.env.MONITOR_SECRET);
+    if (!authorized) {
+      const authHdr = req.headers.authorization?.split(' ')[1];
+      if (authHdr) {
+        try {
+          const jwt = require('jsonwebtoken');
+          const payload = jwt.verify(authHdr, process.env.JWT_SECRET);
+          if (payload?.role && ['super_admin', 'admin'].includes(payload.role)) authorized = true;
+        } catch {}
+      }
+    }
+    if (!authorized) {
       return res.status(403).json({
         success: false,
-        error: 'Unauthorized - invalid secret'
+        error: 'Unauthorized - invalid secret or admin token'
       });
     }
     

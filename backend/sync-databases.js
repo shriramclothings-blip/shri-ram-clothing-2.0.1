@@ -1,11 +1,17 @@
+'use strict';
+
 const { Pool } = require('pg');
 require('dotenv').config();
 
-// ═══════════════════════════════════════════════════════════════════════════════
-//  DATABASE SYNCHRONIZATION SCRIPT
-//  Copies critical data from primary DB to replica DBs
-//  Run this manually when you need to sync databases
-// ═══════════════════════════════════════════════════════════════════════════════
+/**
+ * Industrial Zero-Downtime Database Synchronization Engine
+ * - Discovers ALL public schema tables dynamically (zero missing tables)
+ * - Computes topological FK parent-before-child ordering automatically
+ * - Uses batched ON CONFLICT upserts (no destructive TRUNCATE CASCADE on live failover DBs)
+ * - Retries circular FK dependencies cleanly in Pass 2
+ * - Safely skips quota-exceeded / unreachable targets without aborting healthy targets
+ * - Resets serial/identity sequences after sync so primary keys stay consistent
+ */
 
 const RAW_URLS = [
   process.env.DATABASE_URL_1,
@@ -14,7 +20,7 @@ const RAW_URLS = [
 ].filter(Boolean);
 
 function cleanUrl(raw) {
-  return raw
+  return String(raw || '')
     .replace(/[?&]sslmode=[^&]*/g, '')
     .replace(/[?&]channel_binding=[^&]*/g, '')
     .replace(/\?&/, '?')
@@ -25,305 +31,330 @@ function makePool(url) {
   return new Pool({
     connectionString: cleanUrl(url),
     ssl: { rejectUnauthorized: false },
-    max: 5,
+    max: 3,
     idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 8000,
+    connectionTimeoutMillis: 15000,
   });
 }
 
-// Tables to sync (in order of dependencies)
-const SYNC_TABLES = [
-  // Core tables (no dependencies)
-  'src_settings',
-  'src_businesses',
-  
-  // User-related tables
-  'src_stores',
-  'src_warehouses',
-  'src_users',
-  'src_password_resets',
-  'src_recovery_keys',
-  'src_admin_recovery_queries',
-  'src_login_sessions',
-  
-  // Business data
-  'src_categories',
-  'src_addresses',
-  'src_coupons',
-  'src_domains',
-  'src_permissions',
-  'src_role_permissions',
-  
-  // Product data (depends on categories, users)
-  'src_products',
-  'src_product_images',
-  'src_product_variants',
-  
-  // Customer interaction data
-  'src_cart',
-  'src_wishlist',
-  'src_queries',
-  'src_reviews',
-  'src_notifications',
-  'src_push_subscriptions',
-  
-  // Order data
-  'src_orders',
-  'src_order_items',
-  'src_payments',
-  'src_tracking_logs',
-  
-  // ERP data
-  'src_erp_brands',
-  'src_erp_customers',
-  'src_erp_suppliers',
-  'src_erp_inventory_items',
-  'src_erp_inventory_movements',
-  'src_erp_sales',
-  'src_erp_sale_items',
-  'src_erp_pos_holds',
-  'src_erp_pos_sessions',
-  'src_erp_expenses',
-  'src_erp_attendance',
-  'src_erp_payroll',
-  'src_erp_purchase_orders',
-  'src_erp_purchase_items',
-  'src_erp_returns',
-  'src_erp_return_items',
-  
-  // Admin/content data
-  'src_banners',
-  'src_homepage_sections',
-  'src_homepage_settings',
-  'src_reels',
-  'src_admin_cloud_folders',
-  'src_admin_cloud_files',
-  'src_admin_cloud_history',
-  'src_activity_logs',
-  'src_footer_settings',
-  'src_newsletter_subscribers',
-  'src_utm_links',
-  'src_utm_clicks',
-  
-  // Communication data
-  'src_internal_chat_messages',
-  'src_private_chat_threads',
-  'src_private_chat_messages',
-  'src_internal_meetings',
-  'src_notification_campaigns',
-  'src_cart_reminders',
-  'src_social_media_blobs'
-];
-
-async function getTableColumns(client, tableName) {
-  const result = await client.query(`
-    SELECT column_name, data_type, is_nullable, column_default
-    FROM information_schema.columns
-    WHERE table_name = $1
-    ORDER BY ordinal_position
-  `, [tableName]);
-  return result.rows;
+async function pingPool(p) {
+  const c = await p.connect();
+  try {
+    await c.query('SELECT 1');
+    return { ok: true };
+  } finally {
+    c.release();
+  }
 }
 
-async function tableExists(client, tableName) {
-  const result = await client.query(`
-    SELECT EXISTS (
-      SELECT FROM information_schema.tables 
-      WHERE table_name = $1
-    )
-  `, [tableName]);
-  return result.rows[0].exists;
+async function getTopologicalTables(client) {
+  const tablesRes = await client.query(`
+    SELECT tablename FROM pg_tables
+    WHERE schemaname = 'public'
+    ORDER BY tablename
+  `);
+  const allTables = tablesRes.rows.map((r) => r.tablename);
+  const tableSet = new Set(allTables);
+
+  // Build parent -> child edges from foreign keys
+  const fkRes = await client.query(`
+    SELECT DISTINCT
+      tc.relname AS child_table,
+      pc.relname AS parent_table
+    FROM pg_constraint con
+    JOIN pg_class tc ON tc.oid = con.conrelid
+    JOIN pg_class pc ON pc.oid = con.confrelid
+    JOIN pg_namespace n ON n.oid = tc.relnamespace
+    WHERE con.contype = 'f'
+      AND n.nspname = 'public'
+      AND tc.relname <> pc.relname
+  `);
+
+  const inDegree = new Map();
+  const childrenOf = new Map();
+  for (const t of allTables) {
+    inDegree.set(t, 0);
+    childrenOf.set(t, new Set());
+  }
+  for (const { child_table, parent_table } of fkRes.rows) {
+    if (!tableSet.has(child_table) || !tableSet.has(parent_table)) continue;
+    const set = childrenOf.get(parent_table);
+    if (!set.has(child_table)) {
+      set.add(child_table);
+      inDegree.set(child_table, (inDegree.get(child_table) || 0) + 1);
+    }
+  }
+
+  const queue = allTables.filter((t) => inDegree.get(t) === 0);
+  const ordered = [];
+  while (queue.length) {
+    const cur = queue.shift();
+    ordered.push(cur);
+    for (const ch of childrenOf.get(cur) || []) {
+      const next = inDegree.get(ch) - 1;
+      inDegree.set(ch, next);
+      if (next === 0) queue.push(ch);
+    }
+  }
+  // Append any cycle participants deterministically
+  const seen = new Set(ordered);
+  for (const t of allTables) {
+    if (!seen.has(t)) ordered.push(t);
+  }
+  return ordered;
+}
+
+async function getTableMeta(client, tableName) {
+  const [colsRes, pkRes] = await Promise.all([
+    client.query(
+      `SELECT column_name, data_type, is_generated
+       FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = $1
+       ORDER BY ordinal_position`,
+      [tableName]
+    ),
+    client.query(
+      `SELECT a.attname AS column_name
+       FROM pg_index i
+       JOIN pg_class c ON c.oid = i.indrelid
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey)
+       WHERE n.nspname = 'public'
+         AND c.relname = $1
+         AND i.indisprimary
+       ORDER BY array_position(i.indkey, a.attnum)`,
+      [tableName]
+    ),
+  ]);
+
+  const columns = colsRes.rows.filter((c) => c.is_generated !== 'ALWAYS');
+  const pkCols = pkRes.rows.map((r) => r.column_name);
+  return { columns, pkCols };
+}
+
+function encodeParamValue(val, dataType) {
+  if (val === null || val === undefined) return null;
+  if (dataType === 'json' || dataType === 'jsonb') {
+    return typeof val === 'string' ? val : JSON.stringify(val);
+  }
+  return val;
 }
 
 async function syncTable(sourcePool, targetPool, tableName) {
-  const sourceClient = await sourcePool.connect();
-  const targetClient = await targetPool.connect();
-  
+  const srcClient = await sourcePool.connect();
+  const dstClient = await targetPool.connect();
+
   try {
-    // Check if table exists in both databases
-    const sourceExists = await tableExists(sourceClient, tableName);
-    const targetExists = await tableExists(targetClient, tableName);
-    
-    if (!sourceExists) {
-      console.log(`⏭️  Skipping ${tableName} (not in source)`);
-      return { synced: false, reason: 'not_in_source' };
+    const [srcMeta, dstMeta] = await Promise.all([
+      getTableMeta(srcClient, tableName),
+      getTableMeta(dstClient, tableName),
+    ]);
+
+    if (!srcMeta.columns.length || !dstMeta.columns.length) {
+      return { synced: false, skipped: true, reason: 'missing_in_one_node' };
     }
-    
-    if (!targetExists) {
-      console.log(`⏭️  Skipping ${tableName} (not in target)`);
-      return { synced: false, reason: 'not_in_target' };
-    }
-    
-    // Get row counts
-    const sourceCount = await sourceClient.query(`SELECT COUNT(*) FROM ${tableName}`);
-    const targetCount = await targetClient.query(`SELECT COUNT(*) FROM ${tableName}`);
-    
-    const sourceRows = parseInt(sourceCount.rows[0].count);
-    const targetRows = parseInt(targetCount.rows[0].count);
-    
-    console.log(`📊 ${tableName}: Source=${sourceRows}, Target=${targetRows}`);
-    
-    if (sourceRows === 0) {
-      console.log(`⏭️  Skipping ${tableName} (empty source)`);
-      return { synced: false, reason: 'empty_source' };
-    }
-    
-    // Get all columns
-    const columns = await getTableColumns(sourceClient, tableName);
-    const columnNames = columns.map(col => col.column_name);
-    
-    // Fetch all data from source
-    const sourceData = await sourceClient.query(`SELECT * FROM ${tableName}`);
-    
-    if (sourceData.rows.length === 0) {
+
+    const dstColMap = new Map(dstMeta.columns.map((c) => [c.column_name, c]));
+    const commonCols = srcMeta.columns.filter((c) => dstColMap.has(c.column_name));
+    if (!commonCols.length) return { synced: false, skipped: true, reason: 'no_common_cols' };
+
+    const pkCols = dstMeta.pkCols.filter((pk) => dstColMap.has(pk));
+    const colNames = commonCols.map((c) => c.column_name);
+    const colListSql = colNames.map((c) => `"${c}"`).join(', ');
+
+    const countRes = await srcClient.query(`SELECT COUNT(*)::int AS cnt FROM "${tableName}"`);
+    const totalRows = countRes.rows[0]?.cnt || 0;
+
+    if (totalRows === 0) {
+      if (pkCols.length) {
+        await dstClient.query(`DELETE FROM "${tableName}"`).catch(() => {});
+      }
       return { synced: true, rowsCopied: 0 };
     }
-    
-    // Begin transaction on target
-    await targetClient.query('BEGIN');
-    
-    try {
-      // Clear target table
-      await targetClient.query(`TRUNCATE ${tableName} RESTART IDENTITY CASCADE`);
-      console.log(`🗑️  Cleared ${tableName} in target`);
-      
-      // Insert data in batches
-      const batchSize = 100;
-      let copiedRows = 0;
-      
-      for (let i = 0; i < sourceData.rows.length; i += batchSize) {
-        const batch = sourceData.rows.slice(i, i + batchSize);
-        
-        for (const row of batch) {
-          const values = columnNames.map(col => row[col]);
-          const placeholders = values.map((_, idx) => `$${idx + 1}`).join(', ');
-          
-          await targetClient.query(
-            `INSERT INTO ${tableName} (${columnNames.join(', ')}) VALUES (${placeholders})`,
-            values
-          );
-          copiedRows++;
-        }
-        
-        console.log(`   Copied ${Math.min(i + batchSize, sourceData.rows.length)}/${sourceData.rows.length} rows...`);
+
+    // Order rows deterministically when reading source
+    const orderBy = pkCols.length ? pkCols.map((c) => `"${c}"`).join(', ') : `"${colNames[0]}"`;
+    const BATCH = Math.max(10, Math.min(200, Math.floor(4000 / Math.max(1, colNames.length))));
+    const updateCols = colNames.filter((c) => !pkCols.includes(c));
+    const conflictSql = pkCols.length
+      ? updateCols.length
+        ? `ON CONFLICT (${pkCols.map((c) => `"${c}"`).join(', ')}) DO UPDATE SET ${updateCols
+            .map((c) => `"${c}" = EXCLUDED."${c}"`)
+            .join(', ')}`
+        : `ON CONFLICT (${pkCols.map((c) => `"${c}"`).join(', ')}) DO NOTHING`
+      : '';
+
+    let copiedRows = 0;
+    let offset = 0;
+
+    // For append-only/no-PK tables, skip rewriting if exact same count unless empty
+    if (!pkCols.length) {
+      const dstCnt = await dstClient.query(`SELECT COUNT(*)::int AS cnt FROM "${tableName}"`);
+      if (dstCnt.rows[0]?.cnt === totalRows) {
+        return { synced: true, rowsCopied: 0 };
       }
-      
-      await targetClient.query('COMMIT');
-      console.log(`✅ ${tableName}: Copied ${copiedRows} rows`);
-      
-      return { synced: true, rowsCopied: copiedRows };
-    } catch (err) {
-      await targetClient.query('ROLLBACK');
-      throw err;
+      await dstClient.query(`DELETE FROM "${tableName}"`).catch(() => {});
     }
+
+    while (offset < totalRows) {
+      const rowsRes = await srcClient.query(
+        `SELECT ${colListSql} FROM "${tableName}" ORDER BY ${orderBy} LIMIT $1 OFFSET $2`,
+        [BATCH, offset]
+      );
+      if (!rowsRes.rows.length) break;
+
+      const valuesSql = [];
+      const params = [];
+      let pIdx = 1;
+      for (const row of rowsRes.rows) {
+        const ph = commonCols.map((c) => {
+          params.push(encodeParamValue(row[c.column_name], dstColMap.get(c.column_name)?.data_type));
+          return `$${pIdx++}`;
+        });
+        valuesSql.push(`(${ph.join(', ')})`);
+      }
+
+      await dstClient.query(
+        `INSERT INTO "${tableName}" (${colListSql}) VALUES ${valuesSql.join(', ')} ${conflictSql}`,
+        params
+      );
+
+      copiedRows += rowsRes.rows.length;
+      offset += rowsRes.rows.length;
+    }
+
+    // Remove deleted rows from target safely when single integer PK 'id' exists
+    if (pkCols.length === 1 && pkCols[0] === 'id') {
+      const srcIds = await srcClient.query(`SELECT id FROM "${tableName}"`);
+      const idArr = srcIds.rows.map((r) => r.id);
+      if (idArr.length) {
+        await dstClient.query(`DELETE FROM "${tableName}" WHERE NOT (id = ANY($1))`, [idArr]).catch(() => {});
+      }
+    }
+
+    // Sync serial/identity sequences so future inserts on failover target never collide
+    if (pkCols.length === 1) {
+      const pk = pkCols[0];
+      await dstClient
+        .query(
+          `SELECT CASE WHEN pg_get_serial_sequence($1, $2) IS NOT NULL
+             THEN setval(pg_get_serial_sequence($1, $2), COALESCE((SELECT MAX("${pk}") FROM "${tableName}"), 1), true)
+             ELSE NULL END`,
+          [tableName, pk]
+        )
+        .catch(() => {});
+    }
+
+    return { synced: true, rowsCopied };
   } catch (err) {
-    console.error(`❌ Error syncing ${tableName}:`, err.message);
-    return { synced: false, error: err.message };
+    return { synced: false, error: err.message, code: err.code };
   } finally {
-    sourceClient.release();
-    targetClient.release();
+    srcClient.release();
+    dstClient.release();
   }
 }
 
 async function syncDatabases(sourceIndex = 0, targetIndices = [1, 2]) {
-  console.log('\n🔄 Starting Full Database Synchronization\n');
-  console.log(`Source: DB${sourceIndex + 1}`);
-  console.log(`Targets: ${targetIndices.map(i => `DB${i + 1}`).join(', ')}\n`);
-  
+  console.log('\n🔄 Starting Full Schema-Wide Database Synchronization...');
+  console.log(`   Source: DB${sourceIndex + 1} -> Targets: ${targetIndices.map((i) => `DB${i + 1}`).join(', ')}`);
+
   if (!RAW_URLS[sourceIndex]) {
     console.error(`❌ Source database DB${sourceIndex + 1} not configured`);
-    return;
+    return { ok: false, error: 'Source DB not configured' };
   }
-  
+
   const sourcePool = makePool(RAW_URLS[sourceIndex]);
-  
-  for (const targetIndex of targetIndices) {
-    if (!RAW_URLS[targetIndex]) {
-      console.warn(`⚠️  Target database DB${targetIndex + 1} not configured, skipping`);
-      continue;
+  const summary = { ok: true, source: sourceIndex + 1, targets: [] };
+
+  try {
+    await pingPool(sourcePool);
+    const srcClient = await sourcePool.connect();
+    let orderedTables = [];
+    try {
+      orderedTables = await getTopologicalTables(srcClient);
+    } finally {
+      srcClient.release();
     }
-    
-    console.log(`\n═══════════════════════════════════════════════════════`);
-    console.log(`   Syncing DB${sourceIndex + 1} → DB${targetIndex + 1}`);
-    console.log(`═══════════════════════════════════════════════════════\n`);
-    
-    const targetPool = makePool(RAW_URLS[targetIndex]);
-    
-    const results = {
-      success: 0,
-      failed: 0,
-      skipped: 0,
-      totalRows: 0
-    };
-    
-    for (const tableName of SYNC_TABLES) {
-      const result = await syncTable(sourcePool, targetPool, tableName);
-      
-      if (result.synced) {
-        results.success++;
-        results.totalRows += result.rowsCopied || 0;
-      } else if (result.error) {
-        results.failed++;
-      } else {
-        results.skipped++;
+
+    for (const targetIndex of targetIndices) {
+      if (targetIndex === sourceIndex || !RAW_URLS[targetIndex]) continue;
+      const targetPool = makePool(RAW_URLS[targetIndex]);
+
+      try {
+        try {
+          await pingPool(targetPool);
+        } catch (pingErr) {
+          console.warn(`⏭️  Skipping DB${targetIndex + 1} (${pingErr.message.split('\n')[0]})`);
+          summary.targets.push({ node: targetIndex + 1, skipped: true, reason: pingErr.message });
+          continue;
+        }
+
+        const results = { node: targetIndex + 1, success: 0, failed: 0, skipped: 0, totalRows: 0, errors: [] };
+        const deferred = [];
+
+        for (const tableName of orderedTables) {
+          const r = await syncTable(sourcePool, targetPool, tableName);
+          if (r.synced) {
+            results.success++;
+            results.totalRows += r.rowsCopied || 0;
+          } else if (r.skipped) {
+            results.skipped++;
+          } else if (r.code === '23503') {
+            deferred.push(tableName);
+          } else {
+            results.failed++;
+            results.errors.push({ table: tableName, error: r.error });
+          }
+        }
+
+        // Pass 2: retry FK-deferred / circular-reference tables cleanly
+        for (const tableName of deferred) {
+          const r = await syncTable(sourcePool, targetPool, tableName);
+          if (r.synced) {
+            results.success++;
+            results.totalRows += r.rowsCopied || 0;
+          } else {
+            results.failed++;
+            results.errors.push({ table: tableName, error: r.error });
+          }
+        }
+
+        console.log(
+          `✅ Sync DB${sourceIndex + 1} → DB${targetIndex + 1}: ${results.success} tables OK, ${results.totalRows} rows, ${results.failed} errors`
+        );
+        if (results.errors.length) {
+          console.warn('   ⚠️ Table sync warnings:', results.errors.slice(0, 5));
+        }
+        summary.targets.push(results);
+      } finally {
+        await targetPool.end().catch(() => {});
       }
     }
-    
-    await targetPool.end();
-    
-    console.log(`\n✅ Sync DB${sourceIndex + 1} → DB${targetIndex + 1} completed:`);
-    console.log(`   Success: ${results.success} tables`);
-    console.log(`   Failed: ${results.failed} tables`);
-    console.log(`   Skipped: ${results.skipped} tables`);
-    console.log(`   Total rows copied: ${results.totalRows}`);
+  } finally {
+    await sourcePool.end().catch(() => {});
   }
-  
-  await sourcePool.end();
-  console.log('\n✅ All database synchronization completed!\n');
+
+  return summary;
 }
 
-// Run sync if called directly
 if (require.main === module) {
   const args = process.argv.slice(2);
-  
-  if (args.includes('--help') || args.includes('-h')) {
-    console.log(`
-Database Synchronization Script
-Usage: node sync-databases.js [options]
-
-Options:
-  --source <1|2|3>     Source database (default: 1)
-  --targets <1,2,3>    Target databases (default: 2,3)
-  --help, -h           Show this help
-
-Examples:
-  node sync-databases.js                    # Sync DB1 → DB2, DB3
-  node sync-databases.js --source 1         # Same as above
-  node sync-databases.js --targets 2        # Sync DB1 → DB2 only
-  node sync-databases.js --source 2 --targets 1,3  # Sync DB2 → DB1, DB3
-    `);
-    process.exit(0);
-  }
-  
   let sourceIndex = 0;
   let targetIndices = [1, 2];
-  
-  const sourceArg = args.indexOf('--source');
-  if (sourceArg !== -1 && args[sourceArg + 1]) {
-    sourceIndex = parseInt(args[sourceArg + 1]) - 1;
-  }
-  
-  const targetsArg = args.indexOf('--targets');
-  if (targetsArg !== -1 && args[targetsArg + 1]) {
-    targetIndices = args[targetsArg + 1].split(',').map(i => parseInt(i.trim()) - 1);
-  }
-  
+  const sArg = args.indexOf('--source');
+  if (sArg !== -1 && args[sArg + 1]) sourceIndex = parseInt(args[sArg + 1], 10) - 1;
+  const tArg = args.indexOf('--targets');
+  if (tArg !== -1 && args[tArg + 1]) targetIndices = args[tArg + 1].split(',').map((i) => parseInt(i.trim(), 10) - 1);
+
   syncDatabases(sourceIndex, targetIndices)
-    .then(() => process.exit(0))
-    .catch(err => {
-      console.error('❌ Fatal error:', err);
+    .then((res) => {
+      console.log('Done:', JSON.stringify(res));
+      process.exit(0);
+    })
+    .catch((err) => {
+      console.error('❌ Fatal sync error:', err);
       process.exit(1);
     });
 }
 
-module.exports = { syncDatabases };
+module.exports = { syncDatabases, getTopologicalTables };

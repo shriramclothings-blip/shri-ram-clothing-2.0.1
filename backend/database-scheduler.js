@@ -54,12 +54,12 @@ class DatabaseScheduler {
         const needsSync = await this.monitor.needsSync();
         
         if (needsSync) {
-          console.log('⚠️  Databases are out of sync!');
+          console.log('⚠️  Healthy databases are out of sync!');
           console.log('🔄 Auto-triggering sync...');
-          await this.monitor.triggerSync(0);
+          await this.monitor.triggerSync();
           console.log('✅ Auto-sync completed');
         } else {
-          console.log('✅ Databases are in sync');
+          console.log('✅ All healthy databases are in sync');
         }
       } catch (err) {
         console.error('❌ Comparison error:', err.message);
@@ -72,12 +72,25 @@ class DatabaseScheduler {
         console.log('\n🔄 [Scheduled] Running full database sync...');
         console.log('⏰ Scheduled sync at:', new Date().toLocaleString());
         
-        await this.monitor.triggerSync(0);
+        await this.monitor.triggerSync();
         console.log('✅ Scheduled full sync completed');
       } catch (err) {
         console.error('❌ Scheduled sync error:', err.message);
       }
     });
+
+    // Startup reconciliation (non-blocking 15s after start) so standby replicas catch up immediately after deploy
+    setTimeout(async () => {
+      try {
+        const needs = await this.monitor.needsSync();
+        if (needs) {
+          console.log('🔄 Startup check: healthy databases out of sync — syncing now...');
+          await this.monitor.triggerSync();
+        }
+      } catch (e) {
+        console.warn('⚠️  Startup sync check skipped:', e.message);
+      }
+    }, 15000);
 
     // Job 4: Status report every hour
     const statusReportJob = cron.schedule('0 * * * *', async () => {
