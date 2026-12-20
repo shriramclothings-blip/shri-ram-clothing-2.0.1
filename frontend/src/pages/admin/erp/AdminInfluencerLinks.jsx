@@ -255,19 +255,6 @@ function CreateLinkModal({ influencers, campaigns, onClose, onDone }) {
 function LinkAnalyticsModal({ link, onClose }) {
   const [data, setData] = useState(null);
   useEffect(() => { api.get(`/influencer/admin/links/${link.id}/analytics`).then(r => setData(r.data)).catch(() => {}); }, [link.id]);
-  const handleSendLink = async (link) => {
-    const custom_note = prompt(`Optional note to include with "${link.name}" (WhatsApp + Email):`, '') ?? null;
-    if (custom_note === null) return;
-    try {
-      const r = await api.post(`/influencer/admin/influencers/${link.influencer_id}/send-referral-link`, {
-        link_id: link.id,
-        custom_note,
-      });
-      const d = r.data?.delivery || {};
-      const via = [d.whatsapp?.sent && 'WhatsApp', d.email?.sent && 'Email'].filter(Boolean).join(' & ');
-      toast.success(via ? `Referral link sent via ${via}` : 'Link dispatch logged (WhatsApp offline or email skipped)');
-    } catch (err) { toast.error(err.response?.data?.message || 'Failed to send link'); }
-  };
 
   const fmt = n => Number(n||0).toLocaleString('en-IN');
 
