@@ -82,6 +82,7 @@ const AdminPOSComplete         = lazy(() => import('./erp/AdminPOSComplete'));
 const AdminInvoiceManagement   = lazy(() => import('./InvoiceManagement'));
 const FulfillmentCenter        = lazy(() => import('./erp/FulfillmentCenter'));
 const AdminShipmentPortal     = lazy(() => import('./AdminShipmentPortal'));
+const AdminShippingManagement = lazy(() => import('./AdminShippingManagement'));
 const AdminVisualBuilder       = lazy(() => import('./AdminVisualBuilder'));
 const AdminMediaLibrary        = lazy(() => import('./AdminMediaLibrary'));
 const AdminRecommendationStudio= lazy(() => import('./AdminRecommendationStudio'));
@@ -197,7 +198,8 @@ function renderSection(section, user, navigate) {
     case 'payment-settings':  return <AdminPaymentSettings />;
     case 'orders':            return <AdminOrders />;
     case 'fulfillment':       return <FulfillmentCenter />;
-    case 'shipment-portal':   return <AdminShipmentPortal />;
+    case 'shipment-portal':     return <AdminShipmentPortal />;
+    case 'shipping-management': return <AdminShippingManagement />;
     case 'invoices':          return <AdminInvoiceManagement />;
     case 'login-sessions':    return <AdminLoginSessions />;
     case 'utm-tracker':       return <AdminUTMTracker />;

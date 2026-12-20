@@ -135,7 +135,23 @@ const manualBooking = async (req, res) => {
     await addTracking(client, shipment_id, 'booked', `Manual booking: AWB ${tracking_number}`, 'Warehouse', null, null, req.user.id);
     await addAudit(client, shipment_id, 'manual_booking', 'courier', req.user.id, req.user.role, req.user.name, `AWB: ${tracking_number}`);
 
+    if (r.rows[0].order_id) {
+      await client.query(
+        `UPDATE src_orders SET tracking_id = $1, courier_name = COALESCE((SELECT name FROM src_courier_partners WHERE id=$2), courier_name), updated_at = NOW() WHERE id = $3`,
+        [tracking_number, courier_partner_id || null, r.rows[0].order_id]
+      ).catch(() => {});
+      await client.query(
+        `UPDATE src_shipping_labels SET awb_number = $1, courier_name = COALESCE((SELECT name FROM src_courier_partners WHERE id=$2), courier_name), updated_at = NOW() WHERE order_id = $3 AND status != 'void'`,
+        [tracking_number, courier_partner_id || null, r.rows[0].order_id]
+      ).catch(() => {});
+    }
+
     await client.query('COMMIT');
+    try {
+      const ShippingOrch = require('../services/ShippingOrchestratorService');
+      ShippingOrch.emitShippingEvent('shipping:awb_assigned', { order_id: r.rows[0].order_id, shipment_id: r.rows[0].id, tracking_number });
+      ShippingOrch.triggerAutoPrintIfEligible('awb_assigned', { orderId: r.rows[0].order_id, shipmentId: r.rows[0].id, actorId: req.user.id }).catch(() => {});
+    } catch (_) {}
     res.json({ success: true, message: 'Booking completed', data: r.rows[0] });
   } catch (e) {
     await client.query('ROLLBACK');
@@ -169,7 +185,38 @@ const updateShipmentStatus = async (req, res) => {
     await addAudit(client, id, 'status_update', 'shipment', req.user.id, req.user.role, req.user.name,
       `Status → ${status}${city ? ' @ ' + city : ''}`);
 
+    if (r.rows[0].order_id) {
+      const stageMap = {
+        ready_to_ship: 'ready_for_dispatch',
+        ready_for_dispatch: 'ready_for_dispatch',
+        picked_up: 'dispatched',
+        in_transit: 'in_transit',
+        out_for_delivery: 'in_transit',
+        delivered: 'delivered',
+        delivery_failed: 'delivery_failed',
+        returned: 'returned',
+        rto_delivered: 'returned',
+        cancelled: 'cancelled',
+      };
+      const mappedStage = stageMap[status];
+      await client.query(
+        `UPDATE src_orders
+         SET shipment_status = $1,
+             fulfilment_stage = COALESCE($2, fulfilment_stage),
+             status = CASE WHEN $1 = 'delivered' THEN 'delivered' WHEN $1 IN ('picked_up','in_transit','out_for_delivery') THEN 'shipped' ELSE status END,
+             delivered_at = CASE WHEN $1 = 'delivered' THEN COALESCE(delivered_at, NOW()) ELSE delivered_at END,
+             shipped_at = CASE WHEN $1 IN ('picked_up','in_transit') THEN COALESCE(shipped_at, NOW()) ELSE shipped_at END,
+             updated_at = NOW()
+         WHERE id = $3`,
+        [status, mappedStage || null, r.rows[0].order_id]
+      ).catch(() => {});
+    }
+
     await client.query('COMMIT');
+    try {
+      const ShippingOrch = require('../services/ShippingOrchestratorService');
+      ShippingOrch.emitShippingEvent('shipping:status_updated', { order_id: r.rows[0].order_id, shipment_id: r.rows[0].id, status });
+    } catch (_) {}
 
     // Trigger emails
     try {

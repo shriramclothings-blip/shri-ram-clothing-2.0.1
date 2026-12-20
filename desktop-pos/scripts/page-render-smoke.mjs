@@ -15,6 +15,7 @@ const props = {
 };
 const pages = {
   BarcodeLabelStudio: ['default'], NewSalePage: ['default'],
+  ShippingLabelsView: ['default'],
   ProductManagementView: ['default'], InventoryControlView: ['default'],
   DashboardAndCatalogViews: ['DashboardView', 'OrdersView', 'CustomersView', 'ReturnsView'],
   OperationsAndAdminViews: ['PaymentsView', 'CashRegisterView', 'ShiftManagementView', 'SalesReportsView', 'EmployeesView', 'DevicesView', 'SynchronizationView', 'SettingsView'],

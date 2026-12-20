@@ -39,6 +39,12 @@ const Sidebar = ({ isOpen, onClose, onOpenAI }) => {
       permission: null,
     },
     {
+      name: 'Fulfilment & Labels',
+      href: '/fulfilment',
+      icon: Box,
+      permission: null,
+    },
+    {
       name: 'Shipments',
       href: '/shipments',
       icon: Truck,

@@ -8,6 +8,7 @@ import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import OrdersPage from './pages/OrdersPage';
 import OrderDetailPage from './pages/OrderDetailPage';
+import FulfilmentWorkflowPage from './pages/FulfilmentWorkflowPage';
 import ShipmentsPage from './pages/ShipmentsPage';
 import ShipmentDetailPage from './pages/ShipmentDetailPage';
 import CreateShipmentPage from './pages/CreateShipmentPage';
@@ -64,6 +65,14 @@ function App() {
             element={
               <ProtectedRoute>
                 <OrderDetailPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/fulfilment"
+            element={
+              <ProtectedRoute>
+                <FulfilmentWorkflowPage />
               </ProtectedRoute>
             }
           />

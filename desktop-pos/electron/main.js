@@ -738,13 +738,14 @@ ipcMain.handle('printers:list', async () => {
   }
 });
 
-ipcMain.handle('printers:print-html', async (_e, { html, deviceName = '', silent = false, copies = 1, pageType = 'thermal80', labelWidthMm = 50, labelHeightMm = 25 }) => {
+ipcMain.handle('printers:print-html', async (_e, { html, deviceName = '', silent = false, copies = 1, pageType = 'thermal80', labelWidthMm = 50, labelHeightMm = 25, orientation = 'auto' }) => {
   let printWin = null;
   try {
+    const isLargeWindow = pageType === 'a4' || pageType === 'label-sheet' || pageType === 'shipping-label';
     printWin = new BrowserWindow({
       show: false,
-      width: pageType === 'a4' || pageType === 'label-sheet' ? 850 : 380,
-      height: 700,
+      width: isLargeWindow ? 850 : 380,
+      height: 750,
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
@@ -752,23 +753,25 @@ ipcMain.handle('printers:print-html', async (_e, { html, deviceName = '', silent
     });
     await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
     return await new Promise((resolve) => {
+      const noMarginTypes = ['thermal80', 'thermal58', 'label-roll', 'shipping-label'];
       const printOpts = {
         silent: Boolean(silent),
         printBackground: true,
         copies: Math.max(1, Number(copies) || 1),
-        margins: { marginType: pageType === 'a4' || pageType === 'label-sheet' ? 'default' : 'none' },
+        margins: { marginType: noMarginTypes.includes(pageType) ? 'none' : 'default' },
       };
       if (deviceName) printOpts.deviceName = deviceName;
       if (pageType === 'thermal80') {
         printOpts.pageSize = { width: 80000, height: 297000 }; // 80mm roll in microns
       } else if (pageType === 'thermal58') {
         printOpts.pageSize = { width: 58000, height: 297000 }; // 58mm roll
-      } else if (pageType === 'label-roll') {
-        // Dedicated sticker label printers (50x25mm etc.) — one label per page,
-        // each label block in the HTML carries its own page-break rule.
-        const lwMm = Math.min(120, Math.max(20, Number(labelWidthMm) || 50));
-        const lhMm = Math.min(80, Math.max(12, Number(labelHeightMm) || 25));
+      } else if (pageType === 'label-roll' || pageType === 'shipping-label') {
+        const lwMm = Math.min(250, Math.max(20, Number(labelWidthMm) || 100));
+        const lhMm = Math.min(300, Math.max(12, Number(labelHeightMm) || 150));
         printOpts.pageSize = { width: Math.round(lwMm * 1000), height: Math.round(lhMm * 1000) };
+        if (orientation === 'landscape' || (orientation === 'auto' && lwMm > lhMm)) {
+          printOpts.landscape = true;
+        }
       } else if (pageType === 'label-sheet') {
         printOpts.pageSize = 'A4'; // A4 sticker sheets rendered as an mm grid with cut guides
       } else {

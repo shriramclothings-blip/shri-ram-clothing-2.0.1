@@ -89,6 +89,10 @@ const OrderDetailPage = () => {
                 Create Shipment
               </Link>
             )}
+            <Link to={`/fulfilment?order=${order.id}`} className="btn btn-secondary btn-sm">
+              <Package className="w-4 h-4" />
+              Pick, Pack &amp; Labels
+            </Link>
           </div>
         </div>
 

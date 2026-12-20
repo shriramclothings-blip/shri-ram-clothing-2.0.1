@@ -146,7 +146,23 @@ const completePacking = async (req, res) => {
     await addAudit(client, id, 'packing_completed', 'warehouse', req.user.id, req.user.role, req.user.name,
       `Packed: ${package_count} pkg(s), ${actual_weight || '?'}kg`);
 
+    await client.query(
+      `UPDATE src_shipments SET packing_status = 'packed', updated_at = NOW() WHERE id = $1`,
+      [id]
+    ).catch(() => {});
+    await client.query(
+      `UPDATE src_orders SET fulfilment_stage = 'packed', updated_at = NOW() WHERE id = $1 AND fulfilment_stage NOT IN ('ready_for_dispatch','dispatched','in_transit','delivered')`,
+      [result.rows[0].order_id]
+    ).catch(() => {});
+
     await client.query('COMMIT');
+
+    // Trigger centralized shipping sync & auto-print if configured for package_packed
+    try {
+      const ShippingOrch = require('../services/ShippingOrchestratorService');
+      ShippingOrch.emitShippingEvent('shipping:package_updated', { order_id: result.rows[0].order_id, shipment_id: result.rows[0].id, status: 'packed' });
+      ShippingOrch.triggerAutoPrintIfEligible('package_packed', { orderId: result.rows[0].order_id, shipmentId: result.rows[0].id, actorId: req.user.id }).catch(() => {});
+    } catch (_) {}
 
     // Send packing email
     try {

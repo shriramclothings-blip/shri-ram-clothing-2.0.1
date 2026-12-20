@@ -620,6 +620,12 @@ const createShipment = async (req, res) => {
 
     await client.query('COMMIT');
 
+    try {
+      const ShippingOrch = require('../services/ShippingOrchestratorService');
+      ShippingOrch.emitShippingEvent('shipping:shipment_created', { order_id: newShipment.order_id, shipment_id: newShipment.id });
+      ShippingOrch.triggerAutoPrintIfEligible('shipment_created', { orderId: newShipment.order_id, shipmentId: newShipment.id, actorId: req.user.id }).catch(() => {});
+    } catch (_) {}
+
     // Send shipment created email
     try {
       const orderData = await pool.query(

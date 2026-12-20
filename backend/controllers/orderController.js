@@ -349,7 +349,14 @@ const placeOrder = async (req, res) => {
       ).catch(() => {});
     }
 
-    // Notification
+    // Synchronize order into Centralized Shipping & Auto-Print Pipeline
+    try {
+      const ShippingOrch = require('../services/ShippingOrchestratorService');
+      ShippingOrch.emitShippingEvent('shipping:order_received', { order_id: order.id, order_code: order.order_id, total });
+      ShippingOrch.triggerAutoPrintIfEligible('order_received', { orderId: order.id, actorId: req.user?.id || null }).catch(() => {});
+    } catch (_) {}
+
+    // Notification (keep existing flow intact)
     await client.query(
       `INSERT INTO src_notifications (user_id, message, type) VALUES ($1,$2,'order') ON CONFLICT DO NOTHING`,
       [req.user.id, `Order #${orderId} placed successfully! Total: ₹${total}`]
@@ -527,7 +534,14 @@ const paytmCallback = async (req, res) => {
           await client.query('UPDATE src_coupons SET used_count=used_count+1 WHERE code=$1', [order.coupon_code]);
         }
 
-        // Notification
+        // Synchronize order into Centralized Shipping & Auto-Print Pipeline
+    try {
+      const ShippingOrch = require('../services/ShippingOrchestratorService');
+      ShippingOrch.emitShippingEvent('shipping:order_received', { order_id: order.id, order_code: order.order_id, total });
+      ShippingOrch.triggerAutoPrintIfEligible('order_received', { orderId: order.id, actorId: req.user?.id || null }).catch(() => {});
+    } catch (_) {}
+
+    // Notification (keep existing flow intact)
         await client.query(`INSERT INTO src_notifications (user_id, message, type) VALUES ($1,$2,'order') ON CONFLICT DO NOTHING`, [order.user_id, `Order #${order.order_id} placed successfully! Total: ₹${order.total}`]);
 
         await client.query('COMMIT');
@@ -551,6 +565,13 @@ const paytmCallback = async (req, res) => {
               created_at: new Date().toISOString(),
             });
           }
+        } catch (_) {}
+
+        // Sync Paytm paid order into Centralized Shipping & Auto-Print Pipeline
+        try {
+          const ShippingOrch = require('../services/ShippingOrchestratorService');
+          ShippingOrch.emitShippingEvent('shipping:order_received', { order_id: order.id, order_code: order.order_id, total: order.total });
+          ShippingOrch.triggerAutoPrintIfEligible('order_received', { orderId: order.id, actorId: order.user_id || null }).catch(() => {});
         } catch (_) {}
 
         // ── Influencer attribution (Paytm success) ─────────────────────

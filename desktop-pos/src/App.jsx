@@ -29,6 +29,7 @@ import {
   Maximize2,
   Minimize2,
   MessageCircle,
+  Printer,
 } from 'lucide-react';
 import {
   api,
@@ -46,12 +47,18 @@ import {
   getOfflineQueue,
   syncPendingOfflineQueue,
 } from './services/syncEngine';
+import {
+  syncPosPrintersToBackend,
+  pollAndAutoPrintShippingJobs,
+  flushPendingPrintAcks,
+} from './services/shippingPrintAgent';
 import SafePageBoundary from './components/SafePageBoundary';
 import LoginScreen from './pages/LoginScreen';
 import NewSalePage from './pages/NewSalePage';
 import ProductManagementView from './pages/ProductManagementView';
 import InventoryControlView from './pages/InventoryControlView';
 import BarcodeLabelStudio from './pages/BarcodeLabelStudio';
+import ShippingLabelsView from './pages/ShippingLabelsView';
 import {
   DashboardView,
   OrdersView,
@@ -78,6 +85,7 @@ const NAV_ITEMS = [
   { id: 'products', label: 'Products & Upload', icon: Shirt, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager'] },
   { id: 'inventory', label: 'Inventory Control', icon: Boxes, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager', 'auditor'] },
   { id: 'barcode_studio', label: 'Barcode & QR Print', icon: Barcode, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager', 'cashier', 'employee'] },
+  { id: 'shipping_labels', label: 'Shipping & Labels', icon: Printer, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager', 'cashier', 'employee'] },
   { id: 'customers', label: 'Customers', icon: Users, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'employee'] },
   { id: 'returns', label: 'Returns & Exchanges', icon: RotateCcw, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier'] },
   { id: 'payments', label: 'Payments', icon: CreditCard, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'auditor'] },
@@ -279,6 +287,13 @@ export default function App() {
     }
   }, [auth, refreshCentralData]);
 
+  useEffect(() => {
+    if (!auth?.token || !deviceInfo?.device_code) return;
+    syncPosPrintersToBackend(deviceInfo.device_code).catch(() => {});
+    flushPendingPrintAcks().catch(() => {});
+    pollAndAutoPrintShippingJobs({ deviceCode: deviceInfo.device_code, notify }).catch(() => {});
+  }, [auth?.token, deviceInfo?.device_code, notify]);
+
   // Real-time Socket.IO connection for instantaneous stock sync
   useEffect(() => {
     if (!auth?.token) return;
@@ -333,6 +348,12 @@ export default function App() {
       }
     });
 
+    socket.on('shipping:print_job_created', (ev) => {
+      if (!ev?.device_code || !deviceInfo?.device_code || ev.device_code === deviceInfo.device_code) {
+        pollAndAutoPrintShippingJobs({ deviceCode: deviceInfo?.device_code, notify }).catch(() => {});
+      }
+    });
+
     return () => {
       socket.disconnect();
     };
@@ -351,6 +372,12 @@ export default function App() {
           if (['active', 'approved'].includes(hb.status)) setDeviceBlocked(null);
           else setDeviceBlocked({ code: `DEVICE_${hb.status.toUpperCase()}`, message: `Terminal ${hb.device_code || ''} status: ${hb.status}` });
         }
+        const devCode = hb?.device_code || deviceInfo?.device_code || null;
+        if (devCode) {
+          syncPosPrintersToBackend(devCode).catch(() => {});
+        }
+        flushPendingPrintAcks().catch(() => {});
+        pollAndAutoPrintShippingJobs({ deviceCode: devCode, notify }).catch(() => {});
         const q = await getOfflineQueue();
         const pending = q.filter((x) => x.status === 'pending');
         if (pending.length > 0) {
@@ -946,6 +973,13 @@ export default function App() {
               settings={settings}
               focusProductId={barcodeFocusId}
               onCatalogChanged={refreshCentralData}
+            />
+          )}
+          {activeNav === 'shipping_labels' && (
+            <ShippingLabelsView
+              user={auth.user}
+              deviceInfo={deviceInfo}
+              notify={notify}
             />
           )}
           {activeNav === 'customers' && <CustomersView notify={notify} />}
