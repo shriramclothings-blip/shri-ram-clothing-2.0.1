@@ -267,6 +267,14 @@ async function req(method, path, { token, body, headers = {}, binary = false } =
     assert.strictEqual(dashRes.status, 200);
     assert(dashRes.data.data.orders.ready_for_dispatch >= 1);
 
+    const printersRes = await req('GET', '/shipping/printers', { token });
+    assert.strictEqual(printersRes.status, 200);
+    assert(Array.isArray(printersRes.data.printers));
+
+    const histRes = await req('GET', '/shipping/print-history', { token });
+    assert.strictEqual(histRes.status, 200);
+    assert((histRes.data.history || []).length >= 1);
+
     console.log('\n✅ ALL SHIPPING, LABEL ENGINE, POS PRINT QUEUE & PORTAL WORKFLOW TESTS PASSED!');
   } catch (err) {
     console.error('\n❌ TEST FAILED:', err);

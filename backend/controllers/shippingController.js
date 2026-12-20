@@ -1142,7 +1142,9 @@ const verifyInvoiceQrToken = async (req, res) => {
 const listPrinters = async (_req, res) => {
   try {
     const r = await pool.query(`
-      SELECT pr.*, d.device_name, d.hostname, d.status AS device_status, d.is_online AS device_online, d.last_seen_at AS device_last_seen
+      SELECT pr.*, d.device_name, d.hostname, d.status AS device_status,
+             (d.last_seen_at >= NOW() - INTERVAL '5 minutes' AND d.status IN ('active','approved')) AS device_online,
+             d.last_seen_at AS device_last_seen
       FROM src_printer_configurations pr
       LEFT JOIN src_pos_devices d ON d.id = pr.pos_device_id
       ORDER BY pr.is_default DESC, (pr.status='online') DESC, pr.updated_at DESC
