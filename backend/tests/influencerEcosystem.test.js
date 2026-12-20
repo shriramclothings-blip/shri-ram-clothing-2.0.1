@@ -62,6 +62,7 @@ async function req(method, path, { token, body, redirect = 'manual' } = {}) {
     createdUserId = createRes.data.user.id;
     assert.strictEqual(createRes.data.user.role, 'influencer');
     assert(createRes.data.personal_link && createRes.data.personal_link.includes('/inf/r/'), 'Auto personal referral link must be generated');
+    assert(!createRes.data.personal_link.includes('onrender.com') && !createRes.data.personal_link.includes('localhost'), `Personal link must use public frontend URL, got: ${createRes.data.personal_link}`);
     infToken = jwt.sign({ id: createdUserId, role: 'influencer' }, process.env.JWT_SECRET, { expiresIn: '2h' });
 
     console.log('3. Testing Personal Referral Link Redirect (?inf_ref + ?inf_sess) & Dual Send Link...');
@@ -69,6 +70,11 @@ async function req(method, path, { token, body, redirect = 'manual' } = {}) {
     assert.strictEqual(linksRes.status, 200);
     assert((linksRes.data.links || []).length >= 1);
     const link = linksRes.data.links[0];
+    assert(link.short_url && link.short_url.includes('/inf/r/') && !link.short_url.includes('onrender.com'), `Backend listLinks short_url must use frontend URL, got: ${link.short_url}`);
+
+    const myLinksRes = await req('GET', '/influencer/me/links', { token: infToken });
+    assert.strictEqual(myLinksRes.status, 200);
+    assert(myLinksRes.data.links[0]?.short_url && !myLinksRes.data.links[0].short_url.includes('onrender.com'));
 
     const redirRes = await req('GET', `${BASE}/inf/r/${link.ref_code}`, { redirect: 'manual' });
     assert.strictEqual(redirRes.status, 302);

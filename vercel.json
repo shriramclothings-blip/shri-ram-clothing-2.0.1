@@ -45,6 +45,7 @@
     }
   },
   "rewrites": [
+    { "source": "/inf/r/:refCode", "destination": "https://shri-ram-clothing-2-0-1.onrender.com/inf/r/:refCode" },
     { "source": "/product/:id", "destination": "/api/product-og?id=:id" },
     { "source": "/product/:id/", "destination": "/api/product-og?id=:id" },
     { "source": "/p/:id", "destination": "/api/product-og?id=:id" },

@@ -2,9 +2,6 @@ import { useState, useEffect } from 'react';
 import { Link2, Copy, Check, BarChart2, ExternalLink, X, Send } from 'lucide-react';
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
-import { getBackendConfig } from '../../../config/apiConfig';
-
-const BACKEND = getBackendConfig().url;
 
 function CopyBtn({ text, label='Copy Link' }) {
   const [copied, setCopied] = useState(false);
@@ -64,7 +61,7 @@ export default function InfluencerMyLinks() {
       ) : (
         <div style={{ display:'flex', flexDirection:'column', gap:14 }}>
           {links.map(l => {
-            const shortUrl = `${BACKEND}/inf/r/${l.ref_code}`;
+            const shortUrl = l.short_url || `${window.location.origin}/inf/r/${l.ref_code}`;
             return (
               <div key={l.id} style={{ background:'#fff', border:'1px solid #f3f4f6', borderRadius:14, padding:'18px 20px' }}>
                 <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', gap:12, flexWrap:'wrap', marginBottom:12 }}>

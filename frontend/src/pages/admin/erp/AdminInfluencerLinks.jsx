@@ -1,10 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Link2, Plus, X, Copy, Check, BarChart2, ToggleLeft, ToggleRight, Trash2, QrCode } from 'lucide-react';
+import { Link2, Plus, X, Copy, Check, BarChart2, ToggleLeft, ToggleRight, Trash2, QrCode, Send } from 'lucide-react';
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
-import { getBackendConfig } from '../../../config/apiConfig';
-
-const BACKEND = getBackendConfig().url;
 const inp = (e={}) => ({ width:'100%', padding:'8px 12px', fontSize:13, border:'1.5px solid #e5e7eb', borderRadius:8, outline:'none', fontFamily:'inherit', color:'#111827', background:'#fff', boxSizing:'border-box', ...e });
 
 function CopyBtn({ text }) {
@@ -66,6 +63,20 @@ export default function AdminInfluencerLinks() {
     } catch (err) { toast.error(err.response?.data?.message || 'Failed'); }
   };
 
+  const handleSendLink = async (link) => {
+    const custom_note = prompt(`Optional note to include with "${link.name}" (WhatsApp + Email):`, '') ?? null;
+    if (custom_note === null) return;
+    try {
+      const r = await api.post(`/influencer/admin/influencers/${link.influencer_id}/send-referral-link`, {
+        link_id: link.id,
+        custom_note,
+      });
+      const d = r.data?.delivery || {};
+      const via = [d.whatsapp?.sent && 'WhatsApp', d.email?.sent && 'Email'].filter(Boolean).join(' & ');
+      toast.success(via ? `Referral link sent via ${via}` : 'Link dispatch logged (WhatsApp offline or email skipped)');
+    } catch (err) { toast.error(err.response?.data?.message || 'Failed to send link'); }
+  };
+
   const fmt = n => Number(n||0).toLocaleString('en-IN');
 
   return (
@@ -114,7 +125,7 @@ export default function AdminInfluencerLinks() {
               </thead>
               <tbody>
                 {links.map(l => {
-                  const shortUrl = `${BACKEND}/inf/r/${l.ref_code}`;
+                  const shortUrl = l.short_url || `${window.location.origin}/inf/r/${l.ref_code}`;
                   return (
                     <tr key={l.id} style={{ borderBottom:'1px solid #f9fafb' }} onMouseEnter={e=>e.currentTarget.style.background='#fafafa'} onMouseLeave={e=>e.currentTarget.style.background='#fff'}>
                       <td style={{ padding:'11px 14px' }}>
@@ -244,6 +255,20 @@ function CreateLinkModal({ influencers, campaigns, onClose, onDone }) {
 function LinkAnalyticsModal({ link, onClose }) {
   const [data, setData] = useState(null);
   useEffect(() => { api.get(`/influencer/admin/links/${link.id}/analytics`).then(r => setData(r.data)).catch(() => {}); }, [link.id]);
+  const handleSendLink = async (link) => {
+    const custom_note = prompt(`Optional note to include with "${link.name}" (WhatsApp + Email):`, '') ?? null;
+    if (custom_note === null) return;
+    try {
+      const r = await api.post(`/influencer/admin/influencers/${link.influencer_id}/send-referral-link`, {
+        link_id: link.id,
+        custom_note,
+      });
+      const d = r.data?.delivery || {};
+      const via = [d.whatsapp?.sent && 'WhatsApp', d.email?.sent && 'Email'].filter(Boolean).join(' & ');
+      toast.success(via ? `Referral link sent via ${via}` : 'Link dispatch logged (WhatsApp offline or email skipped)');
+    } catch (err) { toast.error(err.response?.data?.message || 'Failed to send link'); }
+  };
+
   const fmt = n => Number(n||0).toLocaleString('en-IN');
 
   const funnelSteps = data?.funnel ? ['landing','product_view','add_to_cart','checkout_start','order_placed'] : [];

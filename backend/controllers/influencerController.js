@@ -4,7 +4,7 @@ const { pool, logAudit } = require('../config/db');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { fetchGeoLocation } = require('../services/sessionService');
-const { getPublicSiteUrl } = require('../utils/publicUrls');
+const { getPublicSiteUrl, isLocalUrl, getPublicBackendUrl } = require('../utils/publicUrls');
 const InfNotify = require('../services/influencerNotificationService');
 
 function safeJsonParse(val, fallback) {
@@ -224,6 +224,7 @@ const listInfluencers = async (req, res) => {
   try {
     const { rows } = await pool.query(
       `SELECT p.*, u.name, u.email, u.phone, u.is_banned, u.created_at as user_created_at,
+              (SELECT ref_code FROM src_inf_links WHERE influencer_id=p.id AND deleted_at IS NULL AND is_active=TRUE ORDER BY created_at ASC LIMIT 1) AS primary_ref_code,
               (SELECT json_agg(json_build_object('platform',sp.platform,'handle',sp.handle,'url',sp.url))
                FROM src_inf_social_profiles sp WHERE sp.influencer_id=p.id) as social_profiles
        FROM src_inf_profiles p
@@ -232,11 +233,18 @@ const listInfluencers = async (req, res) => {
        ORDER BY ${orderBy} LIMIT $${idx} OFFSET $${idx+1}`,
       vals
     );
+    const enrichedRows = rows.map((r) => {
+      const code = r.primary_ref_code || r.personal_ref_code || null;
+      return {
+        ...r,
+        personal_link: code ? InfNotify.buildShortUrl(code) : null,
+      };
+    });
     const countRes = await pool.query(
       `SELECT COUNT(*) FROM src_inf_profiles p JOIN src_users u ON u.id=p.user_id ${where}`,
       vals.slice(0, -2)
     );
-    res.json({ influencers: rows, total: parseInt(countRes.rows[0].count), page: Number(page), limit: Number(limit) });
+    res.json({ influencers: enrichedRows, total: parseInt(countRes.rows[0].count), page: Number(page), limit: Number(limit) });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
@@ -244,6 +252,7 @@ const getInfluencer = async (req, res) => {
   try {
     const { rows } = await pool.query(
       `SELECT p.*, u.name, u.email, u.phone, u.is_banned, u.avatar_url, u.created_at as user_created_at,
+              (SELECT ref_code FROM src_inf_links WHERE influencer_id=p.id AND deleted_at IS NULL AND is_active=TRUE ORDER BY created_at ASC LIMIT 1) AS primary_ref_code,
               (SELECT json_agg(json_build_object('platform',sp.platform,'handle',sp.handle,'url',sp.url,'followers_count',sp.followers_count))
                FROM src_inf_social_profiles sp WHERE sp.influencer_id=p.id) as social_profiles,
               (SELECT json_agg(json_build_object('id',c.id,'name',c.name,'status',c.status,'commission_type',ci.commission_type,'commission_rate',ci.commission_rate))
@@ -258,6 +267,8 @@ const getInfluencer = async (req, res) => {
     if (!rows.length) return res.status(404).json({ message: 'Influencer not found' });
     // Strip payment_details for non-super-admins if needed
     const prof = rows[0];
+    const code = prof.primary_ref_code || prof.personal_ref_code || null;
+    prof.personal_link = code ? InfNotify.buildShortUrl(code) : null;
     if (req.user.role !== 'super_admin') delete prof.payment_details;
     res.json(prof);
   } catch (err) { res.status(500).json({ message: err.message }); }
@@ -576,11 +587,15 @@ const listLinks = async (req, res) => {
        ${where} ORDER BY l.created_at DESC LIMIT $${idx} OFFSET $${idx+1}`,
       vals
     );
-    const cnt = await pool.query(
+    const countRes = await pool.query(
       `SELECT COUNT(*) FROM src_inf_links l JOIN src_inf_profiles p ON p.id=l.influencer_id JOIN src_users u ON u.id=p.user_id LEFT JOIN src_inf_campaigns c ON c.id=l.campaign_id ${where}`,
       vals.slice(0,-2)
     );
-    res.json({ links: rows, total: parseInt(cnt.rows[0].count) });
+    const enrichedLinks = rows.map((l) => ({
+      ...l,
+      short_url: InfNotify.buildShortUrl(l.ref_code),
+    }));
+    res.json({ links: enrichedLinks, total: parseInt(countRes.rows[0].count) });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
@@ -647,13 +662,20 @@ const trackRedirect = async (req, res) => {
     const expiresAt = new Date(Date.now() + attributionWindowDays * 86400000);
 
     // Append inf_ref + inf_sess onto redirect destination so frontend persists session even across CGNAT/IP hops
-    let redirectUrl = link.destination || fallbackSite;
+    let rawDest = link.destination || fallbackSite;
+    const publicBackend = getPublicBackendUrl();
+    if (isLocalUrl(rawDest) || (publicBackend && rawDest.startsWith(publicBackend))) {
+      rawDest = rawDest.replace(/^https?:\/\/[^/]+/i, fallbackSite);
+    }
+    let redirectUrl = rawDest;
     try {
       const u = new URL(redirectUrl);
       u.searchParams.set('inf_ref', link.ref_code);
       u.searchParams.set('inf_sess', sessionToken);
       redirectUrl = u.toString();
-    } catch (_) {}
+    } catch (_) {
+      redirectUrl = fallbackSite;
+    }
 
     // Redirect immediately
     res.redirect(302, redirectUrl);
@@ -1483,7 +1505,10 @@ const getMyDashboard = async (req, res) => {
       total_paid_out: totalPaidOut,
       available_balance: availableBalance,
       daily_stats: dailyStats.rows,
-      top_links: topLinks.rows,
+      top_links: topLinks.rows.map((l) => ({ ...l, short_url: InfNotify.buildShortUrl(l.ref_code) })),
+      personal_link: (topLinks.rows[0]?.ref_code || inf.personal_ref_code)
+        ? InfNotify.buildShortUrl(topLinks.rows[0]?.ref_code || inf.personal_ref_code)
+        : null,
     });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
@@ -1497,7 +1522,8 @@ const getMyLinks = async (req, res) => {
        WHERE l.influencer_id=$1 AND l.deleted_at IS NULL ORDER BY l.created_at DESC`,
       [inf.id]
     );
-    res.json({ links: rows });
+    const enriched = rows.map((l) => ({ ...l, short_url: InfNotify.buildShortUrl(l.ref_code) }));
+    res.json({ links: enriched });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
@@ -1544,14 +1570,20 @@ const getMyProfile = async (req, res) => {
       `SELECT p.id, p.display_name, p.username, p.category, p.niche, p.location, p.bio,
               p.profile_photo, p.commission_type, p.commission_rate, p.status,
               p.agreement_status, p.contract_start_date, p.contract_end_date, p.notes,
-              p.website_url, p.created_at,
+              p.website_url, p.personal_ref_code, p.promo_code, p.created_at,
               u.name, u.email, u.phone, u.avatar_url,
+              (SELECT ref_code FROM src_inf_links WHERE influencer_id=p.id AND deleted_at IS NULL AND is_active=TRUE ORDER BY created_at ASC LIMIT 1) AS primary_ref_code,
               (SELECT json_agg(json_build_object('platform',sp.platform,'handle',sp.handle,'url',sp.url))
                FROM src_inf_social_profiles sp WHERE sp.influencer_id=p.id) as social_profiles
        FROM src_inf_profiles p JOIN src_users u ON u.id=p.user_id WHERE p.id=$1`,
       [inf.id]
     );
-    res.json(rows[0]);
+    const row = rows[0];
+    if (row) {
+      const code = row.primary_ref_code || row.personal_ref_code || null;
+      row.personal_link = code ? InfNotify.buildShortUrl(code) : null;
+    }
+    res.json(row);
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 

@@ -52,6 +52,10 @@
       "destination": "https://shri-ram-clothing-2-0-1.onrender.com/og/product/:id"
     },
     {
+      "source": "/inf/r/:refCode",
+      "destination": "https://shri-ram-clothing-2-0-1.onrender.com/inf/r/:refCode"
+    },
+    {
       "source": "/p/:id",
       "destination": "https://shri-ram-clothing-2-0-1.onrender.com/og/product/:id"
     },

@@ -17,8 +17,9 @@ const inr = (n) =>
   '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function buildShortUrl(refCode) {
-  if (!refCode) return getPublicSiteUrl();
-  return `${getPublicBackendUrl()}/inf/r/${refCode}`;
+  const site = getPublicSiteUrl();
+  if (!refCode) return site;
+  return `${site}/inf/r/${refCode}`;
 }
 
 async function getInfluencerContact(influencerId) {

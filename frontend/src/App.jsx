@@ -238,6 +238,8 @@ export default function App() {
                   <Route path="/my-billing/scan" element={<ScanQR />} />
                   <Route path="/my-billing/invoice/:token" element={<DigitalInvoice />} />
                   <Route path="/my-billing/help" element={<BillingHelp />} />
+                  <Route path="/inf/r/:refCode" element={<Home />} />
+                  <Route path="*" element={<Home />} />
                 </Routes>
                 <ChatBot />
               </Layout>

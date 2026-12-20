@@ -3,7 +3,6 @@ import { Users, Plus, Search, Eye, Edit2, Shield, ShieldOff, TrendingUp,
   ChevronDown, X, Check, AlertTriangle, ExternalLink, Filter, Trash2, Send, MessageSquare, Mail, RefreshCw } from 'lucide-react';
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
-import { getBackendConfig } from '../../../config/apiConfig';
 
 const STATUS_COLORS = {
   active:    { bg:'#dcfce7', color:'#15803d' },
@@ -734,14 +733,13 @@ function SimpleLineChart({ data = [] }) {
 function InfluencerLinksTab({ influencerId }) {
   const [links, setLinks] = useState([]);
   useEffect(() => { api.get(`/influencer/admin/links?influencer_id=${influencerId}`).then(r => setLinks(r.data.links||[])).catch(() => {}); }, [influencerId]);
-  const BACKEND = getBackendConfig().url;
   return (
     <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
       {links.length === 0 ? <div style={{ padding:32, textAlign:'center', color:'#9ca3af', fontSize:13 }}>No links created yet</div> : links.map(l => (
         <div key={l.id} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'10px 14px', background:'#f9fafb', borderRadius:10, gap:8 }}>
           <div>
             <div style={{ fontSize:13, fontWeight:700, color:'#111827' }}>{l.name}</div>
-            <div style={{ fontSize:11, color:'#9ca3af', fontFamily:'monospace' }}>{BACKEND}/inf/r/{l.ref_code}</div>
+            <div style={{ fontSize:11, color:'#9ca3af', fontFamily:'monospace' }}>{l.short_url || `${window.location.origin}/inf/r/${l.ref_code}`}</div>
           </div>
           <div style={{ display:'flex', gap:16, flexShrink:0 }}>
             <div style={{ textAlign:'center' }}><div style={{ fontSize:16, fontWeight:800, color:'#374151' }}>{l.total_clicks}</div><div style={{ fontSize:10, color:'#9ca3af' }}>Clicks</div></div>
