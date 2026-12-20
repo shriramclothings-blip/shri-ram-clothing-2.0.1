@@ -40,6 +40,9 @@ export default function Cart() {
   };
 
   const getUnitPrice = (item) => {
+    if (item.variant_selling_price != null && Number(item.variant_selling_price) > 0) {
+      return Number(item.variant_selling_price);
+    }
     const base = item.discount_percent > 0 ? Math.round(item.price * (1 - item.discount_percent / 100)) : Number(item.price || 0);
     return base + Math.round(Number(item.extra_price || 0));
   };
@@ -105,9 +108,18 @@ export default function Cart() {
                         <X size={15} />
                       </button>
                     </div>
-                    <p style={{ fontSize: 12, color: '#9ca3af', marginTop: 4 }}>
-                      Size: <strong style={{ color: '#374151' }}>{item.size}</strong>
-                      {item.selected_colour && <> &middot; Colour: <strong style={{ color: '#374151' }}>{item.selected_colour}</strong></>}
+                    <p style={{ fontSize: 12, color: '#9ca3af', marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span>Size: <strong style={{ color: '#374151' }}>{item.size}</strong></span>
+                      {(item.selected_colour || item.color) && (
+                        <>
+                          <span>&middot;</span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            {item.color_hex && <span style={{ width: 10, height: 10, borderRadius: '50%', background: item.color_hex, border: '1px solid rgba(0,0,0,0.2)', display: 'inline-block' }} />}
+                            Colour: <strong style={{ color: '#374151' }}>{item.selected_colour || item.color}</strong>
+                          </span>
+                        </>
+                      )}
+                      {item.sku && <span>&middot; SKU: <code style={{ fontSize: 11 }}>{item.sku}</code></span>}
                     </p>
                     {item.combo_group_id && Number(item.combo_discount_percent) > 0 && (
                       <span style={{ display: 'inline-block', marginTop: 4, fontSize: 10.5, fontWeight: 700, color: '#15803d', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 6, padding: '2px 7px' }}>

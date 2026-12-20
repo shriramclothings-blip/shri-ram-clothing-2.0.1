@@ -402,12 +402,22 @@ export default function ProductDetail() {
       .then(r => {
         const prod = r.data;
         setProduct(prod);
+        const cols = prod.colours || [];
         const vars = prod.variants || [];
+        const urlCol = new URLSearchParams(window.location.search).get('colour') || new URLSearchParams(window.location.search).get('color') || '';
+        const matchedCol = urlCol ? cols.find(c => c.color_name?.toLowerCase() === urlCol.toLowerCase()) : null;
+        const firstInStockCol = cols.find(c => c.in_stock) || cols[0];
+        const initialColour = matchedCol?.color_name || firstInStockCol?.color_name || prod.colour_attributes?.primary_colour || prod.available_colours?.[0]?.name || '';
+        setSelectedColour(initialColour);
+
         if (vars.length) {
-          const firstAvail = vars.find(v => v.is_available !== false && Number(v.stock) > 0);
-          setSelectedVariant(firstAvail || vars[0]);
+          const colVars = cols.length && initialColour
+            ? vars.filter(v => String(v.color || '').trim().toLowerCase() === initialColour.toLowerCase())
+            : vars;
+          const poolVars = colVars.length ? colVars : vars;
+          const firstAvail = poolVars.find(v => v.is_available !== false && Number(v.stock) > 0);
+          setSelectedVariant(firstAvail || poolVars[0]);
         }
-        setSelectedColour(prod.colour_attributes?.primary_colour || prod.available_colours?.[0]?.name || '');
         if (prod?.title) {
           document.title = `${prod.title}${prod.product_code ? ` (${prod.product_code})` : ''} | Shri Ram Clothings`;
         }
@@ -430,16 +440,46 @@ export default function ProductDetail() {
   const baseDiscountedPrice = product?.discount_percent > 0
     ? Math.round(product.price * (1 - product.discount_percent / 100))
     : null;
-  const discountedPrice = baseDiscountedPrice !== null ? baseDiscountedPrice + variantExtraPrice : null;
+  const activeMrp = Number(selectedVariant?.mrp || product?.mrp || product?.price || 0);
+  const activeSell = selectedVariant?.selling_price != null && Number(selectedVariant.selling_price) > 0
+    ? Number(selectedVariant.selling_price)
+    : (baseDiscountedPrice !== null ? baseDiscountedPrice + variantExtraPrice : Number(product?.price || 0) + variantExtraPrice);
+  const discountedPrice = activeMrp > activeSell ? activeSell : null;
+
+  const handleSelectColour = (colName) => {
+    setSelectedColour(colName);
+    setActiveImg(0);
+    setQuantity(1);
+    const colVars = (product?.variants || []).filter(
+      v => String(v.color || '').trim().toLowerCase() === String(colName || '').trim().toLowerCase()
+    );
+    if (!colVars.length) return;
+    // Keep same size if available and in stock in the newly picked colour, else reset to first available size
+    const prevSize = selectedVariant?.size ? String(selectedVariant.size).toUpperCase() : '';
+    const sameSizeMatch = prevSize
+      ? colVars.find(v => String(v.size).toUpperCase() === prevSize && v.is_available !== false && Number(v.stock) > 0)
+      : null;
+    if (sameSizeMatch) {
+      setSelectedVariant(sameSizeMatch);
+    } else {
+      const firstAvail = colVars.find(v => v.is_available !== false && Number(v.stock) > 0);
+      setSelectedVariant(firstAvail || null);
+    }
+  };
 
   const handleAddToCart = async () => {
     if (!user) return toast.error('Please login to add to cart');
-    if (!selectedVariant) return toast.error('Please select a size');
+    if (!selectedVariant) return toast.error('Please select an available size');
     if (selectedVariant.is_available === false) return toast.error('Selected size is currently unavailable');
     if (selectedVariant.stock < 1) return toast.error('Out of stock');
     setAdding(true);
     try {
-      await api.post('/cart', { product_id: product.id, variant_id: selectedVariant.id, quantity });
+      await api.post('/cart', {
+        product_id: product.id,
+        variant_id: selectedVariant.id,
+        quantity,
+        selected_colour: selectedVariant.color || selectedColour || undefined,
+      });
       await fetchCart();
       trackFashionEvent({ event_type: 'cart_add', product_id: product.id });
       toast.success('Added to cart!');
@@ -448,7 +488,14 @@ export default function ProductDetail() {
     } finally { setAdding(false); }
   };
 
-  const handleBuyNow = async () => { await handleAddToCart(); navigate('/cart'); };
+  const handleBuyNow = async () => {
+    if (!user) return toast.error('Please login to continue');
+    if (!selectedVariant || selectedVariant.is_available === false || selectedVariant.stock < 1) {
+      return toast.error('Please select an in-stock colour and size');
+    }
+    await handleAddToCart();
+    navigate('/cart');
+  };
 
   const handleWishlist = async () => {
     if (!user) return toast.error('Please login');
@@ -468,9 +515,23 @@ export default function ProductDetail() {
 
   if (!product) return null;
 
-  const images = product.images?.length
-    ? product.images
-    : [{ image_url: 'https://placehold.co/600x700/f5f5f5/999?text=No+Image' }];
+  const allImages = product.images || [];
+  const colorFilteredImages = selectedColour
+    ? allImages.filter(img => img.color_name && img.color_name.trim().toLowerCase() === selectedColour.trim().toLowerCase())
+    : [];
+  const images = colorFilteredImages.length
+    ? colorFilteredImages
+    : (allImages.length ? allImages : [{ image_url: 'https://placehold.co/600x700/f5f5f5/999?text=No+Image' }]);
+
+  const hasMultiColours = (product.colours || []).length > 0;
+  const displayedVariants = hasMultiColours && selectedColour
+    ? (() => {
+        const matches = (product.variants || []).filter(
+          v => String(v.color || '').trim().toLowerCase() === selectedColour.trim().toLowerCase()
+        );
+        return matches.length ? matches : (product.variants || []);
+      })()
+    : (product.variants || []);
 
   return (
     <div style={{ minHeight: '100vh', background: '#fff' }}>
@@ -576,21 +637,21 @@ export default function ProductDetail() {
               )}
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 30, fontWeight: 900, color: '#111827' }}>
-                  ₹{(discountedPrice ?? (Number(product.price || 0) + variantExtraPrice)).toLocaleString('en-IN')}
+                  ₹{activeSell.toLocaleString('en-IN')}
                 </span>
                 {discountedPrice !== null && (
                   <>
                     <span style={{ fontSize: 18, color: '#9ca3af', textDecoration: 'line-through', fontWeight: 400 }}>
-                      ₹{(Number(product.price || 0) + variantExtraPrice).toLocaleString('en-IN')}
+                      ₹{activeMrp.toLocaleString('en-IN')}
                     </span>
                     <span style={{ fontSize: 12, fontWeight: 700, color: '#16a34a', background: '#f0fdf4', padding: '3px 8px', borderRadius: 20 }}>
-                      Save ₹{(Number(product.price || 0) - baseDiscountedPrice).toLocaleString('en-IN')}
+                      Save ₹{(activeMrp - activeSell).toLocaleString('en-IN')}
                     </span>
                   </>
                 )}
-                {variantExtraPrice > 0 && (
-                  <span style={{ fontSize: 11.5, fontWeight: 600, color: '#6b7280' }}>
-                    (+₹{variantExtraPrice} for size {selectedVariant?.size})
+                {selectedVariant?.sku && (
+                  <span style={{ fontSize: 11, fontFamily: 'monospace', color: '#6b7280', background: '#f3f4f6', padding: '2px 7px', borderRadius: 6 }}>
+                    SKU: {selectedVariant.sku}
                   </span>
                 )}
               </div>
@@ -598,7 +659,7 @@ export default function ProductDetail() {
 
             {product.colour_attributes && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: '10px 12px', background: '#faf9f6', border: '1px solid #ece7df', borderRadius: 10 }}>
-                <span style={{ width: 16, height: 16, borderRadius: '50%', background: product.colour_attributes.hex_colour || '#18181B', border: '1px solid rgba(0,0,0,0.18)', flexShrink: 0 }} />
+                <span style={{ width: 16, height: 16, borderRadius: '50%', background: selectedVariant?.color_hex || (product.colours || []).find(c => c.color_name?.toLowerCase() === selectedColour?.toLowerCase())?.color_hex || product.colour_attributes.hex_colour || '#18181B', border: '1px solid rgba(0,0,0,0.18)', flexShrink: 0 }} />
                 <span style={{ fontSize: 12, fontWeight: 600, color: '#1a1a18' }}>{selectedColour || product.colour_attributes.primary_colour}</span>
                 {product.colour_attributes.pattern && <span style={{ fontSize: 11, color: '#6b665e', background: '#fff', border: '1px solid #e6e0d8', padding: '2px 8px', borderRadius: 6 }}>{product.colour_attributes.pattern}</span>}
                 {product.colour_attributes.fabric && <span style={{ fontSize: 11, color: '#6b665e', background: '#fff', border: '1px solid #e6e0d8', padding: '2px 8px', borderRadius: 6 }}>{product.colour_attributes.fabric}</span>}
@@ -606,9 +667,61 @@ export default function ProductDetail() {
               </div>
             )}
 
+            {/* Interactive Colour Swatch Selector */}
+            {(product.colours || []).length > 0 && (
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                  <p style={{ fontSize: 13, fontWeight: 700, color: '#111827', textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0 }}>
+                    Colour: <span style={{ color: '#8c6d46', fontWeight: 600, textTransform: 'none' }}>{selectedColour}</span>
+                  </p>
+                  <span style={{ fontSize: 11.5, color: '#6b7280' }}>{product.colours.length} colour{product.colours.length > 1 ? 's' : ''} available</span>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                  {product.colours.map((col) => {
+                    const isSelected = String(col.color_name || '').trim().toLowerCase() === String(selectedColour || '').trim().toLowerCase();
+                    const noStock = !col.in_stock;
+                    return (
+                      <button
+                        key={col.id || col.color_name}
+                        type="button"
+                        onClick={() => handleSelectColour(col.color_name)}
+                        title={`${col.color_name}${noStock ? ' (Out of Stock)' : ` (${col.total_stock} left)`}`}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: col.primary_image ? '4px 10px 4px 4px' : '7px 12px',
+                          borderRadius: 10,
+                          border: isSelected ? '2px solid #111827' : '1.5px solid #e5e7eb',
+                          background: isSelected ? '#faf9f6' : '#fff',
+                          cursor: 'pointer',
+                          opacity: noStock && !isSelected ? 0.6 : 1,
+                          transition: 'all 0.16s ease',
+                        }}
+                      >
+                        {col.primary_image ? (
+                          <img
+                            src={col.primary_image}
+                            alt={col.color_name}
+                            style={{ width: 28, height: 34, borderRadius: 6, objectFit: 'cover', border: '1px solid #e5e7eb' }}
+                          />
+                        ) : (
+                          <span style={{ width: 18, height: 18, borderRadius: '50%', background: col.color_hex || '#18181B', border: '1px solid rgba(0,0,0,0.2)' }} />
+                        )}
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: isSelected ? 700 : 500, color: '#111827' }}>
+                          <span style={{ width: 10, height: 10, borderRadius: '50%', background: col.color_hex || '#18181B', border: '1px solid rgba(0,0,0,0.18)', flexShrink: 0 }} />
+                          {col.color_name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div style={{ height: 1, background: '#f3f4f6' }} />
 
-            {product.variants?.length > 0 && (
+            {displayedVariants.length > 0 && (
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -633,7 +746,7 @@ export default function ProductDetail() {
                   </div>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {product.variants.map(v => {
+                  {displayedVariants.map(v => {
                     const isDisabled = v.is_available === false || Number(v.stock) < 1;
                     const isSelected = selectedVariant?.id === v.id;
                     return (
@@ -785,7 +898,7 @@ export default function ProductDetail() {
       {findSizeOpen && (
         <FindYourSizeModal
           product={product}
-          variants={product.variants || []}
+          variants={displayedVariants}
           onSelectSize={(v) => setSelectedVariant(v)}
           onClose={() => setFindSizeOpen(false)}
         />

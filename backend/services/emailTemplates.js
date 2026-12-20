@@ -743,11 +743,16 @@ module.exports = {
         (qty > 0 && item.line_total != null ? Number(item.line_total) / qty : 0)
       );
       const rowTotal = unitPrice * qty;
+      const metaParts = [
+        item.color ? `Colour: ${item.color}` : null,
+        item.size ? `Size: ${item.size}` : null,
+        item.sku ? `SKU: ${item.sku}` : null,
+      ].filter(Boolean);
       return `
       <tr>
         <td style="padding:10px 8px;border-bottom:1px solid #e6e0d8;font-size:13px;color:#1e1b18;vertical-align:top;word-break:break-word;">
           <strong>${item.title || item.name || 'Product'}</strong>
-          ${item.size ? `<div style="font-size:11px;color:#7a7267;margin-top:2px;">Size: ${item.size}</div>` : ''}
+          ${metaParts.length ? `<div style="font-size:11px;color:#7a7267;margin-top:2px;">${metaParts.join(' &middot; ')}</div>` : ''}
         </td>
         <td style="padding:10px 6px;border-bottom:1px solid #e6e0d8;font-size:13px;color:#1e1b18;text-align:center;vertical-align:top;white-space:nowrap;">${qty}</td>
         <td style="padding:10px 6px;border-bottom:1px solid #e6e0d8;font-size:13px;color:#5a5750;text-align:right;vertical-align:top;white-space:nowrap;">Rs. ${unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>

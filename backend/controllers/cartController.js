@@ -4,14 +4,30 @@ const getCart = async (req, res) => {
   try {
     const result = await pool.query(
       `SELECT c.id, c.quantity, c.product_id, c.variant_id,
-        c.selected_colour, c.combo_group_id, c.combo_discount_percent,
-        p.title, p.price, p.discount_percent, p.status, p.primary_colour, p.hex_colour, p.available_colours,
-        v.size, v.stock, v.extra_price,
-        (SELECT image_url FROM src_product_images WHERE product_id=p.id AND is_primary=TRUE LIMIT 1) as image_url
+        COALESCE(NULLIF(v.color,''), c.selected_colour, p.primary_colour) AS selected_colour,
+        COALESCE(NULLIF(v.color_hex,''), c.color_hex, p.hex_colour) AS color_hex,
+        c.combo_group_id, c.combo_discount_percent,
+        p.title, p.product_code, COALESCE(v.mrp, p.mrp, p.price) AS price,
+        COALESCE(v.discount_percent, p.discount_percent) AS discount_percent,
+        v.selling_price AS variant_selling_price,
+        p.status, p.primary_colour, p.hex_colour, p.available_colours,
+        v.size, v.color, v.sku, v.barcode, v.stock, v.extra_price,
+        COALESCE(
+          (SELECT img.image_url FROM src_product_images img
+           WHERE img.product_id = p.id
+             AND (
+               (v.color_id IS NOT NULL AND img.color_id = v.color_id)
+               OR (NULLIF(COALESCE(v.color, c.selected_colour),'') IS NOT NULL
+                   AND LOWER(COALESCE(img.color_name,'')) = LOWER(COALESCE(v.color, c.selected_colour,'')))
+             )
+           ORDER BY img.is_primary DESC, img.sort_order ASC LIMIT 1),
+          (SELECT image_url FROM src_product_images WHERE product_id=p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1)
+        ) AS image_url
        FROM src_cart c
        JOIN src_products p ON c.product_id = p.id
        LEFT JOIN src_product_variants v ON c.variant_id = v.id
-       WHERE c.user_id=$1 AND p.deleted_at IS NULL`,
+       WHERE c.user_id=$1 AND p.deleted_at IS NULL
+       ORDER BY c.created_at DESC, c.id DESC`,
       [req.user.id]
     );
     res.json(result.rows);
@@ -21,23 +37,31 @@ const getCart = async (req, res) => {
 };
 
 const addToCart = async (req, res) => {
-  const { product_id, variant_id, quantity = 1 } = req.body;
-  if (!product_id || !variant_id) return res.status(400).json({ message: 'Product and size required' });
+  const { product_id, variant_id, quantity = 1, selected_colour = null } = req.body;
+  if (!product_id || !variant_id) return res.status(400).json({ message: 'Product and variant required' });
   try {
     const variant = await pool.query(
-      'SELECT stock, COALESCE(is_available, TRUE) AS is_available FROM src_product_variants WHERE id=$1 AND product_id=$2',
-      [variant_id, product_id]
+      `SELECT v.stock, COALESCE(v.is_available, TRUE) AS is_available,
+              COALESCE(NULLIF(v.color,''), $3, p.primary_colour) AS resolved_colour,
+              COALESCE(NULLIF(v.color_hex,''), p.hex_colour) AS resolved_hex
+       FROM src_product_variants v
+       JOIN src_products p ON p.id = v.product_id
+       WHERE v.id=$1 AND v.product_id=$2`,
+      [variant_id, product_id, selected_colour || null]
     );
-    if (!variant.rows.length) return res.status(404).json({ message: 'Size not found' });
-    if (variant.rows[0].is_available === false) return res.status(400).json({ message: 'Selected size is currently unavailable' });
+    if (!variant.rows.length) return res.status(404).json({ message: 'Variant not found' });
+    if (variant.rows[0].is_available === false) return res.status(400).json({ message: 'Selected option is currently unavailable' });
     if (variant.rows[0].stock < quantity) return res.status(400).json({ message: 'Insufficient stock' });
 
     const result = await pool.query(
-      `INSERT INTO src_cart (user_id, product_id, variant_id, quantity)
-       VALUES ($1,$2,$3,$4)
-       ON CONFLICT (user_id, product_id, variant_id) DO UPDATE SET quantity=src_cart.quantity+$4
+      `INSERT INTO src_cart (user_id, product_id, variant_id, quantity, selected_colour, color_hex)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (user_id, product_id, variant_id) DO UPDATE
+       SET quantity = src_cart.quantity + $4,
+           selected_colour = COALESCE(EXCLUDED.selected_colour, src_cart.selected_colour),
+           color_hex = COALESCE(EXCLUDED.color_hex, src_cart.color_hex)
        RETURNING *`,
-      [req.user.id, product_id, variant_id, quantity]
+      [req.user.id, product_id, variant_id, quantity, variant.rows[0].resolved_colour || null, variant.rows[0].resolved_hex || null]
     );
     res.json(result.rows[0]);
   } catch (err) {

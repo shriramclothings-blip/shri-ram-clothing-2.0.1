@@ -10,9 +10,14 @@ const adminGuard = [auth, requireRole(...ADMIN_ROLES)];
 
 // Public storefront endpoints
 router.get('/types', ctrl.listSizeTypes);
+router.get('/colours', ctrl.listColourPalette);
 router.get('/detect', ctrl.detectForCategory);
 router.get('/product/:productId', ctrl.getProductSizing);
 router.post('/recommend', ctrl.recommendProductSize);
+
+// Barcode / SKU conflict detection & admin-controlled resolution
+router.post('/admin/check-barcodes', ...adminGuard, ctrl.checkBarcodeConflicts);
+router.post('/admin/resolve-barcode-conflict', ...adminGuard, ctrl.resolveBarcodeConflict);
 
 // Admin Size Templates CRUD & Duplicate
 router.get('/admin/templates', ...adminGuard, ctrl.listTemplates);

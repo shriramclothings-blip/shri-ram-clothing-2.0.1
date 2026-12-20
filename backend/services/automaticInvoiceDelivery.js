@@ -48,6 +48,8 @@ async function sendInvoiceAutomatically(orderId, userId) {
         (SELECT json_agg(json_build_object(
           'title', oi.title,
           'size', oi.size,
+          'color', oi.color,
+          'sku', oi.sku,
           'quantity', oi.quantity,
           'price', oi.price,
           'image_url', oi.image_url

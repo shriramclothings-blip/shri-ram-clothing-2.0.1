@@ -211,7 +211,7 @@ const emailInvoice = async (req, res) => {
            NULLIF(TRIM(CONCAT_WS(', ', NULLIF(st.address,''), NULLIF(st.city,''), NULLIF(CONCAT_WS(' - ', NULLIF(st.state,''), NULLIF(st.pincode,'')),''))), '')
          ) AS resolved_billing_counter_address,
          (SELECT json_agg(json_build_object(
-           'title', oi.title, 'size', oi.size, 'quantity', oi.quantity, 'price', oi.price, 'image_url', oi.image_url
+           'title', oi.title, 'size', oi.size, 'color', oi.color, 'sku', oi.sku, 'quantity', oi.quantity, 'price', oi.price, 'image_url', oi.image_url
          ) ORDER BY oi.id) FROM src_order_items oi WHERE oi.order_id = o.id) AS items,
          u.name AS user_name
        FROM src_orders o
@@ -767,7 +767,7 @@ const adminSendInvoice = async (req, res) => {
     const orderCheck = await pool.query(
       `SELECT o.*,
          (SELECT json_agg(json_build_object(
-           'title', oi.title, 'size', oi.size, 'quantity', oi.quantity, 'price', oi.price, 'image_url', oi.image_url
+           'title', oi.title, 'size', oi.size, 'color', oi.color, 'sku', oi.sku, 'quantity', oi.quantity, 'price', oi.price, 'image_url', oi.image_url
          ) ORDER BY oi.id) FROM src_order_items oi WHERE oi.order_id = o.id) AS items,
          u.name as user_name, u.email as user_email
        FROM src_orders o

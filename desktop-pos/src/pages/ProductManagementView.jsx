@@ -16,8 +16,21 @@ import {
   Copy,
   Share2,
   Barcode,
+  Palette,
+  Check,
 } from 'lucide-react';
 import { api, formatINR, resolveImageUrl } from '../services/api';
+
+const POS_COLOUR_SWATCHES = [
+  { name: 'Black', hex: '#111827' },
+  { name: 'White', hex: '#F9FAFB' },
+  { name: 'Navy Blue', hex: '#1E3A5F' },
+  { name: 'Maroon', hex: '#7F1D1D' },
+  { name: 'Olive Green', hex: '#4D5D3B' },
+  { name: 'Beige', hex: '#D6C7B2' },
+  { name: 'Grey', hex: '#6B7280' },
+  { name: 'Sky Blue', hex: '#38BDF8' },
+];
 
 const SIZE_PRESETS = {
   letter: ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'],
@@ -71,6 +84,10 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
     { size: 'L', sku: '', barcode: '', stock: 10, extra_price: 0, cost_price: '', color: '', material: '', low_stock_threshold: 5 },
   ]);
   const [imageFiles, setImageFiles] = useState([]);
+  const [imageColourTags, setImageColourTags] = useState([]);
+  const [colours, setColours] = useState([]);
+  const [customColourName, setCustomColourName] = useState('');
+  const [customColourHex, setCustomColourHex] = useState('#111827');
   const [imageUrlsText, setImageUrlsText] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -137,12 +154,16 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
     setEditingProduct(null);
     setForm(EMPTY_FORM);
     setImageFiles([]);
+    setImageColourTags([]);
+    setColours([]);
+    setCustomColourName('');
+    setCustomColourHex('#111827');
     setImageUrlsText('');
     setVariants([
-      { size: 'S', sku: '', barcode: '', stock: 5, extra_price: 0, cost_price: '', color: '', material: '', low_stock_threshold: 5 },
-      { size: 'M', sku: '', barcode: '', stock: 10, extra_price: 0, cost_price: '', color: '', material: '', low_stock_threshold: 5 },
-      { size: 'L', sku: '', barcode: '', stock: 10, extra_price: 0, cost_price: '', color: '', material: '', low_stock_threshold: 5 },
-      { size: 'XL', sku: '', barcode: '', stock: 8, extra_price: 0, cost_price: '', color: '', material: '', low_stock_threshold: 5 },
+      { size: 'S', sku: '', barcode: '', stock: 5, selling_price: '', extra_price: 0, cost_price: '', color: '', color_hex: '', material: '', low_stock_threshold: 5 },
+      { size: 'M', sku: '', barcode: '', stock: 10, selling_price: '', extra_price: 0, cost_price: '', color: '', color_hex: '', material: '', low_stock_threshold: 5 },
+      { size: 'L', sku: '', barcode: '', stock: 10, selling_price: '', extra_price: 0, cost_price: '', color: '', color_hex: '', material: '', low_stock_threshold: 5 },
+      { size: 'XL', sku: '', barcode: '', stock: 8, selling_price: '', extra_price: 0, cost_price: '', color: '', color_hex: '', material: '', low_stock_threshold: 5 },
     ]);
     setShowModal(true);
   };
@@ -177,23 +198,90 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
       website_visible: p.website_visible !== false,
       store_id: '',
     });
-    setVariants(
-      (p.variants || []).map((v) => ({
-        id: v.id,
-        size: v.size,
-        sku: v.sku || '',
-        barcode: v.barcode || '',
-        stock: Number(v.stock || 0),
-        extra_price: Number(v.extra_price || 0),
-        cost_price: v.cost_price || '',
-        color: v.color || '',
-        material: v.material || '',
-        low_stock_threshold: Number(v.low_stock_threshold ?? 5),
-      }))
-    );
+    const hydratedVariants = (p.variants || []).map((v) => ({
+      id: v.id,
+      size: v.size,
+      sku: v.sku || '',
+      barcode: v.barcode || '',
+      stock: Number(v.stock || 0),
+      selling_price: v.selling_price ?? '',
+      extra_price: Number(v.extra_price || 0),
+      cost_price: v.cost_price || '',
+      color: v.color || '',
+      color_hex: v.color_hex || '',
+      material: v.material || '',
+      low_stock_threshold: Number(v.low_stock_threshold ?? 5),
+    }));
+    setVariants(hydratedVariants);
+    const hydratedColours = (p.colours || []).map((c) => ({
+      id: c.id,
+      color_name: c.color_name,
+      color_hex: c.color_hex || '#111827',
+      is_default: Boolean(c.is_default),
+      selected_sizes: [...new Set(
+        hydratedVariants.filter((v) => (v.color || '').toLowerCase() === (c.color_name || '').toLowerCase()).map((v) => v.size)
+      )],
+    }));
+    setColours(hydratedColours);
     setImageFiles([]);
+    setImageColourTags([]);
     setImageUrlsText('');
     setShowModal(true);
+  };
+
+  const togglePosColour = (name, hex = '#111827') => {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    setColours((prev) => {
+      const idx = prev.findIndex((c) => c.color_name.toLowerCase() === clean.toLowerCase());
+      if (idx >= 0) return prev.filter((_, i) => i !== idx);
+      const baseSizes = SIZE_PRESETS[form.size_system] || SIZE_PRESETS.letter;
+      const defaultSizes = variants.length ? [...new Set(variants.map((v) => v.size).filter(Boolean))] : baseSizes.slice(1, 5);
+      return [...prev, { color_name: clean, color_hex: hex || '#111827', is_default: prev.length === 0, selected_sizes: defaultSizes }];
+    });
+  };
+
+  const generatePosColourMatrix = () => {
+    if (!colours.length) return notify('error', 'Select at least one colour first');
+    const existingByKey = new Map();
+    const uncolouredBySize = new Map();
+    variants.forEach((v) => {
+      const ck = String(v.color || '').trim().toLowerCase();
+      const sk = String(v.size || '').trim().toUpperCase();
+      if (ck) existingByKey.set(`${ck}::${sk}`, v);
+      else if (sk && !uncolouredBySize.has(sk)) uncolouredBySize.set(sk, v);
+    });
+    const nextRows = [];
+    colours.forEach((c, cIdx) => {
+      const szList = (c.selected_sizes && c.selected_sizes.length)
+        ? c.selected_sizes
+        : (SIZE_PRESETS[form.size_system] || SIZE_PRESETS.letter).slice(1, 5);
+      szList.forEach((sz) => {
+        const key = `${c.color_name.toLowerCase()}::${String(sz).toUpperCase()}`;
+        const prev = existingByKey.get(key) || (cIdx === 0 ? uncolouredBySize.get(String(sz).toUpperCase()) : null);
+        if (prev) {
+          nextRows.push({ ...prev, color: c.color_name, color_hex: c.color_hex, size: sz });
+        } else {
+          nextRows.push({
+            size: sz,
+            sku: '',
+            barcode: '',
+            stock: 8,
+            selling_price: '',
+            extra_price: 0,
+            cost_price: form.purchase_price || '',
+            color: c.color_name,
+            color_hex: c.color_hex,
+            material: form.fabric || '',
+            low_stock_threshold: 5,
+          });
+        }
+      });
+    });
+    if (nextRows.length) {
+      setVariants(nextRows);
+      notify('success', `Generated ${nextRows.length} Colour × Size variant(s) (existing barcodes preserved).`);
+    }
   };
 
   const handleSubmitProduct = async (actionMode) => {
@@ -217,12 +305,33 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
       });
       fd.append('action_mode', actionMode);
       fd.append('price', form.mrp || form.selling_price);
-      fd.append('sizes', JSON.stringify(variants));
-      fd.append('variants', JSON.stringify(variants));
+      if (colours.length > 0) {
+        fd.append('colours', JSON.stringify(colours.map((c, idx) => ({ ...c, sort_order: idx }))));
+      }
+      const colourHexMap = new Map(colours.map((c) => [c.color_name.toLowerCase(), c.color_hex]));
+      const cleanVariants = variants.map((v) => ({
+        ...v,
+        color_hex: v.color_hex || (v.color ? colourHexMap.get(String(v.color).trim().toLowerCase()) : '') || '',
+        selling_price: v.selling_price !== '' && v.selling_price !== null && v.selling_price !== undefined ? Number(v.selling_price) : undefined,
+      }));
+      fd.append('sizes', JSON.stringify(cleanVariants));
+      fd.append('variants', JSON.stringify(cleanVariants));
 
       if (!editingProduct && imageUrlsText.trim()) {
         const urls = imageUrlsText.split(',').map((u) => u.trim()).filter(Boolean);
         fd.append('image_urls', JSON.stringify(urls));
+      }
+      if (imageFiles.length > 0) {
+        const imageMeta = imageFiles.map((_, idx) => {
+          const cName = imageColourTags[idx] || '';
+          return {
+            color_name: cName || null,
+            color_hex: cName ? colourHexMap.get(cName.toLowerCase()) || null : null,
+            is_primary: !editingProduct && idx === 0,
+            display_order: idx,
+          };
+        });
+        fd.append('image_meta', JSON.stringify(imageMeta));
       }
       for (const f of imageFiles) {
         fd.append('images', f);
@@ -548,18 +657,131 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
               </div>
             </div>
 
+            {/* Colour Variants & Per-Colour Image Tagging */}
+            <div style={{ marginTop: 12, padding: 12, background: '#fff', borderRadius: 8, border: '1px solid var(--border-color)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+                <strong style={{ fontSize: 13 }}><Palette size={14} style={{ marginRight: 5, verticalAlign: 'middle' }} /> Product Colours & Per-Colour Sizes</strong>
+                {colours.length > 0 && (
+                  <button type="button" className="btn btn-navy" style={{ padding: '4px 10px', fontSize: 11.5 }} onClick={generatePosColourMatrix}>
+                    Generate Colour × Size Matrix
+                  </button>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                {POS_COLOUR_SWATCHES.map((sw) => {
+                  const active = colours.some((c) => c.color_name.toLowerCase() === sw.name.toLowerCase());
+                  return (
+                    <button
+                      key={sw.name}
+                      type="button"
+                      onClick={() => togglePosColour(sw.name, sw.hex)}
+                      style={{
+                        display: 'inline-flex', alignItems: 'center', gap: 5,
+                        padding: '4px 9px', borderRadius: 999, fontSize: 11.5, fontWeight: 600, cursor: 'pointer',
+                        border: active ? '1.5px solid #0F172A' : '1px solid var(--border-color)',
+                        background: active ? '#0F172A' : '#fff',
+                        color: active ? '#fff' : 'var(--text-primary)',
+                      }}
+                    >
+                      <span style={{ width: 10, height: 10, borderRadius: '50%', background: sw.hex, border: '1px solid rgba(0,0,0,0.2)' }} />
+                      {sw.name}
+                      {active && <Check size={11} />}
+                    </button>
+                  );
+                })}
+                <input type="color" value={customColourHex} onChange={(e) => setCustomColourHex(e.target.value)} style={{ width: 30, height: 28, padding: 1, borderRadius: 6, border: '1px solid var(--border-color)' }} />
+                <input className="input" style={{ width: 150, height: 28, fontSize: 11.5 }} placeholder="Custom colour..." value={customColourName} onChange={(e) => setCustomColourName(e.target.value)} />
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ padding: '3px 9px', fontSize: 11.5 }}
+                  onClick={() => { if (customColourName.trim()) { togglePosColour(customColourName.trim(), customColourHex); setCustomColourName(''); } }}
+                >
+                  + Add
+                </button>
+              </div>
+              {colours.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {colours.map((c) => {
+                    const pool = SIZE_PRESETS[form.size_system] || SIZE_PRESETS.letter;
+                    return (
+                      <div key={c.color_name} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '5px 8px', background: 'var(--bg-subtle)', borderRadius: 6, fontSize: 11.5 }}>
+                        <span style={{ width: 11, height: 11, borderRadius: '50%', background: c.color_hex, border: '1px solid rgba(0,0,0,0.2)' }} />
+                        <strong style={{ minWidth: 72 }}>{c.color_name}:</strong>
+                        {pool.map((sz) => {
+                          const on = (c.selected_sizes || []).includes(sz);
+                          return (
+                            <button
+                              key={sz}
+                              type="button"
+                              onClick={() => setColours((prev) => prev.map((x) => x.color_name !== c.color_name ? x : { ...x, selected_sizes: on ? x.selected_sizes.filter((s) => s !== sz) : [...(x.selected_sizes || []), sz] }))}
+                              style={{
+                                padding: '2px 7px', borderRadius: 4, fontSize: 11, fontWeight: 700, cursor: 'pointer',
+                                border: on ? '1px solid #0F172A' : '1px solid var(--border-color)',
+                                background: on ? '#0F172A' : '#fff',
+                                color: on ? '#fff' : 'var(--text-muted)',
+                              }}
+                            >
+                              {sz}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {/* Multiple Image Upload */}
             <div style={{ marginTop: 12, padding: 12, background: 'var(--bg-subtle)', borderRadius: 8, border: '1px solid var(--border-color)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <strong style={{ fontSize: 13 }}><Upload size={14} style={{ marginRight: 5, verticalAlign: 'middle' }} /> Product Photos & Thumbnail (First photo = Thumbnail)</strong>
+                <strong style={{ fontSize: 13 }}><Upload size={14} style={{ marginRight: 5, verticalAlign: 'middle' }} /> Product Photos & Per-Colour Tagging (Max 25)</strong>
                 <label className="btn btn-blue" style={{ padding: '5px 11px', fontSize: 12 }}>
-                  Choose Images (Max 10)
-                  <input type="file" multiple accept="image/*" style={{ display: 'none' }} onChange={(e) => setImageFiles(Array.from(e.target.files || []))} />
+                  Choose Images
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const picked = Array.from(e.target.files || []);
+                      setImageFiles((prev) => [...prev, ...picked]);
+                      setImageColourTags((prev) => [...prev, ...picked.map(() => colours[0]?.color_name || '')]);
+                    }}
+                  />
                 </label>
               </div>
               {imageFiles.length > 0 && (
-                <div style={{ fontSize: 12, color: '#16A34A', marginBottom: 6 }}>
-                  {imageFiles.length} image file(s) staged for upload to central storage: {imageFiles.map((f) => f.name).join(', ')}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
+                  {imageFiles.map((f, idx) => (
+                    <div key={`${f.name}-${idx}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12, background: '#fff', padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border-color)' }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 260 }}>{f.name}</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {colours.length > 0 && (
+                          <select
+                            className="select"
+                            style={{ height: 24, padding: '1px 6px', fontSize: 11 }}
+                            value={imageColourTags[idx] || ''}
+                            onChange={(e) => setImageColourTags((prev) => prev.map((t, i) => (i === idx ? e.target.value : t)))}
+                          >
+                            <option value="">All / Shared</option>
+                            {colours.map((c) => <option key={c.color_name} value={c.color_name}>{c.color_name}</option>)}
+                          </select>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setImageFiles((prev) => prev.filter((_, i) => i !== idx));
+                            setImageColourTags((prev) => prev.filter((_, i) => i !== idx));
+                          }}
+                          style={{ background: 'none', border: 'none', color: '#DC2626', cursor: 'pointer' }}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
               <input
@@ -611,7 +833,8 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
                     <th>Size</th>
                     <th>SKU</th>
                     <th>Barcode</th>
-                    <th>Color / Material</th>
+                    <th>Colour / Material</th>
+                    <th>Price ₹</th>
                     <th>Stock</th>
                     <th>Alert Limit</th>
                     <th></th>
@@ -620,16 +843,17 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
                 <tbody>
                   {variants.map((v, i) => (
                     <tr key={i}>
-                      <td><input className="input" style={{ width: 78, padding: '4px 6px' }} value={v.size} onChange={(e) => { const n = [...variants]; n[i].size = e.target.value; setVariants(n); }} /></td>
+                      <td><input className="input" style={{ width: 72, padding: '4px 6px' }} value={v.size} onChange={(e) => { const n = [...variants]; n[i].size = e.target.value; setVariants(n); }} /></td>
                       <td><input className="input" style={{ padding: '4px 6px' }} placeholder="Auto SKU" value={v.sku} onChange={(e) => { const n = [...variants]; n[i].sku = e.target.value; setVariants(n); }} /></td>
                       <td><input className="input" style={{ padding: '4px 6px' }} placeholder="Auto EAN13" value={v.barcode} onChange={(e) => { const n = [...variants]; n[i].barcode = e.target.value; setVariants(n); }} /></td>
                       <td>
                         <div style={{ display: 'flex', gap: 4 }}>
-                          <input className="input" style={{ width: 85, padding: '4px 6px' }} placeholder="Color" value={v.color} onChange={(e) => { const n = [...variants]; n[i].color = e.target.value; setVariants(n); }} />
-                          <input className="input" style={{ width: 85, padding: '4px 6px' }} placeholder="Material" value={v.material} onChange={(e) => { const n = [...variants]; n[i].material = e.target.value; setVariants(n); }} />
+                          <input className="input" style={{ width: 84, padding: '4px 6px' }} placeholder="Colour" value={v.color} onChange={(e) => { const n = [...variants]; n[i].color = e.target.value; setVariants(n); }} />
+                          <input className="input" style={{ width: 74, padding: '4px 6px' }} placeholder="Material" value={v.material} onChange={(e) => { const n = [...variants]; n[i].material = e.target.value; setVariants(n); }} />
                         </div>
                       </td>
-                      <td><input type="number" min="0" className="input" style={{ width: 68, padding: '4px 6px' }} value={v.stock} onChange={(e) => { const n = [...variants]; n[i].stock = Number(e.target.value); setVariants(n); }} /></td>
+                      <td><input type="number" min="0" className="input" style={{ width: 72, padding: '4px 6px' }} placeholder="Base" value={v.selling_price ?? ''} onChange={(e) => { const n = [...variants]; n[i].selling_price = e.target.value; setVariants(n); }} /></td>
+                      <td><input type="number" min="0" className="input" style={{ width: 62, padding: '4px 6px' }} value={v.stock} onChange={(e) => { const n = [...variants]; n[i].stock = Number(e.target.value); setVariants(n); }} /></td>
                       <td><input type="number" min="0" className="input" style={{ width: 64, padding: '4px 6px' }} value={v.low_stock_threshold} onChange={(e) => { const n = [...variants]; n[i].low_stock_threshold = Number(e.target.value); setVariants(n); }} /></td>
                       <td>
                         <button type="button" onClick={() => setVariants((prev) => prev.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', color: '#DC2626', cursor: 'pointer' }}>

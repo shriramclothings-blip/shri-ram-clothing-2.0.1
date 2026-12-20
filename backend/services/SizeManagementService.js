@@ -6,6 +6,7 @@
  */
 
 const { pool } = require('../config/db');
+const { COLOUR_PALETTE, normalizeColourEntry } = require('./ColourCompatibilityService');
 
 const LETTER_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', 'XXXXL', '4XL'];
 
@@ -16,12 +17,26 @@ function computeEan13(digits12) {
   return d.join('') + check;
 }
 
-function generateVariantSku(product, size) {
+function normalizeColorToken(colorName = '') {
+  const clean = String(colorName || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '');
+  if (!clean) return '';
+  const map = {
+    BLACK: 'BLK', WHITE: 'WHT', OFFWHITE: 'OFW', NAVYBLUE: 'NVY', NAVY: 'NVY',
+    SKYBLUE: 'SKY', ROYALBLUE: 'RYL', BLUE: 'BLU', MAROON: 'MRN', OLIVEGREEN: 'OLV',
+    OLIVE: 'OLV', FORESTGREEN: 'FGR', GREEN: 'GRN', CHARCOAL: 'CHR', GREY: 'GRY',
+    GRAY: 'GRY', BEIGE: 'BGE', CREAM: 'CRM', KHAKI: 'KHK', BROWN: 'BRN', RED: 'RED',
+    MUSTARD: 'MST', YELLOW: 'YLW', PINK: 'PNK', LAVENDER: 'LAV', TAN: 'TAN',
+  };
+  return map[clean] || clean.slice(0, 4);
+}
+
+function generateVariantSku(product, size, color = '') {
   const prefix = product?.product_code
     ? String(product.product_code).trim().toUpperCase()
     : `SRC-${String(product?.id || 0).padStart(4, '0')}`;
+  const cleanColor = normalizeColorToken(color);
   const cleanSize = String(size || 'STD').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '');
-  return `${prefix}-${cleanSize || 'STD'}`;
+  return cleanColor ? `${prefix}-${cleanColor}-${cleanSize || 'STD'}` : `${prefix}-${cleanSize || 'STD'}`;
 }
 
 function generateVariantBarcode(productId, sizeIndex = 0) {
@@ -29,6 +44,74 @@ function generateVariantBarcode(productId, sizeIndex = 0) {
   const rPart = String(Math.floor(100000 + Math.random() * 899999)).slice(0, 5);
   const sPart = String((sizeIndex % 90) + 10);
   return computeEan13(`89${pPart}${rPart.slice(0, 3)}${sPart}`.slice(0, 12));
+}
+
+async function generateUniqueVariantBarcode(client, productId, seedIndex = 0) {
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const candidate = generateVariantBarcode(productId, seedIndex + attempt * 7);
+    const exists = await client.query(
+      `SELECT 1 FROM (
+         SELECT barcode FROM src_product_variants WHERE barcode = $1
+         UNION ALL
+         SELECT barcode FROM src_erp_inventory_items WHERE barcode = $1
+       ) t LIMIT 1`,
+      [candidate]
+    ).catch(() => ({ rows: [] }));
+    if (!exists.rows.length) return candidate;
+  }
+  return computeEan13(`89${String(Date.now()).slice(-10)}`);
+}
+
+async function generateUniqueVariantSku(client, product, size, color = '', excludeVariantId = null) {
+  const base = generateVariantSku(product, size, color);
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const candidate = attempt === 0 ? base : `${base}-${attempt + 1}`;
+    const res = await client.query(
+      `SELECT id FROM src_product_variants WHERE UPPER(sku) = UPPER($1) AND ($2::int IS NULL OR id != $2) LIMIT 1`,
+      [candidate, excludeVariantId || null]
+    ).catch(() => ({ rows: [] }));
+    if (!res.rows.length) return candidate;
+  }
+  return `${base}-${Date.now().toString(36).slice(-3).toUpperCase()}`;
+}
+
+function resolveVariantPricing(product = {}, variant = null) {
+  const prodMrp = Number(product.mrp || product.price || 0);
+  const prodDisc = Number(product.discount_percent || 0);
+  const prodSelling = prodDisc > 0 ? Math.round(Number(product.price || prodMrp) * (1 - prodDisc / 100)) : Number(product.price || prodMrp);
+
+  if (!variant) {
+    return {
+      mrp: prodMrp,
+      selling_price: prodSelling,
+      discount_percent: prodDisc,
+    };
+  }
+
+  const hasExplicitSell = variant.selling_price !== null && variant.selling_price !== undefined && Number(variant.selling_price) > 0;
+  const hasExplicitMrp = variant.mrp !== null && variant.mrp !== undefined && Number(variant.mrp) > 0;
+  const hasExplicitDisc = variant.discount_percent !== null && variant.discount_percent !== undefined;
+
+  const mrp = hasExplicitMrp ? Number(variant.mrp) : prodMrp;
+  let selling = hasExplicitSell
+    ? Number(variant.selling_price)
+    : ((hasExplicitDisc && Number(variant.discount_percent) > 0
+        ? Math.round(mrp * (1 - Number(variant.discount_percent) / 100))
+        : (prodDisc > 0 ? Math.round(mrp * (1 - prodDisc / 100)) : mrp)) + Math.round(Number(variant.extra_price || 0)));
+
+  if (!hasExplicitSell && !hasExplicitMrp && Number(variant.extra_price || 0) !== 0) {
+    selling = prodSelling + Math.round(Number(variant.extra_price || 0));
+  }
+
+  const discPct = hasExplicitDisc
+    ? Number(variant.discount_percent)
+    : (mrp > selling && mrp > 0 ? Math.round(((mrp - selling) / mrp) * 100) : prodDisc);
+
+  return {
+    mrp: Math.max(selling, mrp),
+    selling_price: Math.max(0, selling),
+    discount_percent: Math.max(0, discPct),
+  };
 }
 
 function sortVariants(variants = []) {
@@ -143,58 +226,68 @@ function resolveProductSizeSystem(product = {}, variants = []) {
 /**
  * Sync one variant row with src_erp_inventory_items when an inventory record exists or SKU/barcode is provided.
  */
-async function syncVariantToErpInventory(client, { businessId = 1, product, variant }) {
+async function syncVariantToErpInventory(client, { businessId = 1, product, variant, colorImageUrl = null }) {
   if (!variant?.id || !variant?.sku) return;
   try {
     const existing = await client.query(
-      `SELECT id, current_stock FROM src_erp_inventory_items WHERE variant_id = $1 OR (business_id = $2 AND sku = $3) LIMIT 1`,
+      `SELECT id, current_stock, barcode FROM src_erp_inventory_items WHERE variant_id = $1 OR (business_id = $2 AND sku = $3) LIMIT 1`,
       [variant.id, businessId, variant.sku]
     );
-    const salePrice = product.discount_percent > 0
-      ? Math.round(Number(product.price || 0) * (1 - Number(product.discount_percent) / 100))
-      : Number(product.price || 0);
-    const unitPrice = salePrice + Number(variant.extra_price || 0);
+    const pricing = resolveVariantPricing(product, variant);
+    const unitPrice = pricing.selling_price;
+    const labelParts = [variant.color, variant.size].filter(Boolean).join(' / ');
+    const itemTitle = labelParts ? `${product.title} (${labelParts})` : product.title;
 
     if (existing.rows.length) {
       await client.query(
         `UPDATE src_erp_inventory_items
-         SET variant_id = $1, title = $2, sku = $3, barcode = COALESCE($4, barcode),
-             variant_size = $5, selling_price = $6, mrp = $7, current_stock = $8,
-             unit_weight = COALESCE($9, unit_weight), updated_at = NOW()
-         WHERE id = $10`,
+         SET variant_id = $1, title = $2, sku = $3, barcode = COALESCE(NULLIF($4,''), barcode),
+             variant_size = $5, variant_color = COALESCE(NULLIF($6,''), variant_color),
+             selling_price = $7, mrp = $8, current_stock = $9,
+             unit_weight = COALESCE($10, unit_weight),
+             image_url = COALESCE(NULLIF($11,''), image_url),
+             product_code = COALESCE($12, product_code),
+             updated_at = NOW()
+         WHERE id = $13`,
         [
           variant.id,
-          `${product.title} (${variant.size})`.slice(0, 200),
+          itemTitle.slice(0, 200),
           variant.sku,
           variant.barcode || null,
           variant.size,
+          variant.color || product.primary_colour || null,
           unitPrice,
-          Number(product.price || 0),
+          pricing.mrp,
           Number(variant.stock || 0),
           variant.weight_grams ? Number(variant.weight_grams) / 1000 : null,
+          colorImageUrl || null,
+          product.product_code || null,
           existing.rows[0].id,
         ]
       );
     } else if (variant.sku && variant.barcode) {
       await client.query(
         `INSERT INTO src_erp_inventory_items
-           (business_id, variant_id, title, category, sku, barcode, internal_product_id,
-            variant_size, selling_price, mrp, current_stock, reorder_level, unit_weight, status, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,5,$12,'active',NOW(),NOW())
+           (business_id, variant_id, title, category, sku, barcode, internal_product_id, product_code,
+            variant_size, variant_color, selling_price, mrp, current_stock, reorder_level, unit_weight, image_url, status, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,5,$14,$15,'active',NOW(),NOW())
          ON CONFLICT DO NOTHING`,
         [
           businessId,
           variant.id,
-          `${product.title} (${variant.size})`.slice(0, 200),
+          itemTitle.slice(0, 200),
           product.category_name || null,
           variant.sku,
           variant.barcode,
-          product.product_code || String(product.id),
+          String(product.id),
+          product.product_code || null,
           variant.size,
+          variant.color || product.primary_colour || null,
           unitPrice,
-          Number(product.price || 0),
+          pricing.mrp,
           Number(variant.stock || 0),
           variant.weight_grams ? Number(variant.weight_grams) / 1000 : null,
+          colorImageUrl || null,
         ]
       );
     }
@@ -204,12 +297,172 @@ async function syncVariantToErpInventory(client, { businessId = 1, product, vari
 }
 
 /**
- * Safely upsert product size variants without breaking existing order/cart variant_id references.
+ * Normalize & persist product colours in src_product_colours and update src_products.available_colours.
  */
-async function syncProductVariants(client, product, variantsInput = [], { actorId = null, reason = 'admin_update', businessId = 1 } = {}) {
+async function syncProductColours(client, product, coloursInput = [], variantsInput = []) {
+  const existingColoursRes = await client.query(
+    `SELECT * FROM src_product_colours WHERE product_id = $1 ORDER BY sort_order ASC, id ASC`,
+    [product.id]
+  );
+  const existingByName = new Map(
+    existingColoursRes.rows.map(c => [String(c.color_name || '').trim().toLowerCase(), c])
+  );
+
+  // Merge explicitly declared colours + any colours appearing inside variantsInput
+  const mergedMap = new Map();
+  const addEntry = (raw, idx) => {
+    const name = String(raw?.color_name || raw?.name || raw?.color || '').trim();
+    if (!name) return;
+    const key = name.toLowerCase();
+    if (mergedMap.has(key)) return;
+    const norm = normalizeColourEntry(name, raw?.color_hex || raw?.hex);
+    mergedMap.set(key, {
+      id: raw?.id ? Number(raw.id) : existingByName.get(key)?.id || null,
+      color_name: name,
+      color_hex: String(raw?.color_hex || raw?.hex || norm.hex || '#18181B').trim(),
+      colour_family: raw?.colour_family || norm.family || 'Neutral',
+      sort_order: raw?.sort_order !== undefined ? Number(raw.sort_order) : idx,
+      is_available: raw?.is_available !== false && raw?.is_available !== 'false',
+    });
+  };
+
+  (Array.isArray(coloursInput) ? coloursInput : []).forEach((c, idx) => addEntry(c, idx));
+  (Array.isArray(variantsInput) ? variantsInput : []).forEach((v, idx) => {
+    if (v?.color || v?.color_name) {
+      addEntry({ color_name: v.color || v.color_name, color_hex: v.color_hex }, idx + 100);
+    }
+  });
+
+  if (!mergedMap.size) {
+    return existingColoursRes.rows;
+  }
+
+  const keptIds = new Set();
+  const savedColours = [];
+  let sortIdx = 0;
+
+  for (const [, entry] of mergedMap) {
+    sortIdx += 1;
+    let saved;
+    const existing = entry.id
+      ? existingColoursRes.rows.find(r => Number(r.id) === entry.id)
+      : existingByName.get(entry.color_name.toLowerCase());
+
+    if (existing) {
+      const u = await client.query(
+        `UPDATE src_product_colours
+         SET color_name=$1, color_hex=$2, colour_family=$3, sort_order=$4, is_available=$5, updated_at=NOW()
+         WHERE id=$6 RETURNING *`,
+        [entry.color_name, entry.color_hex, entry.colour_family, sortIdx, entry.is_available, existing.id]
+      );
+      saved = u.rows[0];
+    } else {
+      const ins = await client.query(
+        `INSERT INTO src_product_colours (product_id, color_name, color_hex, colour_family, sort_order, is_available)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+        [product.id, entry.color_name, entry.color_hex, entry.colour_family, sortIdx, entry.is_available]
+      );
+      saved = ins.rows[0];
+    }
+    keptIds.add(saved.id);
+    savedColours.push(saved);
+  }
+
+  // Remove orphaned colours only if explicitly managed (coloursInput non-empty) and not tied to order-referenced variants
+  if (Array.isArray(coloursInput) && coloursInput.length > 0) {
+    for (const oldCol of existingColoursRes.rows) {
+      if (keptIds.has(oldCol.id)) continue;
+      await client.query(`UPDATE src_product_images SET color_id = NULL WHERE color_id = $1`, [oldCol.id]);
+      await client.query(`UPDATE src_product_variants SET color_id = NULL WHERE color_id = $1`, [oldCol.id]);
+      await client.query(`DELETE FROM src_product_colours WHERE id = $1`, [oldCol.id]);
+    }
+  }
+
+  // Sync src_products.available_colours & primary_colour
+  const availPayload = savedColours
+    .filter(c => c.is_available !== false)
+    .map(c => ({ name: c.color_name, hex: c.color_hex, family: c.colour_family }));
+  if (availPayload.length) {
+    await client.query(
+      `UPDATE src_products
+       SET available_colours = $1::jsonb,
+           primary_colour = COALESCE(NULLIF($2,''), primary_colour),
+           hex_colour = COALESCE(NULLIF($3,''), hex_colour)
+       WHERE id = $4`,
+      [JSON.stringify(availPayload), availPayload[0].name, availPayload[0].hex, product.id]
+    );
+  }
+
+  return savedColours;
+}
+
+/**
+ * Check if a barcode or SKU conflicts with another variant/ERP item.
+ */
+async function checkVariantCodeConflicts(client, { barcode = null, sku = null, excludeVariantId = null }) {
+  const conflicts = [];
+  if (barcode && String(barcode).trim()) {
+    const cleanBc = String(barcode).trim();
+    const res = await client.query(
+      `SELECT v.id AS variant_id, v.product_id, v.size, v.color, v.sku, v.barcode, p.title AS product_title, p.product_code
+       FROM src_product_variants v
+       JOIN src_products p ON p.id = v.product_id
+       WHERE p.deleted_at IS NULL AND v.barcode = $1 AND ($2::int IS NULL OR v.id != $2)
+       LIMIT 5`,
+      [cleanBc, excludeVariantId || null]
+    );
+    if (res.rows.length) {
+      conflicts.push({ type: 'barcode', code: cleanBc, matches: res.rows });
+    }
+  }
+  if (sku && String(sku).trim()) {
+    const cleanSku = String(sku).trim();
+    const res = await client.query(
+      `SELECT v.id AS variant_id, v.product_id, v.size, v.color, v.sku, v.barcode, p.title AS product_title, p.product_code
+       FROM src_product_variants v
+       JOIN src_products p ON p.id = v.product_id
+       WHERE p.deleted_at IS NULL AND UPPER(v.sku) = UPPER($1) AND ($2::int IS NULL OR v.id != $2)
+       LIMIT 5`,
+      [cleanSku, excludeVariantId || null]
+    );
+    if (res.rows.length) {
+      conflicts.push({ type: 'sku', code: cleanSku, matches: res.rows });
+    }
+  }
+  return conflicts;
+}
+
+/**
+ * Safely upsert product colour-size variants without breaking existing order/cart variant_id references
+ * and strictly preserving existing barcodes.
+ */
+async function syncProductVariants(client, product, variantsInput = [], { actorId = null, reason = 'admin_update', businessId = 1, colours = null } = {}) {
+  const colourRows = colours || await syncProductColours(client, product, [], variantsInput);
+  const colourByName = new Map(colourRows.map(c => [String(c.color_name || '').trim().toLowerCase(), c]));
+
+  // Map colour -> primary image for ERP sync
+  const imgRes = await client.query(
+    `SELECT color_id, color_name, image_url FROM src_product_images WHERE product_id = $1 ORDER BY is_primary DESC, sort_order ASC`,
+    [product.id]
+  );
+  const getColorImg = (cId, cName) => {
+    const match = imgRes.rows.find(img =>
+      (cId && Number(img.color_id) === Number(cId)) ||
+      (cName && img.color_name && img.color_name.toLowerCase() === cName.toLowerCase())
+    );
+    return match?.image_url || imgRes.rows[0]?.image_url || null;
+  };
+
   const existingRes = await client.query(`SELECT * FROM src_product_variants WHERE product_id = $1 ORDER BY id ASC`, [product.id]);
   const existingById = new Map(existingRes.rows.map(r => [Number(r.id), r]));
-  const existingBySize = new Map(existingRes.rows.map(r => [String(r.size).trim().toUpperCase(), r]));
+  const existingByColorSize = new Map();
+  const existingUncolouredBySize = new Map();
+  for (const r of existingRes.rows) {
+    const ck = String(r.color || '').trim().toLowerCase();
+    const sk = String(r.size || '').trim().toUpperCase();
+    existingByColorSize.set(`${ck}::${sk}`, r);
+    if (!ck) existingUncolouredBySize.set(sk, r);
+  }
 
   const keptIds = new Set();
   const savedVariants = [];
@@ -219,16 +472,57 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
     const sizeStr = String(raw.size || '').trim();
     if (!sizeStr) continue;
 
-    const match = (raw.id && existingById.get(Number(raw.id))) || existingBySize.get(sizeStr.toUpperCase()) || null;
+    const colorStr = raw.color || raw.color_name ? String(raw.color || raw.color_name).trim() : '';
+    const colObj = colorStr ? colourByName.get(colorStr.toLowerCase()) : null;
+    const colorId = raw.color_id ? Number(raw.color_id) : (colObj?.id || null);
+    const colorHex = raw.color_hex ? String(raw.color_hex).trim() : (colObj?.color_hex || (colorStr ? normalizeColourEntry(colorStr).hex : null));
+
+    const match =
+      (raw.id && existingById.get(Number(raw.id))) ||
+      existingByColorSize.get(`${colorStr.toLowerCase()}::${sizeStr.toUpperCase()}`) ||
+      (colorStr ? null : existingUncolouredBySize.get(sizeStr.toUpperCase())) ||
+      null;
+
     const stockNum = Math.max(0, parseInt(raw.stock ?? 0, 10) || 0);
     const extraPrice = Number(raw.extra_price || 0);
+    const mrpNum = raw.mrp !== undefined
+      ? (raw.mrp !== '' && raw.mrp !== null ? Number(raw.mrp) : null)
+      : (match?.mrp ?? null);
+    const sellingPriceNum = raw.selling_price !== undefined
+      ? (raw.selling_price !== '' && raw.selling_price !== null ? Number(raw.selling_price) : null)
+      : (match?.selling_price ?? null);
+    const discountPctNum = raw.discount_percent !== undefined
+      ? (raw.discount_percent !== '' && raw.discount_percent !== null ? Number(raw.discount_percent) : null)
+      : (match?.discount_percent ?? null);
+    const costPriceNum = raw.cost_price !== undefined && raw.cost_price !== '' && raw.cost_price !== null ? Number(raw.cost_price) : (match?.cost_price ?? null);
+    const lowStockThresh = raw.low_stock_threshold !== undefined && raw.low_stock_threshold !== '' ? Number(raw.low_stock_threshold) : (match?.low_stock_threshold ?? 5);
     const weightGrams = raw.weight_grams !== undefined && raw.weight_grams !== '' && raw.weight_grams !== null
       ? Number(raw.weight_grams)
-      : null;
+      : (match?.weight_grams ?? null);
     const isAvailable = raw.is_available !== false && raw.is_available !== 'false';
-    const measurements = raw.measurements && typeof raw.measurements === 'object' ? raw.measurements : {};
-    const sku = (raw.sku && String(raw.sku).trim()) || match?.sku || generateVariantSku(product, sizeStr);
-    const barcode = (raw.barcode && String(raw.barcode).trim()) || match?.barcode || generateVariantBarcode(product.id, i + 1);
+    const measurements = raw.measurements && typeof raw.measurements === 'object' ? raw.measurements : (match?.measurements || {});
+
+    // CRITICAL: Preserve existing barcode & SKU automatically if present; only validate/generate if explicitly changed or brand new
+    const requestedSku = raw.sku && String(raw.sku).trim() ? String(raw.sku).trim() : null;
+    const requestedBarcode = raw.barcode && String(raw.barcode).trim() ? String(raw.barcode).trim() : null;
+
+    const sku = requestedSku || match?.sku || await generateUniqueVariantSku(client, product, sizeStr, colorStr, match?.id);
+    const barcode = requestedBarcode || match?.barcode || await generateUniqueVariantBarcode(client, product.id, i + 1);
+
+    // Check explicit admin-entered barcode/SKU conflict against other variants
+    const conflicts = await checkVariantCodeConflicts(client, {
+      barcode: requestedBarcode && requestedBarcode !== match?.barcode ? requestedBarcode : null,
+      sku: requestedSku && requestedSku !== match?.sku ? requestedSku : null,
+      excludeVariantId: match?.id || null,
+    });
+    if (conflicts.length) {
+      const c0 = conflicts[0];
+      const other = c0.matches[0];
+      throw Object.assign(
+        new Error(`${c0.type.toUpperCase()} "${c0.code}" already belongs to "${other.product_title}" (${[other.color, other.size].filter(Boolean).join(' / ')}). Preserve existing barcodes or resolve the conflict first.`),
+        { status: 409, code: 'BARCODE_CONFLICT', conflicts }
+      );
+    }
 
     let saved;
     if (match) {
@@ -236,9 +530,18 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
       const u = await client.query(
         `UPDATE src_product_variants
          SET size=$1, stock=$2, extra_price=$3, sku=$4, barcode=$5, weight_grams=$6,
-             is_available=$7, sort_order=$8, measurements=$9::jsonb, updated_at=NOW()
-         WHERE id=$10 RETURNING *`,
-        [sizeStr, stockNum, extraPrice, sku, barcode, weightGrams, isAvailable, i + 1, JSON.stringify(measurements), match.id]
+             is_available=$7, sort_order=$8, measurements=$9::jsonb,
+             color=$10, color_id=$11, color_hex=$12, mrp=$13, selling_price=$14, discount_percent=$15,
+             cost_price=$16, low_stock_threshold=$17, material=$18, updated_at=NOW()
+         WHERE id=$19 RETURNING *`,
+        [
+          sizeStr, stockNum, extraPrice, sku, barcode, weightGrams,
+          isAvailable, i + 1, JSON.stringify(measurements),
+          colorStr || match.color || null, colorId || match.color_id || null, colorHex || match.color_hex || null,
+          mrpNum, sellingPriceNum, discountPctNum,
+          costPriceNum, lowStockThresh, raw.material || match.material || null,
+          match.id,
+        ]
       );
       saved = u.rows[0];
       keptIds.add(saved.id);
@@ -246,17 +549,22 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
       if (prevStock !== stockNum) {
         await client.query(
           `INSERT INTO src_variant_inventory_history
-             (variant_id, product_id, size, sku, change_qty, stock_before, stock_after, reason, reference_type, reference_id, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'product_edit',$9,$10)`,
-          [saved.id, product.id, sizeStr, sku, stockNum - prevStock, prevStock, stockNum, reason, String(product.id), actorId]
+             (variant_id, product_id, size, color, sku, change_qty, stock_before, stock_after, reason, reference_type, reference_id, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'product_edit',$10,$11)`,
+          [saved.id, product.id, sizeStr, saved.color || null, sku, stockNum - prevStock, prevStock, stockNum, reason, String(product.id), actorId]
         );
       }
     } else {
       const ins = await client.query(
         `INSERT INTO src_product_variants
-           (product_id, size, stock, extra_price, sku, barcode, weight_grams, is_available, sort_order, measurements, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,NOW()) RETURNING *`,
-        [product.id, sizeStr, stockNum, extraPrice, sku, barcode, weightGrams, isAvailable, i + 1, JSON.stringify(measurements)]
+           (product_id, size, stock, extra_price, sku, barcode, weight_grams, is_available, sort_order, measurements,
+            color, color_id, color_hex, mrp, selling_price, discount_percent, cost_price, low_stock_threshold, material, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19,NOW()) RETURNING *`,
+        [
+          product.id, sizeStr, stockNum, extraPrice, sku, barcode, weightGrams, isAvailable, i + 1, JSON.stringify(measurements),
+          colorStr || null, colorId || null, colorHex || null, mrpNum, sellingPriceNum, discountPctNum,
+          costPriceNum, lowStockThresh, raw.material || null,
+        ]
       );
       saved = ins.rows[0];
       keptIds.add(saved.id);
@@ -264,29 +572,247 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
       if (stockNum > 0) {
         await client.query(
           `INSERT INTO src_variant_inventory_history
-             (variant_id, product_id, size, sku, change_qty, stock_before, stock_after, reason, reference_type, reference_id, created_by)
-           VALUES ($1,$2,$3,$4,$5,0,$6,'initial_stock','product_edit',$7,$8)`,
-          [saved.id, product.id, sizeStr, sku, stockNum, stockNum, String(product.id), actorId]
+             (variant_id, product_id, size, color, sku, change_qty, stock_before, stock_after, reason, reference_type, reference_id, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,0,$7,'initial_stock','product_edit',$8,$9)`,
+          [saved.id, product.id, sizeStr, saved.color || null, sku, stockNum, stockNum, String(product.id), actorId]
         );
       }
     }
 
-    await syncVariantToErpInventory(client, { businessId, product, variant: saved });
+    await syncVariantToErpInventory(client, {
+      businessId,
+      product,
+      variant: saved,
+      colorImageUrl: getColorImg(saved.color_id, saved.color),
+    });
     savedVariants.push(saved);
   }
 
-  // Handle removed variants safely: preserve if referenced by orders, otherwise remove
+  // Handle removed variants safely: preserve if referenced by orders or POS sales, otherwise remove
   for (const oldVar of existingRes.rows) {
     if (keptIds.has(oldVar.id)) continue;
-    const ordRef = await client.query(`SELECT 1 FROM src_order_items WHERE variant_id = $1 LIMIT 1`, [oldVar.id]);
-    if (ordRef.rows.length) {
+    const refRes = await client.query(
+      `SELECT 1 FROM (
+         SELECT variant_id FROM src_order_items WHERE variant_id = $1
+         UNION ALL
+         SELECT variant_id FROM src_erp_sale_items WHERE variant_id = $1
+       ) t LIMIT 1`,
+      [oldVar.id]
+    ).catch(() => ({ rows: [] }));
+    if (refRes.rows.length) {
       await client.query(`UPDATE src_product_variants SET is_available = FALSE, stock = 0, updated_at = NOW() WHERE id = $1`, [oldVar.id]);
     } else {
+      await client.query(`DELETE FROM src_erp_inventory_items WHERE variant_id = $1`, [oldVar.id]).catch(() => {});
       await client.query(`DELETE FROM src_product_variants WHERE id = $1`, [oldVar.id]);
     }
   }
 
   return sortVariants(savedVariants);
+}
+
+/**
+ * Sync colour-tagged uploaded files and existing image colour assignments cleanly.
+ */
+async function syncColourImages(client, {
+  productId,
+  colourRows = [],
+  files = [],
+  imageMeta = [],
+  imageUrls = [],
+  existingImagesUpdate = null,
+}) {
+  const colourByName = new Map(colourRows.map(c => [String(c.color_name || '').trim().toLowerCase(), c]));
+
+  // 1. Update color assignment / primary flags / order for existing images if requested (without duplicating files)
+  if (Array.isArray(existingImagesUpdate)) {
+    for (let i = 0; i < existingImagesUpdate.length; i++) {
+      const item = existingImagesUpdate[i];
+      if (!item?.id) continue;
+      const cName = item.color_name ? String(item.color_name).trim() : null;
+      const col = cName ? colourByName.get(cName.toLowerCase()) : null;
+      await client.query(
+        `UPDATE src_product_images
+         SET color_id = $1, color_name = $2, sort_order = COALESCE($3, sort_order),
+             is_primary = COALESCE($4, is_primary)
+         WHERE id = $5 AND product_id = $6`,
+        [col?.id || item.color_id || null, cName, item.sort_order ?? i, item.is_primary ?? null, item.id, productId]
+      );
+    }
+  }
+
+  const sortRes = await client.query(
+    `SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM src_product_images WHERE product_id = $1`,
+    [productId]
+  );
+  let nextSort = Number(sortRes.rows[0]?.max_order ?? -1) + 1;
+  const hasGlobalPrimaryRes = await client.query(
+    `SELECT id FROM src_product_images WHERE product_id = $1 AND is_primary = TRUE LIMIT 1`,
+    [productId]
+  );
+  let hasGlobalPrimary = hasGlobalPrimaryRes.rows.length > 0;
+
+  // Track which colors already have a primary image
+  const existingColorImgRes = await client.query(
+    `SELECT LOWER(COALESCE(color_name,'')) AS cname, BOOL_OR(is_primary) AS has_primary
+     FROM src_product_images WHERE product_id = $1 GROUP BY 1`,
+    [productId]
+  );
+  const colorHasPrimary = new Map(existingColorImgRes.rows.map(r => [r.cname, !!r.has_primary]));
+
+  const resolveColorMeta = (meta = {}, fieldname = '') => {
+    let cName = meta?.color_name || meta?.color || '';
+    if (!cName && fieldname && fieldname.startsWith('color_images_')) {
+      cName = fieldname.slice('color_images_'.length).replace(/_/g, ' ').trim();
+    }
+    const cleanName = cName ? String(cName).trim() : null;
+    const col = cleanName ? colourByName.get(cleanName.toLowerCase()) : null;
+    return { color_id: col?.id || meta?.color_id || null, color_name: col?.color_name || cleanName };
+  };
+
+  // 2. Insert uploaded files (supports uploadProduct.any() and uploadProduct.array('images'))
+  for (let i = 0; i < (files || []).length; i++) {
+    const f = files[i];
+    const url = f?.path || f?.url;
+    if (!url) continue;
+    const meta = Array.isArray(imageMeta) ? (imageMeta[i] || {}) : {};
+    const { color_id, color_name } = resolveColorMeta(meta, f.fieldname || '');
+    const cKey = (color_name || '').toLowerCase();
+    const wantPrimary = meta.is_primary === true || (!hasGlobalPrimary && i === 0) || (color_name && !colorHasPrimary.get(cKey));
+    if (!hasGlobalPrimary && wantPrimary) hasGlobalPrimary = true;
+    if (color_name && wantPrimary) colorHasPrimary.set(cKey, true);
+
+    await client.query(
+      `INSERT INTO src_product_images (product_id, image_url, is_primary, sort_order, color_id, color_name)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [productId, url, !!wantPrimary, meta.sort_order ?? nextSort++, color_id, color_name]
+    );
+  }
+
+  // 3. Insert hosted URLs if supplied (e.g. from POS or bulk URL import)
+  for (let i = 0; i < (imageUrls || []).length; i++) {
+    const entry = imageUrls[i];
+    const url = typeof entry === 'string' ? entry.trim() : String(entry?.url || entry?.image_url || '').trim();
+    if (!url) continue;
+    const meta = (typeof entry === 'object' && entry) ? entry : (Array.isArray(imageMeta) ? (imageMeta[i] || {}) : {});
+    const { color_id, color_name } = resolveColorMeta(meta, '');
+    const cKey = (color_name || '').toLowerCase();
+    const wantPrimary = meta.is_primary === true || (!hasGlobalPrimary && i === 0) || (color_name && !colorHasPrimary.get(cKey));
+    if (!hasGlobalPrimary && wantPrimary) hasGlobalPrimary = true;
+    if (color_name && wantPrimary) colorHasPrimary.set(cKey, true);
+
+    await client.query(
+      `INSERT INTO src_product_images (product_id, image_url, is_primary, sort_order, color_id, color_name)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [productId, url, !!wantPrimary, meta.sort_order ?? nextSort++, color_id, color_name]
+    );
+  }
+}
+
+/**
+ * Build unified colour + image gallery + variant response used across Website, Admin & Desktop POS.
+ */
+function buildProductVariantBundle(product, imagesRows = [], variantsRows = [], colourRows = []) {
+  const sortedVariants = sortVariants(variantsRows);
+
+  // Build normalized colour entries from src_product_colours OR distinct variant colours
+  const colorMap = new Map();
+  for (const c of colourRows) {
+    const key = String(c.color_name || '').trim().toLowerCase();
+    if (!key) continue;
+    colorMap.set(key, {
+      id: c.id,
+      color_name: c.color_name,
+      color_hex: c.color_hex || normalizeColourEntry(c.color_name).hex,
+      colour_family: c.colour_family || normalizeColourEntry(c.color_name).family,
+      sort_order: Number(c.sort_order || 0),
+      is_available: c.is_available !== false,
+    });
+  }
+  for (const v of sortedVariants) {
+    const cName = String(v.color || '').trim();
+    if (!cName) continue;
+    const key = cName.toLowerCase();
+    if (!colorMap.has(key)) {
+      const norm = normalizeColourEntry(cName, v.color_hex);
+      colorMap.set(key, {
+        id: v.color_id || null,
+        color_name: cName,
+        color_hex: v.color_hex || norm.hex,
+        colour_family: norm.family,
+        sort_order: colorMap.size,
+        is_available: true,
+      });
+    }
+  }
+
+  // Fallback for legacy single-colour product if primary_colour is present
+  const fallbackColorName = product.primary_colour || null;
+  const imagesByColor = {};
+  const generalImages = [];
+
+  for (const img of imagesRows) {
+    const cName = String(img.color_name || '').trim();
+    if (cName) {
+      const key = cName;
+      if (!imagesByColor[key]) imagesByColor[key] = [];
+      imagesByColor[key].push(img);
+    } else {
+      generalImages.push(img);
+    }
+  }
+
+  const pickImageForColor = (cName, cId) => {
+    const exact = imagesRows.find(img =>
+      (cId && Number(img.color_id) === Number(cId)) ||
+      (cName && img.color_name && img.color_name.trim().toLowerCase() === cName.trim().toLowerCase())
+    );
+    return exact?.image_url || imagesRows[0]?.image_url || product.primary_image || null;
+  };
+
+  const enrichedVariants = sortedVariants.map(v => {
+    const pricing = resolveVariantPricing(product, v);
+    const cName = v.color || null;
+    const colMeta = cName ? colorMap.get(cName.toLowerCase()) : null;
+    return {
+      ...v,
+      color: cName,
+      color_id: v.color_id || colMeta?.id || null,
+      color_hex: v.color_hex || colMeta?.color_hex || (cName ? normalizeColourEntry(cName).hex : product.hex_colour || null),
+      mrp: pricing.mrp,
+      selling_price: pricing.selling_price,
+      variant_price: pricing.selling_price,
+      discount_percent: pricing.discount_percent,
+      image_url: pickImageForColor(cName, v.color_id || colMeta?.id),
+    };
+  });
+
+  const colours = Array.from(colorMap.values()).map(col => {
+    const cKeyLower = col.color_name.toLowerCase();
+    const colImages = imagesRows.filter(img =>
+      (col.id && Number(img.color_id) === Number(col.id)) ||
+      (img.color_name && img.color_name.trim().toLowerCase() === cKeyLower)
+    );
+    const colVars = enrichedVariants.filter(v => String(v.color || '').trim().toLowerCase() === cKeyLower);
+    const totalStock = colVars.reduce((s, v) => s + (v.is_available !== false ? Number(v.stock || 0) : 0), 0);
+    return {
+      ...col,
+      images: colImages.length ? colImages : generalImages,
+      has_dedicated_images: colImages.length > 0,
+      primary_image: (colImages[0] || generalImages[0] || imagesRows[0])?.image_url || null,
+      variants: colVars,
+      sizes: colVars.map(v => v.size),
+      total_stock: totalStock,
+      in_stock: totalStock > 0,
+    };
+  });
+
+  return {
+    colours,
+    variants: enrichedVariants,
+    images_by_color: imagesByColor,
+    general_images: generalImages,
+    fallback_colour: fallbackColorName,
+  };
 }
 
 /**
@@ -303,9 +829,9 @@ async function adjustVariantStock(client, { variantId, delta, reason = 'order_sa
   await client.query(`UPDATE src_product_variants SET stock = $1, updated_at = NOW() WHERE id = $2`, [nextStock, variantId]);
   await client.query(
     `INSERT INTO src_variant_inventory_history
-       (variant_id, product_id, size, sku, change_qty, stock_before, stock_after, reason, reference_type, reference_id, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-    [variantId, current.product_id, current.size, current.sku || null, Number(delta), prevStock, nextStock, reason, referenceType, referenceId ? String(referenceId) : null, actorId]
+       (variant_id, product_id, size, color, sku, change_qty, stock_before, stock_after, reason, reference_type, reference_id, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [variantId, current.product_id, current.size, current.color || null, current.sku || null, Number(delta), prevStock, nextStock, reason, referenceType, referenceId ? String(referenceId) : null, actorId]
   ).catch(() => {});
 
   // Keep linked ERP inventory in sync
@@ -497,15 +1023,25 @@ function recommendSize({ product = {}, variants = [], sizeGuide = null, input = 
 }
 
 module.exports = {
+  COLOUR_PALETTE,
   LETTER_ORDER,
   computeEan13,
+  normalizeColorToken,
   generateVariantSku,
   generateVariantBarcode,
+  generateUniqueVariantBarcode,
+  generateUniqueVariantSku,
+  resolveVariantPricing,
   sortVariants,
   inferGarmentGroup,
   detectSizeConfiguration,
   resolveProductSizeSystem,
+  syncProductColours,
+  checkVariantCodeConflicts,
   syncProductVariants,
+  syncColourImages,
+  syncVariantToErpInventory,
+  buildProductVariantBundle,
   adjustVariantStock,
   getEffectiveSizeGuide,
   recommendSize,

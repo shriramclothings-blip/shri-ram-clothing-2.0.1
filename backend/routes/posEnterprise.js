@@ -36,7 +36,7 @@ router.post(
   ...staffGuard,
   ...approvedDeviceGuard,
   requireAnyPermission('pos.product_create', 'erp.manage_inventory'),
-  uploadProduct.array('images', 10),
+  uploadProduct.any(),
   ctrl.createEnterpriseProduct
 );
 

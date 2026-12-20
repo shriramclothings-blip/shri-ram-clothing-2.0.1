@@ -138,8 +138,8 @@ router.put('/users/:id/free-delivery', ...guard, admin.setFreeDelivery);
 router.post('/users/:id/notify', ...guard, admin.sendUserNotification);
 router.delete('/users/:id', ...guard, admin.deleteUser);
 router.get('/products', ...guard, admin.getAdminProducts);
-// Full product update (title, price, images, sizes) — uses productController
-router.put('/products/:id', ...guard, uploadProduct.array('images', 10), updateProduct);
+// Full product update (title, price, images, colours, sizes/variants) — uses productController
+router.put('/products/:id', ...guard, uploadProduct.any(), updateProduct);
 router.delete('/products/:id', ...guard, admin.deleteAdminProduct);
 router.get('/orders', ...guard, admin.getAdminOrders);
 router.put('/orders/:id/status', ...guard, admin.updateOrderStatus);

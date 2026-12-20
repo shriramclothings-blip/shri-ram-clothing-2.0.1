@@ -20,13 +20,13 @@ router.delete('/admin/reviews/:reviewId', auth, requireRole('admin', 'super_admi
 router.get('/:id/reviews', getProductReviews);
 router.get('/:id', getProduct);
 // Create product — POST /products (no id)
-router.post('/', auth, requireRole('seller', 'admin', 'super_admin'), uploadProduct.array('images', 10), createProduct);
-router.put('/:id', auth, uploadProduct.array('images', 10), updateProduct);
+router.post('/', auth, requireRole('seller', 'admin', 'super_admin'), uploadProduct.any(), createProduct);
+router.put('/:id', auth, uploadProduct.any(), updateProduct);
 router.delete('/:id', auth, deleteProduct);
 router.post('/:id/reviews', auth, uploadProduct.single('review_image'), addReview);
 
 // Image management
-router.post('/:id/images', auth, requireRole('admin', 'super_admin'), uploadProduct.array('images', 10), addProductImages);
+router.post('/:id/images', auth, requireRole('admin', 'super_admin'), uploadProduct.any(), addProductImages);
 router.delete('/:id/images/:imageId', auth, requireRole('admin', 'super_admin'), deleteProductImage);
 router.put('/:id/images/:imageId/primary', auth, requireRole('admin', 'super_admin'), setPrimaryImage);
 

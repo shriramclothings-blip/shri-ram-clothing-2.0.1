@@ -901,7 +901,7 @@ export default function App() {
 
         {/* PAGE CONTENT */}
         <main className="pos-content">
-          <SafePageBoundary>
+          <SafePageBoundary key={activeNav}>
           {activeNav === 'new_sale' && (
             <NewSalePage
               user={auth.user}

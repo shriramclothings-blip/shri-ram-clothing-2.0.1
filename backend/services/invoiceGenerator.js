@@ -235,10 +235,12 @@ const generateInvoicePDF = async (orderId) => {
       (SELECT json_agg(json_build_object(
         'title',     oi.title,
         'size',      oi.size,
+        'color',     COALESCE(NULLIF(oi.color, ''), NULLIF(v.color, ''), p.primary_colour),
+        'color_hex', COALESCE(NULLIF(oi.color_hex, ''), NULLIF(v.color_hex, ''), p.hex_colour),
         'quantity',  oi.quantity,
         'price',     oi.price,
         'image_url', oi.image_url,
-        'sku',       COALESCE(NULLIF(v.sku, ''), p.product_code)
+        'sku',       COALESCE(NULLIF(oi.sku, ''), NULLIF(v.sku, ''), p.product_code)
       ) ORDER BY oi.id)
        FROM src_order_items oi
        LEFT JOIN src_products p ON p.id = oi.product_id
@@ -812,12 +814,14 @@ const INVOICE_ORDER_SELECT = `
     (SELECT json_agg(json_build_object(
       'title', oi.title,
       'size', oi.size,
+      'color', COALESCE(NULLIF(oi.color, ''), NULLIF(v.color, ''), p.primary_colour),
+      'color_hex', COALESCE(NULLIF(oi.color_hex, ''), NULLIF(v.color_hex, ''), p.hex_colour),
       'quantity', oi.quantity,
       'price', oi.price,
       'unit_price', oi.price,
       'line_total', ROUND(COALESCE(oi.price, 0) * COALESCE(oi.quantity, 1), 2),
       'image_url', oi.image_url,
-      'sku', COALESCE(NULLIF(v.sku, ''), p.product_code)
+      'sku', COALESCE(NULLIF(oi.sku, ''), NULLIF(v.sku, ''), p.product_code)
     ) ORDER BY oi.id)
      FROM src_order_items oi
      LEFT JOIN src_products p ON p.id = oi.product_id

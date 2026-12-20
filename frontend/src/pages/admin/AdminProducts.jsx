@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect, useCallback, Fragment } from 'react';
-import { Search, Trash2, Plus, X, Upload, Pencil, Star as StarIcon, CheckSquare, Square, Zap, Filter, TrendingUp, Award, Eye, EyeOff, Ruler, Copy, History, Sparkles, Share2, ExternalLink } from 'lucide-react';
+import { Search, Trash2, Plus, X, Upload, Pencil, Star as StarIcon, CheckSquare, Square, Zap, Filter, TrendingUp, Award, Eye, EyeOff, Ruler, Copy, History, Sparkles, Share2, ExternalLink, Palette, Check, AlertTriangle, RefreshCw } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import { useSiteSettings } from '../../context/SiteSettingsContext';
@@ -8,17 +8,33 @@ const LETTER_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'XXXXL'];
 const NUMERICAL_WAIST_SIZES = ['26', '28', '30', '32', '34', '36', '38', '40', '42', '44', '46'];
 const CUSTOM_SIZES = ['Free Size', 'One Size', 'Custom Waist', 'Custom Length'];
 const FIT_TYPES = ['Regular Fit', 'Slim Fit', 'Relaxed Fit', 'Oversized Fit', 'Tailored Fit'];
-const MAX_IMAGES = 10;
+const DEFAULT_COLOUR_SWATCHES = [
+  { name: 'Black', hex: '#111827' },
+  { name: 'White', hex: '#F9FAFB' },
+  { name: 'Navy Blue', hex: '#1E3A5F' },
+  { name: 'Maroon', hex: '#7F1D1D' },
+  { name: 'Olive Green', hex: '#4D5D3B' },
+  { name: 'Beige', hex: '#D6C7B2' },
+  { name: 'Grey', hex: '#6B7280' },
+  { name: 'Sky Blue', hex: '#38BDF8' },
+  { name: 'Charcoal', hex: '#374151' },
+  { name: 'Brown', hex: '#78350F' },
+];
+const MAX_IMAGES = 30;
 const MAX_SIZE_MB = 5;
 const blank = {
   title: '', description: '', price: '', discount_percent: '', category_id: '', gender: 'men',
   size_system: 'letter', size_template_id: '', size_guide_id: '', fit_type: 'Regular Fit',
 };
-const defaultVariant = (size = 'M', stock = 10) => ({
+const defaultVariant = (size = 'M', stock = 10, colorName = '', colorHex = '') => ({
   size,
+  color: colorName || '',
+  color_hex: colorHex || '',
   stock,
   sku: '',
   barcode: '',
+  mrp: '',
+  selling_price: '',
   extra_price: 0,
   weight_grams: '',
   is_available: true,
@@ -52,8 +68,19 @@ export default function AdminProducts() {
   const [form, setForm] = useState(blank);
   const [images, setImages] = useState([]); // File objects for new upload
   const [previews, setPreviews] = useState([]); // Preview URLs for new images
+  const [newImageColours, setNewImageColours] = useState([]); // color_name per uploaded file
   const [existingImages, setExistingImages] = useState([]); // Existing images from DB (when editing)
   const [primaryIdx, setPrimaryIdx] = useState(0); // Which image is primary (0-based)
+  const [colours, setColours] = useState([]); // [{ id?, color_name, color_hex, is_default, selected_sizes: [] }]
+  const [colourPalette, setColourPalette] = useState(DEFAULT_COLOUR_SWATCHES);
+  const [customColourName, setCustomColourName] = useState('');
+  const [customColourHex, setCustomColourHex] = useState('#111827');
+  const [activeImageColour, setActiveImageColour] = useState('All');
+  const [variantColourFilter, setVariantColourFilter] = useState('All');
+  const [bulkStock, setBulkStock] = useState('');
+  const [bulkSellingPrice, setBulkSellingPrice] = useState('');
+  const [barcodeConflicts, setBarcodeConflicts] = useState([]);
+  const [checkingBarcodes, setCheckingBarcodes] = useState(false);
   const [sizes, setSizes] = useState([defaultVariant('M', 10)]);
   const [sizeTemplates, setSizeTemplates] = useState([]);
   const [sizeGuides, setSizeGuides] = useState([]);
@@ -95,6 +122,7 @@ export default function AdminProducts() {
     api.get('/products/categories').then(r => setCategories(r.data)).catch(() => {});
     api.get('/sizes/admin/templates').then(r => setSizeTemplates(r.data || [])).catch(() => {});
     api.get('/sizes/admin/guides').then(r => setSizeGuides(r.data || [])).catch(() => {});
+    api.get('/sizes/colours').then(r => { if (Array.isArray(r.data) && r.data.length) setColourPalette(r.data); }).catch(() => {});
   }, []);
 
   const toggleSelect = (id) => {
@@ -175,7 +203,10 @@ export default function AdminProducts() {
     setExpandedMeasureIdx(null);
     setShowInventoryHistory(false);
     setInventoryHistory([]);
-    setImages([]); setPreviews([]); setExistingImages([]); setPrimaryIdx(0);
+    setImages([]); setPreviews([]); setNewImageColours([]); setExistingImages([]); setPrimaryIdx(0);
+    setColours([]); setCustomColourName(''); setCustomColourHex('#111827');
+    setActiveImageColour('All'); setVariantColourFilter('All');
+    setBarcodeConflicts([]); setBulkStock(''); setBulkSellingPrice('');
     setSizes(['S', 'M', 'L', 'XL', 'XXL'].map(s => defaultVariant(s, 10)));
     setShowForm(true);
   };
@@ -199,13 +230,30 @@ export default function AdminProducts() {
       size_guide_id: product.size_guide_id ? String(product.size_guide_id) : '',
       fit_type: product.fit_type || 'Regular Fit',
     });
-    setImages([]); setPreviews([]);
+    setImages([]); setPreviews([]); setNewImageColours([]);
+    setActiveImageColour('All'); setVariantColourFilter('All'); setBarcodeConflicts([]);
     try {
       const res = await api.get(`/products/${product.id}`);
       setExistingImages(res.data.images || []);
       const primaryIndex = (res.data.images || []).findIndex(img => img.is_primary);
       setPrimaryIdx(primaryIndex >= 0 ? primaryIndex : 0);
       const variants = res.data.variants || [];
+      const rawColours = res.data.colours || [];
+      const hydratedColours = rawColours.map(c => {
+        const matchingSizes = variants
+          .filter(v => (v.color || '').toLowerCase() === (c.color_name || '').toLowerCase())
+          .map(v => v.size);
+        return {
+          id: c.id,
+          color_name: c.color_name,
+          color_hex: c.color_hex || '#111827',
+          color_family: c.color_family || '',
+          color_temp: c.color_temp || '',
+          is_default: Boolean(c.is_default),
+          selected_sizes: [...new Set(matchingSizes)],
+        };
+      });
+      setColours(hydratedColours);
       setForm(prev => ({
         ...prev,
         size_system: res.data.size_system || prev.size_system || 'letter',
@@ -217,9 +265,14 @@ export default function AdminProducts() {
         ? variants.map(v => ({
             id: v.id,
             size: v.size,
+            color: v.color || '',
+            color_id: v.color_id || undefined,
+            color_hex: v.color_hex || '',
             stock: v.stock ?? 0,
             sku: v.sku || '',
             barcode: v.barcode || '',
+            mrp: v.mrp ?? '',
+            selling_price: v.selling_price ?? '',
             extra_price: v.extra_price ?? 0,
             weight_grams: v.weight_grams ?? '',
             is_available: v.is_available !== false,
@@ -227,11 +280,11 @@ export default function AdminProducts() {
           }))
         : [defaultVariant('M', 10)]
       );
-    } catch { setSizes([defaultVariant('M', 10)]); setExistingImages([]); }
+    } catch { setColours([]); setSizes([defaultVariant('M', 10)]); setExistingImages([]); }
     setShowForm(true);
   };
 
-  const handleFiles = (files) => {
+  const handleFiles = (files, explicitColour = null) => {
     const totalImages = (existingImages.length || 0) + images.length + files.length;
     if (totalImages > MAX_IMAGES) {
       toast.error(`Maximum ${MAX_IMAGES} images allowed. You can add ${MAX_IMAGES - (existingImages.length + images.length)} more.`);
@@ -249,8 +302,12 @@ export default function AdminProducts() {
       }
       validFiles.push(f);
     }
+    const targetColour = explicitColour !== null
+      ? explicitColour
+      : (activeImageColour && activeImageColour !== 'All' && activeImageColour !== '__unassigned__' ? activeImageColour : '');
     setImages(prev => [...prev, ...validFiles]);
     setPreviews(prev => [...prev, ...validFiles.map(f => URL.createObjectURL(f))]);
+    setNewImageColours(prev => [...prev, ...validFiles.map(() => targetColour)]);
   };
 
   const handleDrop = (e) => {
@@ -268,6 +325,131 @@ export default function AdminProducts() {
   const removeNewImage = (idx) => {
     setImages(prev => prev.filter((_, i) => i !== idx));
     setPreviews(prev => prev.filter((_, i) => i !== idx));
+    setNewImageColours(prev => prev.filter((_, i) => i !== idx));
+  };
+
+  // Colour & Colour×Size Matrix Helpers
+  const addOrToggleColour = (name, hex = '#111827', extra = {}) => {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    setColours(prev => {
+      const existsIdx = prev.findIndex(c => c.color_name.toLowerCase() === clean.toLowerCase());
+      if (existsIdx >= 0) {
+        return prev.filter((_, idx) => idx !== existsIdx);
+      }
+      const defaultSizesForColour = sizes.length
+        ? [...new Set(sizes.map(s => s.size).filter(Boolean))]
+        : presetSizesForSystem(form.size_system).slice(1, 5);
+      return [
+        ...prev,
+        {
+          color_name: clean,
+          color_hex: hex || '#111827',
+          color_family: extra.family || '',
+          color_temp: extra.temp || '',
+          is_default: prev.length === 0,
+          selected_sizes: defaultSizesForColour.length ? defaultSizesForColour : ['M', 'L', 'XL'],
+        },
+      ];
+    });
+  };
+
+  const toggleSizeForColour = (colourName, sizeVal) => {
+    setColours(prev => prev.map(c => {
+      if (c.color_name.toLowerCase() !== colourName.toLowerCase()) return c;
+      const has = (c.selected_sizes || []).includes(sizeVal);
+      const nextSizes = has
+        ? c.selected_sizes.filter(s => s !== sizeVal)
+        : [...(c.selected_sizes || []), sizeVal];
+      return { ...c, selected_sizes: nextSizes };
+    }));
+  };
+
+  const generateColourSizeMatrix = () => {
+    if (!colours.length) {
+      return toast.error('Add at least one colour first');
+    }
+    const existingByKey = new Map();
+    const uncolouredBySize = new Map();
+    sizes.forEach(v => {
+      const cKey = String(v.color || '').trim().toLowerCase();
+      const sKey = String(v.size || '').trim().toUpperCase();
+      if (cKey) existingByKey.set(`${cKey}::${sKey}`, v);
+      else if (sKey && !uncolouredBySize.has(sKey)) uncolouredBySize.set(sKey, v);
+    });
+
+    const nextRows = [];
+    colours.forEach((c, cIdx) => {
+      const cSizes = (c.selected_sizes && c.selected_sizes.length)
+        ? c.selected_sizes
+        : presetSizesForSystem(form.size_system).slice(1, 5);
+      cSizes.forEach(sz => {
+        const key = `${c.color_name.toLowerCase()}::${String(sz).toUpperCase()}`;
+        const prev = existingByKey.get(key) || (cIdx === 0 ? uncolouredBySize.get(String(sz).toUpperCase()) : null);
+        if (prev) {
+          nextRows.push({
+            ...prev,
+            color: c.color_name,
+            color_hex: c.color_hex,
+            size: sz,
+          });
+        } else {
+          nextRows.push(defaultVariant(sz, 10, c.color_name, c.color_hex));
+        }
+      });
+    });
+
+    if (!nextRows.length) return toast.error('Select at least one size for your colours');
+    setSizes(nextRows);
+    toast.success(`Generated ${nextRows.length} Colour × Size variant(s) while preserving existing barcodes`);
+  };
+
+  const checkBarcodesInModal = async () => {
+    const items = sizes.filter(s => s.barcode || s.sku).map(s => ({
+      id: s.id || undefined,
+      color: s.color || '',
+      size: s.size,
+      barcode: s.barcode || undefined,
+      sku: s.sku || undefined,
+    }));
+    if (!items.length) return toast.success('All empty codes will be auto-generated uniquely');
+    setCheckingBarcodes(true);
+    try {
+      const res = await api.post('/sizes/admin/check-barcodes', { items });
+      const list = res.data?.conflicts || [];
+      setBarcodeConflicts(list);
+      if (list.length) toast.error(`Found ${list.length} barcode/SKU conflict(s)`);
+      else toast.success('All entered barcodes & SKUs are unique');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Barcode check failed');
+    } finally {
+      setCheckingBarcodes(false);
+    }
+  };
+
+  const resolveConflictRow = async (variantId) => {
+    try {
+      const res = await api.post('/sizes/admin/resolve-barcode-conflict', { variant_id: variantId, action: 'generate_new' });
+      const updated = res.data?.variant;
+      if (updated) {
+        setSizes(prev => prev.map(v => v.id === updated.id ? { ...v, barcode: updated.barcode } : v));
+        setBarcodeConflicts(prev => prev.filter(c => c.variant_id !== variantId && c.id !== variantId));
+        toast.success(res.data?.message || 'Assigned unique barcode');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to resolve conflict');
+    }
+  };
+
+  const applyBulkToVariants = (field, rawVal) => {
+    if (rawVal === '' || rawVal === null || rawVal === undefined) return;
+    const val = Number(rawVal);
+    if (!Number.isFinite(val) || val < 0) return toast.error('Enter a valid positive number');
+    setSizes(prev => prev.map(v => {
+      if (variantColourFilter !== 'All' && (v.color || '') !== variantColourFilter) return v;
+      return { ...v, [field]: val };
+    }));
+    toast.success(`Updated ${field === 'stock' ? 'stock' : 'selling price'} for ${variantColourFilter === 'All' ? 'all' : variantColourFilter} variants`);
   };
 
   const removeExistingImage = async (imgId) => {
@@ -290,11 +472,17 @@ export default function AdminProducts() {
   const addSize = (explicitSize) => {
     const candidate = explicitSize ? String(explicitSize).trim() : customNewSize.trim();
     const poolSizes = presetSizesForSystem(form.size_system);
-    const used = new Set(sizes.map(s => String(s.size).toUpperCase()));
+    const activeColour = variantColourFilter !== 'All' ? variantColourFilter : (colours[0]?.color_name || '');
+    const used = new Set(
+      sizes
+        .filter(s => !activeColour || (s.color || '').toLowerCase() === activeColour.toLowerCase())
+        .map(s => String(s.size).toUpperCase())
+    );
     const next = candidate || poolSizes.find(s => !used.has(s.toUpperCase()));
     if (!next) return toast.error('All preset sizes added — type a custom size to add more');
-    if (used.has(next.toUpperCase())) return toast.error(`Size ${next} is already in the list`);
-    setSizes(prev => [...prev, defaultVariant(next, 10)]);
+    if (used.has(next.toUpperCase())) return toast.error(`Size ${next} is already in the list${activeColour ? ` for ${activeColour}` : ''}`);
+    const matchedHex = colours.find(c => c.color_name === activeColour)?.color_hex || '';
+    setSizes(prev => [...prev, defaultVariant(next, 10, activeColour, matchedHex)]);
     if (candidate) setCustomNewSize('');
   };
 
@@ -326,7 +514,8 @@ export default function AdminProducts() {
     setSizes(prev => [
       ...prev,
       {
-        ...defaultVariant(clean, src.stock),
+        ...defaultVariant(clean, src.stock, src.color || '', src.color_hex || ''),
+        selling_price: src.selling_price ?? '',
         extra_price: src.extra_price || 0,
         weight_grams: src.weight_grams || '',
         is_available: src.is_available !== false,
@@ -381,19 +570,57 @@ export default function AdminProducts() {
       Object.entries(form).forEach(([k, v]) => {
         if (v !== '' && v !== null && v !== undefined) fd.append(k, v);
       });
+      const colourLookup = new Map(colours.map(c => [c.color_name.toLowerCase(), c]));
       images.forEach(img => fd.append('images', img));
+      const imageMeta = images.map((_, idx) => {
+        const cName = newImageColours[idx] || '';
+        const matched = cName ? colourLookup.get(cName.toLowerCase()) : null;
+        return {
+          color_name: cName || null,
+          color_hex: matched?.color_hex || null,
+          is_primary: existingImages.length === 0 && idx === primaryIdx,
+          display_order: existingImages.length + idx,
+        };
+      });
+      fd.append('image_meta', JSON.stringify(imageMeta));
+      if (editProduct) {
+        fd.append('existing_images', JSON.stringify(existingImages.map((img, idx) => ({
+          id: img.id,
+          color_name: img.color_name || null,
+          color_hex: img.color_hex || (img.color_name ? colourLookup.get(img.color_name.toLowerCase())?.color_hex : null) || null,
+          is_primary: Boolean(img.is_primary),
+          display_order: idx,
+        }))));
+      }
+      if (colours.length > 0) {
+        fd.append('colours', JSON.stringify(colours.map((c, idx) => ({
+          id: c.id || undefined,
+          color_name: c.color_name,
+          color_hex: c.color_hex,
+          color_family: c.color_family || undefined,
+          color_temp: c.color_temp || undefined,
+          is_default: Boolean(c.is_default),
+          sort_order: idx,
+          selected_sizes: c.selected_sizes || [],
+        }))));
+      }
       const cleanSizes = sizes.map((s, idx) => ({
         id: s.id || undefined,
+        color: s.color ? String(s.color).trim() : '',
+        color_hex: s.color_hex || (s.color ? colourLookup.get(String(s.color).trim().toLowerCase())?.color_hex : '') || '',
         size: String(s.size).trim(),
         stock: Math.max(0, Number(s.stock || 0)),
         sku: s.sku ? String(s.sku).trim() : undefined,
         barcode: s.barcode ? String(s.barcode).trim() : undefined,
+        mrp: s.mrp !== '' && s.mrp !== null && s.mrp !== undefined ? Number(s.mrp) : undefined,
+        selling_price: s.selling_price !== '' && s.selling_price !== null && s.selling_price !== undefined ? Number(s.selling_price) : undefined,
         extra_price: Number(s.extra_price || 0),
         weight_grams: s.weight_grams !== '' && s.weight_grams !== null ? Number(s.weight_grams) : undefined,
         is_available: s.is_available !== false,
         sort_order: idx,
         measurements: s.measurements || {},
       }));
+      fd.append('variants', JSON.stringify(cleanSizes));
       fd.append('sizes', JSON.stringify(cleanSizes));
 
       if (editProduct) {
@@ -403,9 +630,13 @@ export default function AdminProducts() {
         await api.post('/products', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
         toast.success('Product added!');
       }
+      setBarcodeConflicts([]);
       setShowForm(false);
       fetchProducts();
     } catch (err) {
+      if (err.response?.status === 409 && err.response?.data?.conflicts) {
+        setBarcodeConflicts(err.response.data.conflicts);
+      }
       toast.error(err.response?.data?.message || 'Failed to save product');
     } finally { setSaving(false); }
   };
@@ -507,18 +738,49 @@ export default function AdminProducts() {
             <button type="button" onClick={() => setShowForm(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af', display: 'flex', padding: 4 }}><X size={18} /></button>
           </div>
 
-          {/* Image Upload Zone */}
+          {/* Image Upload & Per-Colour Gallery Tagging Zone */}
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
               <span style={{ fontSize: 12, fontWeight: 600, color: '#6b7280' }}>
                 Product Images ({totalImageCount}/{MAX_IMAGES})
+                {colours.length > 0 && activeImageColour !== 'All' && ` — Tagging uploads as "${activeImageColour}"`}
               </span>
-              {totalImageCount < MAX_IMAGES && (
-                <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: '#c9a96e', cursor: 'pointer' }}>
-                  <Upload size={13} /> Upload
-                  <input type="file" accept="image/jpeg,image/jpg,image/png,image/webp" multiple style={{ display: 'none' }} onChange={handleFileInput} />
-                </label>
-              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {colours.length > 0 && (
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    {['All', ...colours.map(c => c.color_name)].map(tab => {
+                      const count = tab === 'All'
+                        ? existingImages.length + previews.length
+                        : existingImages.filter(img => (img.color_name || '').toLowerCase() === tab.toLowerCase()).length
+                          + newImageColours.filter(cn => (cn || '').toLowerCase() === tab.toLowerCase()).length;
+                      const hex = colours.find(c => c.color_name === tab)?.color_hex;
+                      return (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => setActiveImageColour(tab)}
+                          style={{
+                            display: 'inline-flex', alignItems: 'center', gap: 5,
+                            fontSize: 11, fontWeight: 600, padding: '4px 9px', borderRadius: 999, cursor: 'pointer',
+                            border: activeImageColour === tab ? '1.5px solid #c9a96e' : '1px solid #e5e7eb',
+                            background: activeImageColour === tab ? '#fffbeb' : '#fff',
+                            color: '#111827',
+                          }}
+                        >
+                          {hex && <span style={{ width: 9, height: 9, borderRadius: '50%', background: hex, border: '1px solid rgba(0,0,0,0.2)' }} />}
+                          {tab} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {totalImageCount < MAX_IMAGES && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: '#c9a96e', cursor: 'pointer' }}>
+                    <Upload size={13} /> Upload{activeImageColour !== 'All' ? ` (${activeImageColour})` : ''}
+                    <input type="file" accept="image/jpeg,image/jpg,image/png,image/webp" multiple style={{ display: 'none' }} onChange={handleFileInput} />
+                  </label>
+                )}
+              </div>
             </div>
 
             {/* Drag-drop zone */}
@@ -527,57 +789,92 @@ export default function AdminProducts() {
                 onDragOver={e => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
                 onDrop={handleDrop}
-                style={{ border: `2px dashed ${dragOver ? '#c9a96e' : '#e5e7eb'}`, borderRadius: 12, padding: '24px', textAlign: 'center', background: dragOver ? '#fff7ed' : '#f9fafb', transition: 'all 0.2s', marginBottom: 12 }}>
-                <Upload size={28} color={dragOver ? '#c9a96e' : '#9ca3af'} style={{ margin: '0 auto 8px' }} />
+                style={{ border: `2px dashed ${dragOver ? '#c9a96e' : '#e5e7eb'}`, borderRadius: 12, padding: '20px', textAlign: 'center', background: dragOver ? '#fff7ed' : '#f9fafb', transition: 'all 0.2s', marginBottom: 12 }}>
+                <Upload size={24} color={dragOver ? '#c9a96e' : '#9ca3af'} style={{ margin: '0 auto 6px' }} />
                 <p style={{ fontSize: 13, color: dragOver ? '#c9a96e' : '#6b7280', fontWeight: 600, marginBottom: 4 }}>
-                  {dragOver ? 'Drop images here' : 'Drag & drop images here'}
+                  {dragOver ? 'Drop images here' : `Drag & drop images${activeImageColour !== 'All' ? ` for ${activeImageColour}` : ' here'}`}
                 </p>
-                <p style={{ fontSize: 11, color: '#9ca3af' }}>or click &quot;Upload&quot; button above &middot; Max {MAX_IMAGES} images &middot; JPG, PNG, WEBP &middot; {MAX_SIZE_MB}MB each</p>
+                <p style={{ fontSize: 11, color: '#9ca3af' }}>or click &quot;Upload&quot; above &middot; Max {MAX_IMAGES} images &middot; JPG, PNG, WEBP &middot; {MAX_SIZE_MB}MB each</p>
               </div>
             )}
 
             {/* Image grid */}
             {(existingImages.length > 0 || previews.length > 0) && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))', gap: 10 }}>
                 {/* Existing images (when editing) */}
-                {existingImages.map((img, i) => (
-                  <div key={img.id} style={{ position: 'relative', aspectRatio: '3/4', borderRadius: 10, overflow: 'hidden', border: img.is_primary ? '2px solid #c9a96e' : '1px solid #e5e7eb', background: '#f9fafb' }}>
-                    <img src={img.image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    {img.is_primary && (
-                      <span style={{ position: 'absolute', top: 4, left: 4, background: '#c9a96e', color: '#fff', fontSize: 9, fontWeight: 700, padding: '2px 6px', borderRadius: 4 }}>
-                        PRIMARY
-                      </span>
-                    )}
-                    <div style={{ position: 'absolute', top: 4, right: 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      {!img.is_primary && (
-                        <button type="button" onClick={() => setAsPrimary(img.id)} title="Set as primary"
-                          style={{ width: 22, height: 22, borderRadius: 6, border: 'none', cursor: 'pointer', background: 'rgba(255,255,255,0.95)', color: '#c9a96e', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 1px 4px rgba(0,0,0,0.1)' }}>
-                          <StarIcon size={11} />
-                        </button>
+                {existingImages.map((img, i) => {
+                  if (activeImageColour !== 'All' && (img.color_name || '').toLowerCase() !== activeImageColour.toLowerCase()) return null;
+                  return (
+                    <div key={img.id} style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', border: img.is_primary ? '2px solid #c9a96e' : '1px solid #e5e7eb', background: '#f9fafb', display: 'flex', flexDirection: 'column' }}>
+                      <div style={{ position: 'relative', aspectRatio: '3/4' }}>
+                        <img src={img.image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        {img.is_primary && (
+                          <span style={{ position: 'absolute', top: 4, left: 4, background: '#c9a96e', color: '#fff', fontSize: 9, fontWeight: 700, padding: '2px 6px', borderRadius: 4 }}>
+                            PRIMARY
+                          </span>
+                        )}
+                        <div style={{ position: 'absolute', top: 4, right: 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          {!img.is_primary && (
+                            <button type="button" onClick={() => setAsPrimary(img.id)} title="Set as primary"
+                              style={{ width: 22, height: 22, borderRadius: 6, border: 'none', cursor: 'pointer', background: 'rgba(255,255,255,0.95)', color: '#c9a96e', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 1px 4px rgba(0,0,0,0.1)' }}>
+                              <StarIcon size={11} />
+                            </button>
+                          )}
+                          <button type="button" onClick={() => removeExistingImage(img.id)} title="Delete"
+                            style={{ width: 22, height: 22, borderRadius: 6, border: 'none', cursor: 'pointer', background: 'rgba(255,255,255,0.95)', color: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 1px 4px rgba(0,0,0,0.1)' }}>
+                            <X size={11} />
+                          </button>
+                        </div>
+                      </div>
+                      {colours.length > 0 && (
+                        <select
+                          value={img.color_name || ''}
+                          onChange={e => {
+                            const val = e.target.value;
+                            const matched = colours.find(c => c.color_name === val);
+                            setExistingImages(prev => prev.map((x, idx) => idx === i ? { ...x, color_name: val, color_hex: matched?.color_hex || '' } : x));
+                          }}
+                          style={{ width: '100%', fontSize: 10.5, padding: '4px 6px', border: 'none', borderTop: '1px solid #e5e7eb', background: '#fff', color: '#111827', fontWeight: 600 }}
+                        >
+                          <option value="">All / Shared</option>
+                          {colours.map(c => <option key={c.color_name} value={c.color_name}>{c.color_name}</option>)}
+                        </select>
                       )}
-                      <button type="button" onClick={() => removeExistingImage(img.id)} title="Delete"
-                        style={{ width: 22, height: 22, borderRadius: 6, border: 'none', cursor: 'pointer', background: 'rgba(255,255,255,0.95)', color: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 1px 4px rgba(0,0,0,0.1)' }}>
-                        <X size={11} />
-                      </button>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
 
                 {/* New images (to be uploaded) */}
-                {previews.map((src, i) => (
-                  <div key={`new-${i}`} style={{ position: 'relative', aspectRatio: '3/4', borderRadius: 10, overflow: 'hidden', border: (existingImages.length === 0 && i === primaryIdx) ? '2px solid #c9a96e' : '1px solid #e5e7eb', background: '#f9fafb' }}>
-                    <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    {existingImages.length === 0 && i === 0 && (
-                      <span style={{ position: 'absolute', top: 4, left: 4, background: '#c9a96e', color: '#fff', fontSize: 9, fontWeight: 700, padding: '2px 6px', borderRadius: 4 }}>
-                        PRIMARY
-                      </span>
-                    )}
-                    <button type="button" onClick={() => removeNewImage(i)} title="Remove"
-                      style={{ position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 6, border: 'none', cursor: 'pointer', background: 'rgba(255,255,255,0.95)', color: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 1px 4px rgba(0,0,0,0.1)' }}>
-                      <X size={11} />
-                    </button>
-                  </div>
-                ))}
+                {previews.map((src, i) => {
+                  const tagColour = newImageColours[i] || '';
+                  if (activeImageColour !== 'All' && tagColour.toLowerCase() !== activeImageColour.toLowerCase()) return null;
+                  return (
+                    <div key={`new-${i}`} style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', border: (existingImages.length === 0 && i === primaryIdx) ? '2px solid #c9a96e' : '1px solid #e5e7eb', background: '#f9fafb', display: 'flex', flexDirection: 'column' }}>
+                      <div style={{ position: 'relative', aspectRatio: '3/4' }}>
+                        <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        {existingImages.length === 0 && i === 0 && (
+                          <span style={{ position: 'absolute', top: 4, left: 4, background: '#c9a96e', color: '#fff', fontSize: 9, fontWeight: 700, padding: '2px 6px', borderRadius: 4 }}>
+                            PRIMARY
+                          </span>
+                        )}
+                        <button type="button" onClick={() => removeNewImage(i)} title="Remove"
+                          style={{ position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 6, border: 'none', cursor: 'pointer', background: 'rgba(255,255,255,0.95)', color: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 1px 4px rgba(0,0,0,0.1)' }}>
+                          <X size={11} />
+                        </button>
+                      </div>
+                      {colours.length > 0 && (
+                        <select
+                          value={tagColour}
+                          onChange={e => setNewImageColours(prev => prev.map((x, idx) => idx === i ? e.target.value : x))}
+                          style={{ width: '100%', fontSize: 10.5, padding: '4px 6px', border: 'none', borderTop: '1px solid #e5e7eb', background: '#fff', color: '#111827', fontWeight: 600 }}
+                        >
+                          <option value="">All / Shared</option>
+                          {colours.map(c => <option key={c.color_name} value={c.color_name}>{c.color_name}</option>)}
+                        </select>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -627,7 +924,153 @@ export default function AdminProducts() {
             </div>
           </div>
 
-          {/* ── PRODUCT SIZE CONFIGURATION (Module 2 & 3) ── */}
+          {/* ── COLOUR & GALLERY MANAGEMENT ── */}
+          <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, background: '#ffffff' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+              <div>
+                <h4 style={{ fontSize: 13, fontWeight: 700, color: '#111827', display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
+                  <Palette size={15} color="#b45309" /> Colour Variants & Independent Per-Colour Sizes
+                </h4>
+                <p style={{ fontSize: 11.5, color: '#6b7280', margin: '3px 0 0' }}>
+                  Add colours, choose sizes per colour, tag photos above, then generate all Colour × Size variants cleanly.
+                </p>
+              </div>
+              {colours.length > 0 && (
+                <button
+                  type="button"
+                  onClick={generateColourSizeMatrix}
+                  style={{ fontSize: 12, fontWeight: 700, background: '#111827', color: '#fff', border: 'none', borderRadius: 8, padding: '7px 14px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                >
+                  <RefreshCw size={12} /> Generate Colour × Size Matrix
+                </button>
+              )}
+            </div>
+
+            {/* Quick Palette Swatches */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+              {colourPalette.slice(0, 14).map(c => {
+                const selectedC = colours.some(x => x.color_name.toLowerCase() === c.name.toLowerCase());
+                return (
+                  <button
+                    key={c.name}
+                    type="button"
+                    onClick={() => addOrToggleColour(c.name, c.hex, c)}
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 6,
+                      padding: '5px 10px', borderRadius: 999, fontSize: 11.5, fontWeight: 600, cursor: 'pointer',
+                      border: selectedC ? '1.5px solid #111827' : '1px solid #e5e7eb',
+                      background: selectedC ? '#111827' : '#f9fafb',
+                      color: selectedC ? '#fff' : '#374151',
+                    }}
+                  >
+                    <span style={{ width: 11, height: 11, borderRadius: '50%', background: c.hex, border: '1px solid rgba(0,0,0,0.2)' }} />
+                    {c.name}
+                    {selectedC && <Check size={11} />}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Custom Colour Adder */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: colours.length ? 12 : 0 }}>
+              <input
+                type="color"
+                value={customColourHex}
+                onChange={e => setCustomColourHex(e.target.value)}
+                title="Pick custom colour hex"
+                style={{ width: 34, height: 32, padding: 2, borderRadius: 6, border: '1px solid #d1d5db', cursor: 'pointer', background: '#fff' }}
+              />
+              <input
+                value={customColourName}
+                onChange={e => setCustomColourName(e.target.value)}
+                placeholder="Custom colour name (e.g. Bottle Green)"
+                style={{ ...inp, width: 220, padding: '6px 10px', fontSize: 12 }}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!customColourName.trim()) return toast.error('Enter a colour name');
+                  addOrToggleColour(customColourName.trim(), customColourHex);
+                  setCustomColourName('');
+                }}
+                style={{ fontSize: 12, fontWeight: 600, padding: '6px 12px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#111827', cursor: 'pointer' }}
+              >
+                + Add Custom Colour
+              </button>
+            </div>
+
+            {/* Configured Colours List with Independent Sizes */}
+            {colours.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {colours.map((c) => {
+                  const pool = [...new Set([...presetSizesForSystem(form.size_system), ...(c.selected_sizes || [])])];
+                  const photoCount = existingImages.filter(img => (img.color_name || '').toLowerCase() === c.color_name.toLowerCase()).length
+                    + newImageColours.filter(cn => (cn || '').toLowerCase() === c.color_name.toLowerCase()).length;
+                  return (
+                    <div key={c.color_name} style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 10, background: '#fcfbfa' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ width: 16, height: 16, borderRadius: '50%', background: c.color_hex, border: '1px solid rgba(0,0,0,0.25)' }} />
+                          <span style={{ fontSize: 12.5, fontWeight: 700, color: '#111827' }}>{c.color_name}</span>
+                          <span style={{ fontSize: 11, color: '#6b7280', fontFamily: 'monospace' }}>{c.color_hex}</span>
+                          <span style={{ fontSize: 11, color: photoCount ? '#15803d' : '#b45309', fontWeight: 600 }}>
+                            {photoCount} photo{photoCount === 1 ? '' : 's'}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <button
+                            type="button"
+                            onClick={() => setColours(prev => prev.map(x => ({ ...x, is_default: x.color_name === c.color_name })))}
+                            style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, border: '1px solid #d1d5db', background: c.is_default ? '#fef3c7' : '#fff', color: c.is_default ? '#92400e' : '#4b5563', fontWeight: 600, cursor: 'pointer' }}
+                          >
+                            {c.is_default ? '★ Default Colour' : 'Set Default'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveImageColour(c.color_name)}
+                            style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, border: '1px solid #d1d5db', background: '#fff', color: '#111827', fontWeight: 600, cursor: 'pointer' }}
+                          >
+                            Upload Photos ↑
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => addOrToggleColour(c.color_name)}
+                            style={{ padding: 4, border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer' }}
+                            title="Remove colour"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 5 }}>
+                        <span style={{ fontSize: 11, color: '#6b7280', marginRight: 4 }}>Available Sizes:</span>
+                        {pool.map(sz => {
+                          const active = (c.selected_sizes || []).includes(sz);
+                          return (
+                            <button
+                              key={sz}
+                              type="button"
+                              onClick={() => toggleSizeForColour(c.color_name, sz)}
+                              style={{
+                                fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 6, cursor: 'pointer',
+                                border: active ? '1.5px solid #c9a96e' : '1px solid #e5e7eb',
+                                background: active ? '#111827' : '#fff',
+                                color: active ? '#fff' : '#6b7280',
+                              }}
+                            >
+                              {sz}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* ── PRODUCT SIZE & VARIANT CONFIGURATION (Module 2 & 3) ── */}
           <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, background: '#fcfbfa' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
               <div>
@@ -739,16 +1182,79 @@ export default function AdminProducts() {
               </button>
             </div>
 
+            {/* Bulk Edit & Barcode Uniqueness Toolbar */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 10, padding: '8px 10px', background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {colours.length > 0 && (
+                  <select value={variantColourFilter} onChange={e => setVariantColourFilter(e.target.value)} style={{ ...inp, width: 135, padding: '5px 8px', fontSize: 11.5 }}>
+                    <option value="All">All Colours ({sizes.length})</option>
+                    {colours.map(c => <option key={c.color_name} value={c.color_name}>{c.color_name}</option>)}
+                  </select>
+                )}
+                <input
+                  type="number" min="0" value={bulkStock} onChange={e => setBulkStock(e.target.value)}
+                  placeholder="Bulk Stock" style={{ ...inp, width: 92, padding: '5px 8px', fontSize: 11.5 }}
+                />
+                <button type="button" onClick={() => applyBulkToVariants('stock', bulkStock)}
+                  style={{ fontSize: 11, fontWeight: 600, padding: '5px 9px', borderRadius: 6, border: '1px solid #d1d5db', background: '#fff', cursor: 'pointer' }}>
+                  Apply Stock
+                </button>
+                <input
+                  type="number" min="0" value={bulkSellingPrice} onChange={e => setBulkSellingPrice(e.target.value)}
+                  placeholder="Bulk Price ₹" style={{ ...inp, width: 102, padding: '5px 8px', fontSize: 11.5 }}
+                />
+                <button type="button" onClick={() => applyBulkToVariants('selling_price', bulkSellingPrice)}
+                  style={{ fontSize: 11, fontWeight: 600, padding: '5px 9px', borderRadius: 6, border: '1px solid #d1d5db', background: '#fff', cursor: 'pointer' }}>
+                  Apply Price
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={checkingBarcodes}
+                onClick={checkBarcodesInModal}
+                style={{ fontSize: 11, fontWeight: 600, padding: '5px 10px', borderRadius: 6, border: '1px solid #d1d5db', background: '#fff', color: '#111827', cursor: 'pointer' }}
+              >
+                {checkingBarcodes ? 'Checking...' : 'Check Barcode Uniqueness'}
+              </button>
+            </div>
+
+            {barcodeConflicts.length > 0 && (
+              <div style={{ marginBottom: 10, padding: 10, borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, marginBottom: 6 }}>
+                  <AlertTriangle size={14} /> Barcode / SKU Conflict Detected (Existing production codes protected)
+                </div>
+                {barcodeConflicts.map((c, cIdx) => (
+                  <div key={cIdx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '4px 0', borderTop: cIdx ? '1px solid #fee2e2' : 'none' }}>
+                    <span>
+                      Code <code>{c.barcode || c.sku}</code> ({c.color ? `${c.color} / ` : ''}{c.size}) already used by{' '}
+                      {(c.conflicts || []).map(x => `${x.product_title || x.sku || 'another variant'} [${x.barcode || x.sku}]`).join(', ') || c.message}
+                    </span>
+                    {c.variant_id && (
+                      <button
+                        type="button"
+                        onClick={() => resolveConflictRow(c.variant_id)}
+                        style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 6, border: '1px solid #991b1b', background: '#fff', color: '#991b1b', cursor: 'pointer' }}
+                      >
+                        Generate Unique Barcode
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Variant Table */}
             <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10, background: '#fff' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                 <thead>
                   <tr style={{ background: '#f9fafb', borderBottom: '1px solid #e5e7eb', color: '#4b5563', textAlign: 'left' }}>
+                    {colours.length > 0 && <th style={{ padding: '8px 8px', minWidth: 110 }}>Colour</th>}
                     <th style={{ padding: '8px 10px', minWidth: 92 }}>Size</th>
                     <th style={{ padding: '8px 8px', width: 76 }}>Stock</th>
                     <th style={{ padding: '8px 8px', width: 96 }}>Status</th>
                     <th style={{ padding: '8px 8px', minWidth: 110 }}>SKU (auto)</th>
                     <th style={{ padding: '8px 8px', minWidth: 120 }}>Barcode (EAN-13)</th>
+                    <th style={{ padding: '8px 8px', width: 84 }}>Selling ₹</th>
                     <th style={{ padding: '8px 8px', width: 76 }}>+Price ₹</th>
                     <th style={{ padding: '8px 8px', width: 72 }}>Wt (g)</th>
                     <th style={{ padding: '8px 8px', width: 125 }}>Actions</th>
@@ -756,6 +1262,7 @@ export default function AdminProducts() {
                 </thead>
                 <tbody>
                   {sizes.map((s, i) => {
+                    if (variantColourFilter !== 'All' && (s.color || '') !== variantColourFilter) return null;
                     const presetList = presetSizesForSystem(form.size_system);
                     const inPreset = presetList.includes(s.size);
                     const measKeys = form.size_system === 'numerical_waist'
@@ -766,6 +1273,25 @@ export default function AdminProducts() {
                     return (
                       <Fragment key={s.id || `var-${i}`}>
                         <tr style={{ borderBottom: '1px solid #f3f4f6', opacity: s.is_available === false ? 0.6 : 1 }}>
+                          {colours.length > 0 && (
+                            <td style={{ padding: '7px 8px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                                <span style={{ width: 10, height: 10, borderRadius: '50%', flexShrink: 0, background: s.color_hex || colours.find(c => c.color_name === s.color)?.color_hex || '#d1d5db', border: '1px solid rgba(0,0,0,0.2)' }} />
+                                <select
+                                  value={s.color || ''}
+                                  onChange={e => {
+                                    const cName = e.target.value;
+                                    const matched = colours.find(c => c.color_name === cName);
+                                    setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, color: cName, color_hex: matched?.color_hex || '' } : x));
+                                  }}
+                                  style={{ ...inp, padding: '5px 6px', fontSize: 11.5, fontWeight: 600 }}
+                                >
+                                  <option value="">Default</option>
+                                  {colours.map(c => <option key={c.color_name} value={c.color_name}>{c.color_name}</option>)}
+                                </select>
+                              </div>
+                            </td>
+                          )}
                           <td style={{ padding: '7px 8px' }}>
                             {inPreset && form.size_system !== 'custom' ? (
                               <select
@@ -830,6 +1356,16 @@ export default function AdminProducts() {
                           <td style={{ padding: '7px 6px' }}>
                             <input
                               type="number"
+                              min="0"
+                              value={s.selling_price ?? ''}
+                              onChange={e => setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, selling_price: e.target.value } : x))}
+                              placeholder={form.price || 'Base'}
+                              style={{ ...inp, padding: '5px 8px', fontSize: 12 }}
+                            />
+                          </td>
+                          <td style={{ padding: '7px 6px' }}>
+                            <input
+                              type="number"
                               value={s.extra_price ?? 0}
                               onChange={e => setSizes(prev => prev.map((x, idx) => idx === i ? { ...x, extra_price: e.target.value } : x))}
                               placeholder="0"
@@ -877,7 +1413,7 @@ export default function AdminProducts() {
                         </tr>
                         {isMeasOpen && (
                           <tr key={`meas-${i}`} style={{ background: '#fafafa', borderBottom: '1px solid #e5e7eb' }}>
-                            <td colSpan={8} style={{ padding: '10px 12px' }}>
+                            <td colSpan={colours.length > 0 ? 10 : 9} style={{ padding: '10px 12px' }}>
                               <div style={{ fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 6 }}>
                                 Actual Garment Measurements for Size {s.size} (inches) — optional override over Size Guide:
                               </div>
@@ -919,6 +1455,7 @@ export default function AdminProducts() {
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5 }}>
                       <thead>
                         <tr style={{ borderBottom: '1px solid #e5e7eb', color: '#6b7280', textAlign: 'left' }}>
+                          <th style={{ padding: '4px 6px' }}>Colour</th>
                           <th style={{ padding: '4px 6px' }}>Size</th>
                           <th style={{ padding: '4px 6px' }}>SKU</th>
                           <th style={{ padding: '4px 6px' }}>Change</th>
@@ -930,6 +1467,7 @@ export default function AdminProducts() {
                       <tbody>
                         {inventoryHistory.map(h => (
                           <tr key={h.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                            <td style={{ padding: '4px 6px', fontWeight: 600 }}>{h.color || '—'}</td>
                             <td style={{ padding: '4px 6px', fontWeight: 700 }}>{h.size}</td>
                             <td style={{ padding: '4px 6px', fontFamily: 'monospace' }}>{h.sku || '—'}</td>
                             <td style={{ padding: '4px 6px', fontWeight: 700, color: h.change_qty >= 0 ? '#15803d' : '#b91c1c' }}>

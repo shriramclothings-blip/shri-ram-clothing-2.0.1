@@ -54,6 +54,7 @@ const BROADCAST_MIGRATIONS = [
   'add_pos_release_feed_columns.sql',
   'upgrade_whatsapp_pos_dual_mode.sql',
   'upgrade_unique_6char_product_id.sql',
+  'upgrade_colour_size_variants.sql',
 ];
 
 async function runSqlOnPool(sql, dbPool, label) {

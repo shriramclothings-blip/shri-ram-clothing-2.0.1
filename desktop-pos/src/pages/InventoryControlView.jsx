@@ -186,7 +186,7 @@ export default function InventoryControlView({ user, products, notify, onStockUp
               <thead>
                 <tr>
                   <th>Product</th>
-                  <th>Size</th>
+                  <th>Colour / Size</th>
                   <th>Product ID / SKU / Barcode</th>
                   <th style={{ textAlign: 'right' }}>Available</th>
                   <th style={{ textAlign: 'right' }}>Reserved</th>
@@ -202,7 +202,17 @@ export default function InventoryControlView({ user, products, notify, onStockUp
                   return (
                     <tr key={variant.id}>
                       <td><strong>{product.title}</strong></td>
-                      <td><span className="badge badge-slate">{variant.size}</span></td>
+                      <td>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          {variant.color && (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                              <span style={{ width: 9, height: 9, borderRadius: '50%', background: variant.color_hex || '#6B7280', border: '1px solid rgba(0,0,0,0.2)' }} />
+                              {variant.color}
+                            </span>
+                          )}
+                          <span className="badge badge-slate">{variant.size}</span>
+                        </div>
+                      </td>
                       <td style={{ fontSize: 11.5 }}>
                         {product.product_code && (
                           <code
@@ -249,12 +259,22 @@ export default function InventoryControlView({ user, products, notify, onStockUp
         <div className="card" style={{ padding: 14 }}>
           <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 10 }}>Low & Out-of-Stock Threshold Alerts</h3>
           <table className="pos-table">
-            <thead><tr><th>Product</th><th>Size</th><th>Product ID / SKU</th><th>Available Stock</th><th>Threshold</th><th>Quick Restock</th></tr></thead>
+            <thead><tr><th>Product</th><th>Colour / Size</th><th>Product ID / SKU</th><th>Available Stock</th><th>Threshold</th><th>Quick Restock</th></tr></thead>
             <tbody>
               {(dash?.low_stock_alerts || []).map((a) => (
                 <tr key={a.variant_id}>
                   <td><strong>{a.title}</strong></td>
-                  <td><span className="badge badge-red">{a.size}</span></td>
+                  <td>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      {a.color && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                          <span style={{ width: 9, height: 9, borderRadius: '50%', background: a.color_hex || '#6B7280', border: '1px solid rgba(0,0,0,0.2)' }} />
+                          {a.color}
+                        </span>
+                      )}
+                      <span className="badge badge-red">{a.size}</span>
+                    </div>
+                  </td>
                   <td>
                     {a.product_code && (
                       <code style={{ fontWeight: 800, fontSize: 11, background: '#0F172A', color: '#FFFFFF', padding: '1px 5px', borderRadius: 4, marginRight: 6 }}>

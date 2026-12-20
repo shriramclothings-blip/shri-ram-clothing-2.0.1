@@ -11,7 +11,10 @@ const { inferProductAttributes } = require('../services/ColourCompatibilityServi
 const {
   sortVariants,
   detectSizeConfiguration,
+  syncProductColours,
   syncProductVariants,
+  syncColourImages,
+  buildProductVariantBundle,
   adjustVariantStock,
 } = require('../services/SizeManagementService');
 const { sendMail } = require('../services/mailService');
@@ -136,7 +139,7 @@ const listEnterpriseProducts = async (req, res) => {
     const pRes = await pool.query(
       `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
               b.name AS brand_name, sup.name AS supplier_name,
-              (SELECT json_agg(json_build_object('id',img.id,'image_url',img.image_url,'is_primary',img.is_primary,'sort_order',img.sort_order) ORDER BY img.is_primary DESC, img.sort_order ASC)
+              (SELECT json_agg(json_build_object('id',img.id,'image_url',img.image_url,'is_primary',img.is_primary,'sort_order',img.sort_order,'color_id',img.color_id,'color_name',img.color_name) ORDER BY img.is_primary DESC, img.sort_order ASC)
                FROM src_product_images img WHERE img.product_id=p.id) AS images_list
        FROM src_products p
        LEFT JOIN src_categories c ON c.id = p.category_id
@@ -150,20 +153,26 @@ const listEnterpriseProducts = async (req, res) => {
 
     const ids = pRes.rows.map(r => r.id);
     const varMap = new Map();
+    const colMap = new Map();
     if (ids.length) {
-      const vRes = await pool.query(
-        `SELECT * FROM src_product_variants WHERE product_id = ANY($1::int[]) ORDER BY sort_order ASC, id ASC`,
-        [ids]
-      );
+      const [vRes, cRes] = await Promise.all([
+        pool.query(`SELECT * FROM src_product_variants WHERE product_id = ANY($1::int[]) ORDER BY sort_order ASC, id ASC`, [ids]),
+        pool.query(`SELECT * FROM src_product_colours WHERE product_id = ANY($1::int[]) ORDER BY sort_order ASC, id ASC`, [ids]).catch(() => ({ rows: [] })),
+      ]);
       for (const v of vRes.rows) {
         if (!varMap.has(v.product_id)) varMap.set(v.product_id, []);
         varMap.get(v.product_id).push(v);
       }
+      for (const c of cRes.rows) {
+        if (!colMap.has(c.product_id)) colMap.set(c.product_id, []);
+        colMap.get(c.product_id).push(c);
+      }
     }
 
     const products = pRes.rows.map(p => {
-      const vars = sortVariants(varMap.get(p.id) || []);
       const imgs = Array.isArray(p.images_list) ? p.images_list : [];
+      const bundle = buildProductVariantBundle(p, imgs, varMap.get(p.id) || [], colMap.get(p.id) || []);
+      const vars = bundle.variants;
       const totalStock = vars.reduce((s, v) => s + Number(v.stock || 0), 0);
       const reservedStock = vars.reduce((s, v) => s + Number(v.reserved_stock || 0), 0);
       const damagedStock = vars.reduce((s, v) => s + Number(v.damaged_stock || 0), 0);
@@ -174,16 +183,15 @@ const listEnterpriseProducts = async (req, res) => {
         ...p,
         images: imgs.map(i => i.image_url),
         images_meta: imgs,
+        images_by_color: bundle.images_by_color,
+        colours: bundle.colours,
         primary_image: imgs[0]?.image_url || null,
         selling_price: sellingPrice,
         mrp: Number(p.mrp || p.price || 0),
         total_stock: totalStock,
         reserved_stock: reservedStock,
         damaged_stock: damagedStock,
-        variants: vars.map(v => ({
-          ...v,
-          variant_price: sellingPrice + Math.round(Number(v.extra_price || 0)),
-        })),
+        variants: vars,
       };
     });
 
@@ -289,61 +297,61 @@ const createEnterpriseProduct = async (req, res) => {
     );
     const product = pRes.rows[0];
 
-    // Save uploaded Cloudinary images OR fallback URL list
-    const uploadedPaths = (req.files || []).map(f => f.path).filter(Boolean);
+    const parsedColours = body.colours || body.colors
+      ? (typeof (body.colours || body.colors) === 'string' ? JSON.parse(body.colours || body.colors) : (body.colours || body.colors))
+      : [];
+    const parsedImageMeta = body.image_meta
+      ? (typeof body.image_meta === 'string' ? JSON.parse(body.image_meta) : body.image_meta)
+      : [];
     const bodyUrls = body.image_urls
       ? (typeof body.image_urls === 'string' ? JSON.parse(body.image_urls) : body.image_urls)
       : [];
-    const allImages = [...uploadedPaths, ...(Array.isArray(bodyUrls) ? bodyUrls : [])];
 
-    for (let i = 0; i < allImages.length; i++) {
-      await client.query(
-        'INSERT INTO src_product_images (product_id, image_url, is_primary, sort_order) VALUES ($1,$2,$3,$4)',
-        [product.id, allImages[i], i === 0, i]
-      );
-    }
-
-    // Create variants (letter / numerical_waist / footwear / custom)
+    // Create variants (letter / numerical_waist / footwear / custom × colours)
     const variantsInput = Array.isArray(parsedVariants) && parsedVariants.length
       ? parsedVariants
-      : [{ size: 'M', stock: Number(body.stock || 0), sku: productCode + '-M', barcode: prodBarcode }];
+      : [{ size: 'M', color: body.primary_colour || null, color_hex: body.hex_colour || null, stock: Number(body.stock || 0), sku: productCode + '-M', barcode: prodBarcode }];
 
-    const synced = await syncProductVariants(client, product, variantsInput, {
+    const savedColours = await syncProductColours(client, product, Array.isArray(parsedColours) ? parsedColours : [], variantsInput);
+
+    await syncColourImages(client, {
+      productId: product.id,
+      colourRows: savedColours,
+      files: req.files || [],
+      imageMeta: Array.isArray(parsedImageMeta) ? parsedImageMeta : [],
+      imageUrls: Array.isArray(bodyUrls) ? bodyUrls : [],
+    });
+
+    const enrichedVariantsInput = variantsInput.map(v => ({
+      ...v,
+      low_stock_threshold: v.low_stock_threshold !== undefined ? Number(v.low_stock_threshold) : 5,
+      cost_price: v.cost_price !== undefined && v.cost_price !== '' ? Number(v.cost_price) : Number(body.purchase_price || 0),
+      color: v.color || v.color_name || body.primary_colour || null,
+      material: v.material || body.fabric || null,
+    }));
+
+    const synced = await syncProductVariants(client, product, enrichedVariantsInput, {
       actorId: req.user.id,
       reason: req.posDevice ? 'pos_product_created' : 'admin_product_created',
       businessId,
+      colours: savedColours,
     });
 
-    // Save extended variant attributes (threshold, cost_price, color, material) + store stock
     const targetStoreId = body.store_id ? Number(body.store_id) : (req.posDevice?.store_id || null);
-    for (let i = 0; i < synced.length; i++) {
-      const v = synced[i];
-      const origV = variantsInput.find(x => String(x.size).toUpperCase() === String(v.size).toUpperCase()) || {};
-      await client.query(
-        `UPDATE src_product_variants
-         SET low_stock_threshold = COALESCE($1, low_stock_threshold),
-             cost_price = COALESCE($2, cost_price),
-             color = COALESCE($3, color),
-             material = COALESCE($4, material)
-         WHERE id = $5`,
-        [
-          origV.low_stock_threshold !== undefined ? Number(origV.low_stock_threshold) : 5,
-          origV.cost_price !== undefined ? Number(origV.cost_price) : Number(body.purchase_price || 0),
-          origV.color || body.primary_colour || null,
-          origV.material || body.fabric || null,
-          v.id,
-        ]
-      );
-      if (targetStoreId) {
+    if (targetStoreId) {
+      for (const v of synced) {
         await client.query(
           `INSERT INTO src_store_variant_stock (business_id, store_id, product_id, variant_id, available_stock, low_stock_threshold)
            VALUES ($1,$2,$3,$4,$5,$6)
            ON CONFLICT (store_id, variant_id) WHERE store_id IS NOT NULL
            DO UPDATE SET available_stock = EXCLUDED.available_stock, updated_at = NOW()`,
-          [businessId, targetStoreId, product.id, v.id, Number(v.stock || 0), Number(origV.low_stock_threshold ?? 5)]
+          [businessId, targetStoreId, product.id, v.id, Number(v.stock || 0), Number(v.low_stock_threshold ?? 5)]
         );
       }
     }
+
+    const uploadedPaths = (req.files || []).map(f => f.path).filter(Boolean);
+    const allImages = [...uploadedPaths, ...(Array.isArray(bodyUrls) ? bodyUrls.map(u => typeof u === 'string' ? u : u?.url).filter(Boolean) : [])];
 
     await auditPos(client, {
       businessId,
@@ -363,12 +371,12 @@ const createEnterpriseProduct = async (req, res) => {
     emitRealtime(businessId, 'stock:updated', { product_id: product.id, source: req.posDevice ? 'POS' : 'WEBSITE' });
 
     res.status(201).json({
-      product: { ...product, images: allImages, variants: synced },
+      product: { ...product, colours: savedColours, images: allImages, variants: synced },
       message: dbStatus === 'approved' ? 'Product created & published to Website and POS!' : `Product saved as ${dbStatus}.`,
     });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
-    res.status(500).json({ message: err.message });
+    res.status(err.status || 500).json({ message: err.message, ...(err.code ? { code: err.code, conflicts: err.conflicts } : {}) });
   } finally {
     client.release();
   }
@@ -444,7 +452,7 @@ const getInventoryDashboard = async (req, res) => {
          WHERE p.deleted_at IS NULL AND p.status != 'archived'`
       ),
       pool.query(
-        `SELECT v.id AS variant_id, v.product_id, p.product_code, p.title, v.size, v.sku, v.barcode, v.stock,
+        `SELECT v.id AS variant_id, v.product_id, p.product_code, p.title, v.size, v.color, v.color_hex, v.sku, v.barcode, v.stock,
                 COALESCE(v.low_stock_threshold, 5) AS low_stock_threshold,
                 COALESCE(v.reserved_stock, 0) AS reserved_stock,
                 COALESCE(v.damaged_stock, 0) AS damaged_stock

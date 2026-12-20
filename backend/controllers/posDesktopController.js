@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const XLSX = require('xlsx');
 const { pool, logAudit } = require('../config/db');
-const { adjustVariantStock, sortVariants } = require('../services/SizeManagementService');
+const { adjustVariantStock, sortVariants, buildProductVariantBundle, resolveVariantPricing } = require('../services/SizeManagementService');
 const { ensureOrderInvoiceReady } = require('./invoiceController');
 const { generateInvoicePDF, getCompanySettings } = require('../services/invoiceGenerator');
 const { sendMail } = require('../services/mailService');
@@ -343,13 +343,17 @@ const getCatalog = async (req, res) => {
     }
     if (color) {
       params.push(`%${color.trim()}%`);
-      conds.push(`(p.primary_colour ILIKE $${idx} OR p.colour_family ILIKE $${idx})`);
+      conds.push(`(
+        p.primary_colour ILIKE $${idx} OR p.colour_family ILIKE $${idx}
+        OR EXISTS (SELECT 1 FROM src_product_colours pc WHERE pc.product_id = p.id AND pc.color_name ILIKE $${idx})
+        OR EXISTS (SELECT 1 FROM src_product_variants vc WHERE vc.product_id = p.id AND COALESCE(vc.color,'') ILIKE $${idx})
+      )`);
       idx++;
     }
 
     const where = conds.join(' AND ');
     const sql = `
-      SELECT p.id, p.title, p.description, p.price, p.discount_percent, p.product_code,
+      SELECT p.id, p.title, p.description, p.price, p.mrp, p.discount_percent, p.product_code,
              p.gender, p.status, p.size_system, p.fit_type, p.primary_colour, p.colour_family,
              p.hex_colour, p.fabric, p.style, p.updated_at,
              c.id AS category_id, c.name AS category_name, c.slug AS category_slug,
@@ -368,25 +372,37 @@ const getCatalog = async (req, res) => {
     ]);
 
     const productIds = pRes.rows.map(r => r.id);
-    let variantsByProduct = new Map();
+    const variantsByProduct = new Map();
+    const imagesByProduct = new Map();
+    const coloursByProduct = new Map();
     if (productIds.length) {
-      const vRes = await pool.query(
-        `SELECT id, product_id, size, stock, extra_price, sku, barcode, weight_grams, is_available
-         FROM src_product_variants WHERE product_id = ANY($1::int[])`,
-        [productIds]
-      );
+      const [vRes, iRes, cRes] = await Promise.all([
+        pool.query(`SELECT * FROM src_product_variants WHERE product_id = ANY($1::int[]) ORDER BY sort_order ASC, id ASC`, [productIds]),
+        pool.query(`SELECT * FROM src_product_images WHERE product_id = ANY($1::int[]) ORDER BY is_primary DESC, sort_order ASC, id ASC`, [productIds]),
+        pool.query(`SELECT * FROM src_product_colours WHERE product_id = ANY($1::int[]) ORDER BY sort_order ASC, id ASC`, [productIds]).catch(() => ({ rows: [] })),
+      ]);
       for (const v of vRes.rows) {
         if (!variantsByProduct.has(v.product_id)) variantsByProduct.set(v.product_id, []);
         variantsByProduct.get(v.product_id).push(v);
       }
+      for (const img of iRes.rows) {
+        if (!imagesByProduct.has(img.product_id)) imagesByProduct.set(img.product_id, []);
+        imagesByProduct.get(img.product_id).push(img);
+      }
+      for (const col of cRes.rows) {
+        if (!coloursByProduct.has(col.product_id)) coloursByProduct.set(col.product_id, []);
+        coloursByProduct.get(col.product_id).push(col);
+      }
     }
 
     const products = pRes.rows.map(p => {
-      const vars = sortVariants(variantsByProduct.get(p.id) || []);
+      const imgs = imagesByProduct.get(p.id) || [];
+      const bundle = buildProductVariantBundle(p, imgs, variantsByProduct.get(p.id) || [], coloursByProduct.get(p.id) || []);
+      const vars = bundle.variants;
       const totalStock = vars.reduce((s, v) => s + (v.is_available !== false ? Number(v.stock || 0) : 0), 0);
-      const mrp = Number(p.price || 0);
+      const mrp = Number(p.mrp || p.price || 0);
       const disc = Number(p.discount_percent || 0);
-      const sellingPrice = disc > 0 ? Math.round(mrp * (1 - disc / 100)) : mrp;
+      const sellingPrice = disc > 0 ? Math.round(Number(p.price || mrp) * (1 - disc / 100)) : Number(p.price || mrp);
       return {
         ...p,
         category: p.category_name || 'Apparel',
@@ -397,11 +413,11 @@ const getCatalog = async (req, res) => {
         selling_price: sellingPrice,
         gst_rate: defaultGst,
         total_stock: totalStock,
-        images: p.primary_image ? [p.primary_image] : [],
-        variants: vars.map(v => ({
-          ...v,
-          variant_price: sellingPrice + Math.round(Number(v.extra_price || 0)),
-        })),
+        images: imgs.length ? imgs.map(im => im.image_url) : (p.primary_image ? [p.primary_image] : []),
+        images_meta: imgs,
+        images_by_color: bundle.images_by_color,
+        colours: bundle.colours,
+        variants: vars,
       };
     });
 
@@ -418,9 +434,18 @@ const lookupByCode = async (req, res) => {
     if (!code) return res.status(400).json({ message: 'Barcode or SKU is required' });
 
     const vRes = await pool.query(
-      `SELECT v.*, p.title, p.price, p.discount_percent, p.product_code, p.primary_colour, p.gender,
-              p.size_system, c.name AS category_name,
-              (SELECT image_url FROM src_product_images img WHERE img.product_id=p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1) AS primary_image
+      `SELECT v.*, p.title, p.price, p.mrp AS prod_mrp, p.discount_percent, p.product_code,
+              p.primary_colour, p.hex_colour, p.gender, p.size_system, c.name AS category_name,
+              COALESCE(
+                (SELECT img.image_url FROM src_product_images img
+                 WHERE img.product_id = p.id
+                   AND (
+                     (v.color_id IS NOT NULL AND img.color_id = v.color_id)
+                     OR (NULLIF(v.color,'') IS NOT NULL AND LOWER(COALESCE(img.color_name,'')) = LOWER(v.color))
+                   )
+                 ORDER BY img.is_primary DESC, img.sort_order ASC LIMIT 1),
+                (SELECT image_url FROM src_product_images img WHERE img.product_id=p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1)
+              ) AS primary_image
        FROM src_product_variants v
        JOIN src_products p ON p.id = v.product_id
        LEFT JOIN src_categories c ON c.id = p.category_id
@@ -435,33 +460,40 @@ const lookupByCode = async (req, res) => {
       return res.status(404).json({ message: `No product or variant matched "${code}"` });
     }
     const row = vRes.rows[0];
-    const mrp = Number(row.price || 0);
-    const disc = Number(row.discount_percent || 0);
-    const unitPrice = (disc > 0 ? Math.round(mrp * (1 - disc / 100)) : mrp) + Math.round(Number(row.extra_price || 0));
+    const pricing = resolveVariantPricing({ price: row.price, mrp: row.prod_mrp, discount_percent: row.discount_percent }, row);
+    const unitPrice = pricing.selling_price;
 
     res.json({
       variant: {
         id: row.id,
         product_id: row.product_id,
         size: row.size,
+        color: row.color || row.primary_colour || null,
+        color_id: row.color_id || null,
+        color_hex: row.color_hex || row.hex_colour || null,
         stock: Number(row.stock || 0),
         sku: row.sku,
         barcode: row.barcode,
         is_available: row.is_available !== false,
         extra_price: Number(row.extra_price || 0),
+        mrp: pricing.mrp,
+        selling_price: unitPrice,
         variant_price: unitPrice,
+        image_url: row.primary_image || null,
       },
       product: {
         id: row.product_id,
+        product_code: row.product_code,
         title: row.title,
         category_name: row.category_name,
-        primary_colour: row.primary_colour,
+        primary_colour: row.color || row.primary_colour,
+        hex_colour: row.color_hex || row.hex_colour || null,
         primary_image: row.primary_image,
         images: row.primary_image ? [row.primary_image] : [],
-        mrp,
-        price: mrp,
-        discount_percent: disc,
-        discount_price: disc > 0 ? unitPrice : null,
+        mrp: pricing.mrp,
+        price: pricing.mrp,
+        discount_percent: pricing.discount_percent,
+        discount_price: pricing.discount_percent > 0 ? unitPrice : null,
         selling_price: unitPrice,
       },
     });
@@ -541,8 +573,18 @@ const executePosSaleTx = async (client, payload, actorUser) => {
     }
 
     const vRes = await client.query(
-      `SELECT v.*, p.title AS prod_title, p.price AS base_price, p.discount_percent, p.primary_colour,
-              (SELECT image_url FROM src_product_images img WHERE img.product_id=p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1) AS image_url
+      `SELECT v.*, p.title AS prod_title, p.price AS base_price, p.mrp AS prod_mrp, p.discount_percent,
+              p.primary_colour, p.hex_colour, p.product_code,
+              COALESCE(
+                (SELECT img.image_url FROM src_product_images img
+                 WHERE img.product_id = p.id
+                   AND (
+                     (v.color_id IS NOT NULL AND img.color_id = v.color_id)
+                     OR (NULLIF(v.color,'') IS NOT NULL AND LOWER(COALESCE(img.color_name,'')) = LOWER(v.color))
+                   )
+                 ORDER BY img.is_primary DESC, img.sort_order ASC LIMIT 1),
+                (SELECT image_url FROM src_product_images img WHERE img.product_id=p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1)
+              ) AS image_url
        FROM src_product_variants v
        JOIN src_products p ON p.id = v.product_id
        WHERE v.id = $1 AND p.deleted_at IS NULL
@@ -554,15 +596,13 @@ const executePosSaleTx = async (client, payload, actorUser) => {
     }
     const v = vRes.rows[0];
     if (v.is_available === false) {
-      throw Object.assign(new Error(`Size ${v.size} of "${v.prod_title}" is currently disabled`), { status: 400 });
+      throw Object.assign(new Error(`${[v.color, v.size].filter(Boolean).join(' / ')} of "${v.prod_title}" is currently disabled`), { status: 400 });
     }
     if (Number(v.stock) < qty) {
-      throw Object.assign(new Error(`Insufficient stock for "${v.prod_title}" (Size ${v.size}): requested ${qty}, available ${v.stock}`), { status: 409, conflict: { variant_id: v.id, size: v.size, available: Number(v.stock), requested: qty } });
+      throw Object.assign(new Error(`Insufficient stock for "${v.prod_title}" (${[v.color, v.size].filter(Boolean).join(' / ')}): requested ${qty}, available ${v.stock}`), { status: 409, conflict: { variant_id: v.id, size: v.size, color: v.color || null, available: Number(v.stock), requested: qty } });
     }
 
-    const catalogUnit = (Number(v.discount_percent || 0) > 0
-      ? Math.round(Number(v.base_price) * (1 - Number(v.discount_percent) / 100))
-      : Number(v.base_price)) + Math.round(Number(v.extra_price || 0));
+    const catalogUnit = resolveVariantPricing({ price: v.base_price, mrp: v.prod_mrp, discount_percent: v.discount_percent }, v).selling_price;
 
     const lineGross = catalogUnit * qty;
     const lineDisc = Math.max(0, Math.min(lineGross, Number(it.discount_amount ?? it.discount ?? 0)));
@@ -574,8 +614,9 @@ const executePosSaleTx = async (client, payload, actorUser) => {
       variant_id: v.id,
       title: v.prod_title,
       size: v.size,
-      color: v.primary_colour || null,
-      sku: v.sku || null,
+      color: v.color || v.primary_colour || null,
+      color_hex: v.color_hex || v.hex_colour || null,
+      sku: v.sku || v.product_code || null,
       barcode: v.barcode || null,
       image_url: v.image_url || null,
       quantity: qty,
@@ -760,9 +801,9 @@ const executePosSaleTx = async (client, payload, actorUser) => {
   const affectedVariantIds = [];
   for (const it of resolvedItems) {
     await client.query(
-      `INSERT INTO src_order_items (order_id, product_id, variant_id, title, size, price, quantity, image_url, business_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [order.id, it.product_id, it.variant_id, it.title, it.size, it.unit_price, it.quantity, it.image_url, businessId]
+      `INSERT INTO src_order_items (order_id, product_id, variant_id, title, size, color, color_hex, sku, barcode, discount_amount, price, quantity, image_url, business_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [order.id, it.product_id, it.variant_id, it.title, it.size, it.color, it.color_hex, it.sku, it.barcode, it.discount_amount, it.unit_price, it.quantity, it.image_url, businessId]
     );
     await client.query(
       `INSERT INTO src_erp_sale_items (sale_id, product_id, variant_id, title, sku, size, color, quantity, unit_price, discount_amount, line_total)
@@ -975,7 +1016,7 @@ const getOrders = async (req, res) => {
                 COALESCE(NULLIF(o.counter_name, ''), CASE WHEN pc.counter_name IS NOT NULL THEN pc.counter_code || ' — ' || pc.counter_name ELSE NULL END) AS counter_name,
                 pc.counter_code,
                 COALESCE(NULLIF(o.billing_counter_address, ''), NULLIF(pc.billing_address, ''), st.address) AS billing_counter_address,
-                (SELECT json_agg(json_build_object('id',oi.id,'product_id',oi.product_id,'variant_id',oi.variant_id,'title',oi.title,'size',oi.size,'price',oi.price,'quantity',oi.quantity,'image_url',oi.image_url) ORDER BY oi.id)
+                (SELECT json_agg(json_build_object('id',oi.id,'product_id',oi.product_id,'variant_id',oi.variant_id,'title',oi.title,'size',oi.size,'color',oi.color,'sku',oi.sku,'price',oi.price,'quantity',oi.quantity,'image_url',oi.image_url) ORDER BY oi.id)
                  FROM src_order_items oi WHERE oi.order_id = o.id) AS items
          FROM src_orders o
          LEFT JOIN src_erp_sales s ON s.id = o.pos_sale_id
@@ -1070,7 +1111,7 @@ const getCustomerHistory = async (req, res) => {
 
     const ordersRes = await pool.query(
       `SELECT o.*, s.bill_no,
-              (SELECT json_agg(json_build_object('title',oi.title,'size',oi.size,'quantity',oi.quantity,'price',oi.price)) FROM src_order_items oi WHERE oi.order_id=o.id) AS items
+              (SELECT json_agg(json_build_object('title',oi.title,'size',oi.size,'color',oi.color,'sku',oi.sku,'quantity',oi.quantity,'price',oi.price)) FROM src_order_items oi WHERE oi.order_id=o.id) AS items
        FROM src_orders o
        LEFT JOIN src_erp_sales s ON s.id = o.pos_sale_id
        WHERE (o.user_id IS NOT NULL AND o.user_id = $1)
@@ -1124,7 +1165,7 @@ const sendInvoiceEmail = async (req, res) => {
                 NULLIF(TRIM(CONCAT_WS(', ', NULLIF(pc.billing_address,''), NULLIF(pc.city,''), NULLIF(CONCAT_WS(' - ', NULLIF(pc.state,''), NULLIF(pc.pincode,'')),''))), ''),
                 NULLIF(TRIM(CONCAT_WS(', ', NULLIF(st.address,''), NULLIF(st.city,''), NULLIF(CONCAT_WS(' - ', NULLIF(st.state,''), NULLIF(st.pincode,'')),''))), '')
               ) AS resolved_billing_counter_address,
-              (SELECT json_agg(json_build_object('title',oi.title,'size',oi.size,'quantity',oi.quantity,'price',oi.price,'image_url',oi.image_url)) FROM src_order_items oi WHERE oi.order_id=o.id) AS items
+              (SELECT json_agg(json_build_object('title',oi.title,'size',oi.size,'color',oi.color,'sku',oi.sku,'quantity',oi.quantity,'price',oi.price,'image_url',oi.image_url)) FROM src_order_items oi WHERE oi.order_id=o.id) AS items
        FROM src_orders o
        LEFT JOIN src_stores st ON st.id = o.store_id
        LEFT JOIN src_pos_counters pc ON pc.id = o.counter_id
@@ -1235,7 +1276,7 @@ const lookupReturnOrder = async (req, res) => {
     if (!q) return res.status(400).json({ message: 'Enter Order ID, Invoice Number, or Bill Number' });
     const r = await pool.query(
       `SELECT o.*, s.bill_no,
-              (SELECT json_agg(json_build_object('id',oi.id,'product_id',oi.product_id,'variant_id',oi.variant_id,'title',oi.title,'size',oi.size,'price',oi.price,'quantity',oi.quantity,'image_url',oi.image_url))
+              (SELECT json_agg(json_build_object('id',oi.id,'product_id',oi.product_id,'variant_id',oi.variant_id,'title',oi.title,'size',oi.size,'color',oi.color,'sku',oi.sku,'price',oi.price,'quantity',oi.quantity,'image_url',oi.image_url))
                FROM src_order_items oi WHERE oi.order_id=o.id) AS items
        FROM src_orders o
        LEFT JOIN src_erp_sales s ON s.id = o.pos_sale_id

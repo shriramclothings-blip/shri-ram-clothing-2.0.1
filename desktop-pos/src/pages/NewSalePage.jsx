@@ -105,6 +105,21 @@ export default function NewSalePage({
 
   // Modals & State
   const [variantPickerProduct, setVariantPickerProduct] = useState(null);
+  const [pickerColour, setPickerColour] = useState('');
+  useEffect(() => {
+    if (!variantPickerProduct) {
+      setPickerColour('');
+      return;
+    }
+    const cols = variantPickerProduct.colours || [];
+    if (cols.length > 0) {
+      const def = cols.find((c) => c.is_default) || cols[0];
+      setPickerColour(def?.color_name || '');
+    } else {
+      const firstCol = (variantPickerProduct.variants || []).find((v) => v.color)?.color || '';
+      setPickerColour(firstCol);
+    }
+  }, [variantPickerProduct]);
   const [submitting, setSubmitting] = useState(false);
   const [lastSaleResult, setLastSaleResult] = useState(null);
   const [showHoldsModal, setShowHoldsModal] = useState(false);
@@ -303,6 +318,11 @@ export default function NewSalePage({
         clone[idx] = { ...clone[idx], qty: nextQty };
         return clone;
       }
+      const chosenColour = variant.color || product.primary_colour || product.primary_color || '';
+      const colourImgs = chosenColour && product.images_by_color?.[chosenColour]?.length
+        ? product.images_by_color[chosenColour]
+        : [];
+      const itemImg = variant.image_url || colourImgs[0]?.image_url || colourImgs[0] || product.images?.[0] || product.thumbnail_url || product.primary_image || '';
       return [
         ...prev,
         {
@@ -310,10 +330,11 @@ export default function NewSalePage({
           variant_id: variant.id,
           title: product.title,
           size: variant.size,
-          color: variant.color || product.primary_color || '',
+          color: chosenColour,
+          color_hex: variant.color_hex || '',
           sku: variant.sku || product.sku,
           barcode: variant.barcode || product.barcode,
-          image_url: product.images?.[0] || product.thumbnail_url || product.primary_image || '',
+          image_url: itemImg,
           unit_price: resolveItemUnitPrice(product, variant),
           qty: 1,
           discount: 0,
@@ -321,9 +342,11 @@ export default function NewSalePage({
           available_variants: (product.variants || []).map((v) => ({
             id: v.id,
             size: v.size,
-            color: v.color || product.primary_color || '',
+            color: v.color || product.primary_colour || product.primary_color || '',
+            color_hex: v.color_hex || '',
             sku: v.sku || product.sku,
             barcode: v.barcode || product.barcode,
+            image_url: v.image_url || product.images_by_color?.[v.color]?.[0]?.image_url || product.images?.[0] || '',
             stock: Number(v.stock || 0),
             is_available: v.is_available !== false,
             unit_price: resolveItemUnitPrice(product, v),
@@ -361,8 +384,10 @@ export default function NewSalePage({
               variant_id: nextVar.id,
               size: nextVar.size,
               color: nextVar.color || c.color,
+              color_hex: nextVar.color_hex || c.color_hex || '',
               sku: nextVar.sku || c.sku,
               barcode: nextVar.barcode || c.barcode,
+              image_url: nextVar.image_url || c.image_url,
               unit_price: nextVar.unit_price,
               qty: clampedQty,
               max_stock: nextVar.stock,
@@ -1049,6 +1074,23 @@ export default function NewSalePage({
                   >
                     {p.title}
                   </div>
+                  {(p.colour_swatches?.length > 0 || p.colours?.length > 0) && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
+                      {(p.colour_swatches || p.colours || []).slice(0, 5).map((sw) => (
+                        <span
+                          key={sw.color_name}
+                          title={sw.color_name}
+                          style={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: '50%',
+                            background: sw.color_hex || '#111827',
+                            border: '1px solid rgba(0,0,0,0.2)',
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 'auto' }}>
                     <div>
                       <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text-primary)' }}>{formatINR(displayPrice)}</div>
@@ -1225,7 +1267,16 @@ export default function NewSalePage({
                             <div style={{ fontWeight: 600, fontSize: 12.5, maxWidth: 132, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                               {item.title}
                             </div>
-                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{item.sku || `Var #${item.variant_id}`}</div>
+                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                              {item.color && (
+                                <>
+                                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: item.color_hex || '#6B7280', border: '1px solid rgba(0,0,0,0.2)', display: 'inline-block' }} />
+                                  <span>{item.color}</span>
+                                  <span>·</span>
+                                </>
+                              )}
+                              <span>{item.sku || `Var #${item.variant_id}`}</span>
+                            </div>
                           </div>
                         </div>
                       </td>
@@ -1235,16 +1286,16 @@ export default function NewSalePage({
                             className="select"
                             value={item.variant_id}
                             onChange={(e) => changeCartItemVariant(item.variant_id, e.target.value)}
-                            style={{ width: 'auto', minWidth: 56, padding: '3px 6px', fontSize: 11.5, fontWeight: 700, borderRadius: 7 }}
+                            style={{ width: 'auto', minWidth: 72, padding: '3px 6px', fontSize: 11.5, fontWeight: 700, borderRadius: 7 }}
                           >
                             {variants.map((v) => (
                               <option key={v.id} value={v.id} disabled={v.stock <= 0 || !v.is_available}>
-                                {v.size} {v.stock <= 0 ? '(Out)' : ''}
+                                {v.color ? `${v.color} / ${v.size}` : v.size} {v.stock <= 0 ? '(Out)' : ''}
                               </option>
                             ))}
                           </select>
                         ) : (
-                          <span className="badge badge-slate">{item.size}</span>
+                          <span className="badge badge-slate">{item.color ? `${item.color} / ${item.size}` : item.size}</span>
                         )}
                       </td>
                       <td>
@@ -1643,56 +1694,125 @@ export default function NewSalePage({
         </div>
       </div>
 
-      {/* Variant Size Picker Modal */}
-      {variantPickerProduct && (
-        <div className="modal-backdrop" onClick={() => setVariantPickerProduct(null)}>
-          <div className="modal-panel" style={{ width: 540, padding: 20 }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <div>
-                <h3 style={{ fontSize: 16, fontWeight: 700 }}>{variantPickerProduct.title}</h3>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  {variantPickerProduct.category} · Select exact clothing size & color variant
+      {/* Variant Colour & Size Picker Modal */}
+      {variantPickerProduct && (() => {
+        const pickerColours = (variantPickerProduct.colours?.length
+          ? variantPickerProduct.colours
+          : Array.from(
+              new Map(
+                (variantPickerProduct.variants || [])
+                  .filter((v) => v.color)
+                  .map((v) => [v.color.toLowerCase(), { color_name: v.color, color_hex: v.color_hex || '#111827' }])
+              ).values()
+            ));
+        const activeColourImg =
+          (pickerColour && variantPickerProduct.images_by_color?.[pickerColour]?.[0]?.image_url) ||
+          (pickerColour && variantPickerProduct.colours?.find((c) => c.color_name === pickerColour)?.thumbnail_url) ||
+          variantPickerProduct.images?.[0] ||
+          variantPickerProduct.thumbnail_url ||
+          '';
+        const visiblePickerVariants = (variantPickerProduct.variants || []).filter((v) =>
+          !pickerColour || !pickerColours.length ? true : (v.color || '').toLowerCase() === pickerColour.toLowerCase()
+        );
+        return (
+          <div className="modal-backdrop" onClick={() => setVariantPickerProduct(null)}>
+            <div className="modal-panel" style={{ width: 580, padding: 20 }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  {activeColourImg && (
+                    <img
+                      src={resolveImageUrl(activeColourImg)}
+                      alt={variantPickerProduct.title}
+                      style={{ width: 54, height: 64, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--border-color)', background: '#F9FAFB' }}
+                    />
+                  )}
+                  <div>
+                    <h3 style={{ fontSize: 16, fontWeight: 700 }}>{variantPickerProduct.title}</h3>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      {variantPickerProduct.category} {pickerColour ? `· Colour: ${pickerColour}` : '· Select exact variant'}
+                    </div>
+                  </div>
                 </div>
+                <button type="button" className="btn btn-outline" style={{ padding: 6 }} onClick={() => setVariantPickerProduct(null)}>
+                  <X size={16} />
+                </button>
               </div>
-              <button type="button" className="btn btn-outline" style={{ padding: 6 }} onClick={() => setVariantPickerProduct(null)}>
-                <X size={16} />
-              </button>
-            </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))', gap: 10 }}>
-              {(variantPickerProduct.variants || []).map((v) => {
-                const avail = Number(v.stock || 0) > 0 && v.is_available !== false;
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    disabled={!avail}
-                    onClick={() => addVariantToCart(variantPickerProduct, v)}
-                    style={{
-                      padding: 10,
-                      borderRadius: 8,
-                      border: '1px solid var(--border-color)',
-                      background: avail ? 'var(--bg-card)' : 'var(--bg-subtle)',
-                      cursor: avail ? 'pointer' : 'not-allowed',
-                      opacity: avail ? 1 : 0.45,
-                      textAlign: 'center',
-                    }}
-                  >
-                    <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>{v.size}</div>
-                    {v.color && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{v.color}</div>}
-                    <div style={{ fontSize: 12, fontWeight: 700, marginTop: 4 }}>
-                      {formatINR(resolveItemUnitPrice(variantPickerProduct, v))}
-                    </div>
-                    <div style={{ fontSize: 11, fontWeight: 600, color: avail ? '#16A34A' : '#DC2626', marginTop: 2 }}>
-                      {avail ? `${v.stock} in stock` : 'Out of Stock'}
-                    </div>
-                  </button>
-                );
-              })}
+              {pickerColours.length > 0 && (
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>
+                    Select Colour
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {pickerColours.map((c) => {
+                      const active = c.color_name.toLowerCase() === (pickerColour || '').toLowerCase();
+                      return (
+                        <button
+                          key={c.color_name}
+                          type="button"
+                          onClick={() => setPickerColour(c.color_name)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            padding: '6px 12px',
+                            borderRadius: 999,
+                            fontSize: 12,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            border: active ? '2px solid #0F172A' : '1px solid var(--border-color)',
+                            background: active ? '#0F172A' : 'var(--bg-card)',
+                            color: active ? '#fff' : 'var(--text-primary)',
+                          }}
+                        >
+                          <span style={{ width: 12, height: 12, borderRadius: '50%', background: c.color_hex || '#111827', border: '1px solid rgba(0,0,0,0.2)' }} />
+                          {c.color_name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>
+                Select Size ({visiblePickerVariants.length})
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(118px, 1fr))', gap: 10 }}>
+                {visiblePickerVariants.map((v) => {
+                  const avail = Number(v.stock || 0) > 0 && v.is_available !== false;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      disabled={!avail}
+                      onClick={() => addVariantToCart(variantPickerProduct, v)}
+                      style={{
+                        padding: 10,
+                        borderRadius: 8,
+                        border: '1px solid var(--border-color)',
+                        background: avail ? 'var(--bg-card)' : 'var(--bg-subtle)',
+                        cursor: avail ? 'pointer' : 'not-allowed',
+                        opacity: avail ? 1 : 0.45,
+                        textAlign: 'center',
+                      }}
+                    >
+                      <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>{v.size}</div>
+                      {v.color && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{v.color}</div>}
+                      {v.sku && <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'monospace', marginTop: 2 }}>{v.sku}</div>}
+                      <div style={{ fontSize: 12, fontWeight: 700, marginTop: 4 }}>
+                        {formatINR(resolveItemUnitPrice(variantPickerProduct, v))}
+                      </div>
+                      <div style={{ fontSize: 11, fontWeight: 600, color: avail ? '#16A34A' : '#DC2626', marginTop: 2 }}>
+                        {avail ? `${v.stock} in stock` : 'Out of Stock'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Add Customer Modal */}
       {showAddCustomer && (

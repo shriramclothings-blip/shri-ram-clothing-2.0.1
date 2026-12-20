@@ -1,7 +1,7 @@
 {
   "name": "shri-ram-clothings-pos",
   "productName": "Shri Ram Clothings POS",
-  "version": "1.0.8",
+  "version": "1.0.10",
   "description": "Enterprise Retail POS & Store Management Desktop Application for Shri Ram Clothings",
   "author": "Dinesh Global Enterprise Private Limited",
   "main": "electron/main.js",
@@ -11,6 +11,7 @@
     "dev:vite": "vite",
     "dev:electron": "cross-env NODE_ENV=development electron .",
     "build:renderer": "vite build",
+    "test:pages": "node scripts/page-render-smoke.mjs",
     "build": "vite build && electron-builder --win",
     "pack": "vite build && electron-builder --dir",
     "dist:win": "vite build && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win nsis portable",

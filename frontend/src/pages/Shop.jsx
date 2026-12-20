@@ -95,6 +95,11 @@ export default function Shop() {
   const featured = searchParams.get('featured') || '';
   const trending = searchParams.get('trending') || '';
   const gender   = searchParams.get('gender')   || '';
+  const colorFilter = searchParams.get('color') || '';
+  const sizeFilter  = searchParams.get('size')  || '';
+  const priceRange  = searchParams.get('price') || '';
+  const inStockOnly = searchParams.get('in_stock') === 'true';
+  const [colourPalette, setColourPalette] = useState([]);
 
   // Detect if URL explicitly targets a currently-disabled segment
   const isRequestedSegmentDisabled = useMemo(() => {
@@ -112,6 +117,12 @@ export default function Shop() {
       .then(r => setDbCategories(Array.isArray(r.data) ? r.data : []))
       .catch(() => setDbCategories([]));
   }, [gender, menEnabled, womenEnabled, activeSegments.length]);
+
+  useEffect(() => {
+    api.get('/sizes/colours')
+      .then(r => setColourPalette(Array.isArray(r.data) ? r.data : []))
+      .catch(() => setColourPalette([]));
+  }, []);
 
   // Build visible category pills respecting enabled segments & including admin-created DB categories
   const CATS = useMemo(() => {
@@ -156,14 +167,20 @@ export default function Shop() {
       if (featured) p.set('featured', featured);
       if (trending) p.set('trending', trending);
       if (gender)   p.set('gender', gender);
+      if (colorFilter) p.set('color', colorFilter);
+      if (sizeFilter)  p.set('size', sizeFilter);
+      if (inStockOnly) p.set('in_stock', 'true');
+      if (priceRange === 'under-999') { p.set('max_price', '999'); }
+      else if (priceRange === '1000-1999') { p.set('min_price', '1000'); p.set('max_price', '1999'); }
+      else if (priceRange === '2000-plus') { p.set('min_price', '2000'); }
       const res = await api.get(`/products?${p}`);
       setProducts(res.data.products || []);
       setTotal(res.data.total || 0);
     } catch { setProducts([]); }
     finally { setLoading(false); }
-  }, [page, category, search, sort, featured, trending, gender, isRequestedSegmentDisabled]);
+  }, [page, category, search, sort, featured, trending, gender, colorFilter, sizeFilter, priceRange, inStockOnly, isRequestedSegmentDisabled]);
 
-  useEffect(() => { setPage(1); }, [category, search, sort, featured, trending, gender]);
+  useEffect(() => { setPage(1); }, [category, search, sort, featured, trending, gender, colorFilter, sizeFilter, priceRange, inStockOnly]);
   useEffect(() => { fetchProducts(); }, [fetchProducts]);
 
   const setParams = (updates) => {
@@ -258,20 +275,69 @@ export default function Shop() {
           </div>
         ) : (
           <>
-            {/* Toolbar */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, flexWrap: 'wrap', gap: 10 }}>
-              <p style={{ fontSize: 13, color: '#9ca3af' }}>{total} product{total !== 1 ? 's' : ''} found</p>
-              <div style={{ position: 'relative' }}>
-                <select value={sort} onChange={e => setParam('sort', e.target.value)}
-                  style={{ appearance: 'none', background: '#fff', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '9px 36px 9px 14px', fontSize: 14, color: '#374151', cursor: 'pointer', outline: 'none', fontFamily: 'inherit', minHeight: 40 }}>
-                  {SORTS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+            {/* Toolbar + Discovery Filters (Colour, Size, Price, Availability) */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+              <p style={{ fontSize: 13, color: '#9ca3af', margin: 0 }}>{total} product{total !== 1 ? 's' : ''} found</p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <select
+                  value={colorFilter}
+                  onChange={e => setParam('color', e.target.value)}
+                  style={{ background: '#fff', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '8px 12px', fontSize: 13, color: '#374151', cursor: 'pointer', outline: 'none', minHeight: 38 }}
+                >
+                  <option value="">All Colours</option>
+                  {colourPalette.map(c => (
+                    <option key={c.name} value={c.name}>{c.name}</option>
+                  ))}
                 </select>
-                <ChevronDown size={13} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
+                <select
+                  value={sizeFilter}
+                  onChange={e => setParam('size', e.target.value)}
+                  style={{ background: '#fff', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '8px 12px', fontSize: 13, color: '#374151', cursor: 'pointer', outline: 'none', minHeight: 38 }}
+                >
+                  <option value="">All Sizes</option>
+                  {['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', '28', '30', '32', '34', '36', '38', '40', 'Free Size'].map(sz => (
+                    <option key={sz} value={sz}>{sz}</option>
+                  ))}
+                </select>
+                <select
+                  value={priceRange}
+                  onChange={e => setParam('price', e.target.value)}
+                  style={{ background: '#fff', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '8px 12px', fontSize: 13, color: '#374151', cursor: 'pointer', outline: 'none', minHeight: 38 }}
+                >
+                  <option value="">All Prices</option>
+                  <option value="under-999">Under ₹999</option>
+                  <option value="1000-1999">₹1,000 – ₹1,999</option>
+                  <option value="2000-plus">₹2,000+</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setParam('in_stock', inStockOnly ? '' : 'true')}
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: 10,
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    minHeight: 38,
+                    border: `1.5px solid ${inStockOnly ? '#111827' : '#e5e7eb'}`,
+                    background: inStockOnly ? '#111827' : '#fff',
+                    color: inStockOnly ? '#fff' : '#374151',
+                  }}
+                >
+                  In Stock Only
+                </button>
+                <div style={{ position: 'relative' }}>
+                  <select value={sort} onChange={e => setParam('sort', e.target.value)}
+                    style={{ appearance: 'none', background: '#fff', border: '1.5px solid #e5e7eb', borderRadius: 10, padding: '8px 32px 8px 12px', fontSize: 13, color: '#374151', cursor: 'pointer', outline: 'none', fontFamily: 'inherit', minHeight: 38 }}>
+                    {SORTS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+                  </select>
+                  <ChevronDown size={13} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
+                </div>
               </div>
             </div>
 
             {/* Active filter chips */}
-            {(search || category || gender) && (
+            {(search || category || gender || colorFilter || sizeFilter || priceRange || inStockOnly) && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
                 {gender && (
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: gender === 'women' ? '#fce7f3' : '#f0fdf4', color: gender === 'women' ? '#be185d' : '#15803d', fontSize: 12, fontWeight: 600, padding: '5px 12px', borderRadius: 100, border: `1px solid ${gender === 'women' ? '#fbcfe8' : '#bbf7d0'}` }}>
@@ -289,6 +355,30 @@ export default function Shop() {
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#fff7ed', color: '#c2410c', fontSize: 12, fontWeight: 600, padding: '5px 12px', borderRadius: 100, border: '1px solid #fed7aa' }}>
                     {CATS.find(c => c.slug === category)?.label || category}
                     <button onClick={() => setParam('category', '')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', display: 'flex', padding: 0 }}><X size={11} /></button>
+                  </span>
+                )}
+                {colorFilter && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f3f4f6', color: '#111827', fontSize: 12, fontWeight: 600, padding: '5px 12px', borderRadius: 100, border: '1px solid #e5e7eb' }}>
+                    Colour: {colorFilter}
+                    <button onClick={() => setParam('color', '')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', display: 'flex', padding: 0 }}><X size={11} /></button>
+                  </span>
+                )}
+                {sizeFilter && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f3f4f6', color: '#111827', fontSize: 12, fontWeight: 600, padding: '5px 12px', borderRadius: 100, border: '1px solid #e5e7eb' }}>
+                    Size: {sizeFilter}
+                    <button onClick={() => setParam('size', '')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', display: 'flex', padding: 0 }}><X size={11} /></button>
+                  </span>
+                )}
+                {priceRange && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f3f4f6', color: '#111827', fontSize: 12, fontWeight: 600, padding: '5px 12px', borderRadius: 100, border: '1px solid #e5e7eb' }}>
+                    Price: {priceRange}
+                    <button onClick={() => setParam('price', '')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', display: 'flex', padding: 0 }}><X size={11} /></button>
+                  </span>
+                )}
+                {inStockOnly && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f0fdf4', color: '#15803d', fontSize: 12, fontWeight: 600, padding: '5px 12px', borderRadius: 100, border: '1px solid #bbf7d0' }}>
+                    In Stock
+                    <button onClick={() => setParam('in_stock', '')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', display: 'flex', padding: 0 }}><X size={11} /></button>
                   </span>
                 )}
               </div>

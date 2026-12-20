@@ -347,7 +347,10 @@ export default function AdminOrders() {
                                       <span style={{ fontWeight: 600, color: '#111827', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</span>
                                     </div>
                                   </td>
-                                  <td style={{ padding: '10px 14px', color: '#6b7280' }}>{item.size || '—'}</td>
+                                  <td style={{ padding: '10px 14px', color: '#6b7280' }}>
+                                    <div style={{ fontWeight: 600, color: '#111827' }}>{item.size || '—'}{item.color ? ` · ${item.color}` : ''}</div>
+                                    {item.sku && <div style={{ fontSize: 10.5, fontFamily: 'monospace', color: '#9ca3af' }}>{item.sku}</div>}
+                                  </td>
                                   <td style={{ padding: '10px 14px', fontWeight: 600, color: '#111827' }}>{item.quantity}</td>
                                   <td style={{ padding: '10px 14px', color: '#374151' }}>{fmtMoney(item.price)}</td>
                                   <td style={{ padding: '10px 14px', fontWeight: 700, color: '#111827' }}>{fmtMoney(item.price * item.quantity)}</td>

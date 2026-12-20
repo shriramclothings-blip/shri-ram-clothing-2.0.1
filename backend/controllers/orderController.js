@@ -9,8 +9,81 @@ const { sellerNewOrder } = require('../services/sellerEmailTemplates');
 const { sendOrderConfirmation, sendOrderShipped, sendOrderDelivered, sendOrderCancelled } = require('../utils/whatsappNotifications');
 const { getOrCreateTrackingLink, getTrackingUrl } = require('../services/orderTrackingService');
 const { sendInvoiceAutomatically } = require('../services/automaticInvoiceDelivery');
-const { adjustVariantStock } = require('../services/SizeManagementService');
+const { adjustVariantStock, resolveVariantPricing } = require('../services/SizeManagementService');
 const realtime = require('../realtime');
+
+async function resolveAuthoritativeOrderItems(client, rawItems = []) {
+  const resolved = [];
+  let serverSubtotal = 0;
+
+  for (const item of rawItems) {
+    const qty = Math.max(1, parseInt(item.quantity ?? item.qty, 10) || 1);
+    const variantId = item.variant_id ? parseInt(item.variant_id, 10) : null;
+    if (variantId) {
+      const vRes = await client.query(
+        `SELECT v.*, p.title AS prod_title, p.price AS base_price, p.mrp AS prod_mrp,
+                p.discount_percent, p.primary_colour, p.hex_colour, p.product_code,
+                COALESCE(
+                  (SELECT img.image_url FROM src_product_images img
+                   WHERE img.product_id = p.id
+                     AND (
+                       (v.color_id IS NOT NULL AND img.color_id = v.color_id)
+                       OR (NULLIF(v.color,'') IS NOT NULL AND LOWER(COALESCE(img.color_name,'')) = LOWER(v.color))
+                     )
+                   ORDER BY img.is_primary DESC, img.sort_order ASC LIMIT 1),
+                  (SELECT image_url FROM src_product_images WHERE product_id = p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1)
+                ) AS resolved_image
+         FROM src_product_variants v
+         JOIN src_products p ON p.id = v.product_id
+         WHERE v.id = $1 AND p.deleted_at IS NULL
+         FOR UPDATE OF v`,
+        [variantId]
+      );
+      if (!vRes.rows.length) {
+        throw Object.assign(new Error(`Selected variant for "${item.title || 'item'}" was not found`), { status: 404 });
+      }
+      const v = vRes.rows[0];
+      if (v.is_available === false) {
+        throw Object.assign(new Error(`${v.prod_title} (${[v.color, v.size].filter(Boolean).join(' / ')}) is currently unavailable`), { status: 400 });
+      }
+      if (Number(v.stock || 0) < qty) {
+        throw Object.assign(new Error(`Insufficient stock for "${v.prod_title}" (${[v.color, v.size].filter(Boolean).join(' / ')}): available ${v.stock}`), { status: 409 });
+      }
+      const pricing = resolveVariantPricing({ price: v.base_price, mrp: v.prod_mrp, discount_percent: v.discount_percent }, v);
+      serverSubtotal += pricing.selling_price * qty;
+      resolved.push({
+        product_id: v.product_id,
+        variant_id: v.id,
+        title: v.prod_title,
+        size: v.size,
+        color: v.color || item.color || item.selected_colour || v.primary_colour || null,
+        color_hex: v.color_hex || v.hex_colour || null,
+        sku: v.sku || v.product_code || null,
+        barcode: v.barcode || null,
+        price: pricing.selling_price,
+        quantity: qty,
+        image_url: v.resolved_image || item.image_url || null,
+      });
+    } else {
+      const unitPrice = Number(item.price || 0);
+      serverSubtotal += unitPrice * qty;
+      resolved.push({
+        product_id: item.product_id,
+        variant_id: null,
+        title: item.title,
+        size: item.size || 'STD',
+        color: item.color || item.selected_colour || null,
+        color_hex: item.color_hex || null,
+        sku: item.sku || null,
+        barcode: item.barcode || null,
+        price: unitPrice,
+        quantity: qty,
+        image_url: item.image_url || null,
+      });
+    }
+  }
+  return { resolved, serverSubtotal };
+}
 
 // ── Monitor helper ────────────────────────────────────────────────────────────
 const emitOrderEvent = (label, detail, level = 'success', meta = {}) => {
@@ -85,6 +158,11 @@ const createPaytmInitiate = async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    const { resolved: authoritativeItems, serverSubtotal } = await resolveAuthoritativeOrderItems(client, items);
+    const computedSubtotal = serverSubtotal > 0 ? serverSubtotal : Number(subtotal || 0);
+    const computedDisc = Math.max(0, Number(discount_amount || 0));
+    const computedShip = !!free_delivery_applied ? 0 : Math.max(0, Number(delivery_charge || 0));
+    const computedTotal = Math.max(1, computedSubtotal - computedDisc + computedShip);
     const orderId = generateOrderId();
 
     // Capture influencer session token from request headers or body
@@ -103,8 +181,8 @@ const createPaytmInitiate = async (req, res) => {
             inf_session_token)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
            RETURNING *`,
-          [tryId, req.user.id, subtotal, discount_amount, total, coupon_code || null,
-           !!free_delivery_applied, Number(delivery_charge) || 0,
+          [tryId, req.user.id, computedSubtotal, computedDisc, computedTotal, coupon_code || null,
+           !!free_delivery_applied, computedShip,
            'paytm', 'pending',
            full_name, mobile, email, address, city, state, pincode, landmark || null, notes || null,
            'pending', infSessionToken]
@@ -116,12 +194,12 @@ const createPaytmInitiate = async (req, res) => {
         throw insertErr;
       }
     }
-    emitOrderEvent('Order Created', `#${orderId} · ₹${total} · ${full_name}`, 'info', { orderId, total, email });
-    for (const item of items) {
+    emitOrderEvent('Order Created', `#${orderId} · ₹${computedTotal} · ${full_name}`, 'info', { orderId, total: computedTotal, email });
+    for (const item of authoritativeItems) {
       await client.query(
-        `INSERT INTO src_order_items (order_id, product_id, variant_id, title, size, price, quantity, image_url)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [order.id, item.product_id, item.variant_id, item.title, item.size, item.price, item.quantity, item.image_url]
+        `INSERT INTO src_order_items (order_id, product_id, variant_id, title, size, color, color_hex, sku, barcode, price, quantity, image_url)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [order.id, item.product_id, item.variant_id, item.title, item.size, item.color, item.color_hex, item.sku, item.barcode, item.price, item.quantity, item.image_url]
       );
     }
 
@@ -199,6 +277,11 @@ const placeOrder = async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    const { resolved: authoritativeItems, serverSubtotal } = await resolveAuthoritativeOrderItems(client, items);
+    const computedSubtotal = serverSubtotal > 0 ? serverSubtotal : Number(subtotal || 0);
+    const computedDisc = Math.max(0, Number(discount_amount || 0));
+    const computedShip = !!free_delivery_applied ? 0 : Math.max(0, Number(delivery_charge || 0));
+    const computedTotal = Math.max(0, computedSubtotal - computedDisc + computedShip);
     const orderId = generateOrderId();
 
     // Retry loop guards against the (rare) duplicate order_id collision
@@ -213,8 +296,8 @@ const placeOrder = async (req, res) => {
             full_name, mobile, email, address, city, state, pincode, landmark, notes, status)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
            RETURNING *`,
-          [tryId, req.user.id, subtotal, discount_amount, total, coupon_code || null,
-           !!free_delivery_applied, Number(delivery_charge) || 0,
+          [tryId, req.user.id, computedSubtotal, computedDisc, computedTotal, coupon_code || null,
+           !!free_delivery_applied, computedShip,
            payment_method, payment_method === 'cod' ? 'pending' : 'pending',
            full_name, mobile, email, address, city, state, pincode, landmark || null, notes || null,
            payment_method === 'cod' ? 'confirmed' : 'pending']
@@ -227,21 +310,23 @@ const placeOrder = async (req, res) => {
       }
     }
 
-    // Insert order items and reduce stock for COD immediately
-    for (const item of items) {
+    // Insert order items and reduce exact variant stock for COD immediately
+    for (const item of authoritativeItems) {
       await client.query(
-        `INSERT INTO src_order_items (order_id, product_id, variant_id, title, size, price, quantity, image_url)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [order.id, item.product_id, item.variant_id, item.title, item.size, item.price, item.quantity, item.image_url]
+        `INSERT INTO src_order_items (order_id, product_id, variant_id, title, size, color, color_hex, sku, barcode, price, quantity, image_url)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [order.id, item.product_id, item.variant_id, item.title, item.size, item.color, item.color_hex, item.sku, item.barcode, item.price, item.quantity, item.image_url]
       );
-      await adjustVariantStock(client, {
-        variantId: item.variant_id,
-        delta: -Number(item.quantity),
-        reason: 'order_placed',
-        referenceType: 'order',
-        referenceId: order.order_id,
-        actorId: req.user?.id || null,
-      });
+      if (item.variant_id) {
+        await adjustVariantStock(client, {
+          variantId: item.variant_id,
+          delta: -Number(item.quantity),
+          reason: 'order_placed',
+          referenceType: 'order',
+          referenceId: order.order_id,
+          actorId: req.user?.id || null,
+        });
+      }
     }
 
     // Update coupon usage
@@ -555,7 +640,7 @@ const getMyOrders = async (req, res) => {
   try {
     const orders = await pool.query(
       `SELECT o.*, 
-        (SELECT json_agg(json_build_object('title',oi.title,'size',oi.size,'quantity',oi.quantity,'price',oi.price,'image_url',oi.image_url))
+        (SELECT json_agg(json_build_object('title',oi.title,'size',oi.size,'color',oi.color,'color_hex',oi.color_hex,'sku',oi.sku,'quantity',oi.quantity,'price',oi.price,'image_url',oi.image_url))
          FROM src_order_items oi WHERE oi.order_id=o.id) as items
        FROM src_orders o WHERE o.user_id=$1 ORDER BY o.created_at DESC`,
       [req.user.id]
@@ -570,9 +655,9 @@ const getOrderById = async (req, res) => {
   try {
     const result = await pool.query(
       `SELECT o.*,
-        (SELECT json_agg(json_build_object('title',oi.title,'size',oi.size,'quantity',oi.quantity,'price',oi.price,'image_url',oi.image_url))
+        (SELECT json_agg(json_build_object('title',oi.title,'size',oi.size,'color',oi.color,'color_hex',oi.color_hex,'sku',oi.sku,'quantity',oi.quantity,'price',oi.price,'image_url',oi.image_url))
          FROM src_order_items oi WHERE oi.order_id=o.id) as items
-       FROM src_orders o WHERE o.id=$1 AND o.user_id=$2`,
+       FROM src_orders o WHERE (CASE WHEN $1 ~ '^[0-9]+$' THEN o.id=$1::int ELSE o.order_id=$1 END) AND o.user_id=$2`,
       [req.params.id, req.user.id]
     );
     if (!result.rows.length) return res.status(404).json({ message: 'Order not found' });

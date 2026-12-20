@@ -81,7 +81,12 @@ export default function Checkout() {
     variant_id: item.variant_id,
     title: item.title,
     size: item.size,
-    price: (item.discount_percent > 0 ? Math.round(item.price * (1 - item.discount_percent / 100)) : Number(item.price || 0)) + Math.round(Number(item.extra_price || 0)),
+    color: item.selected_colour || item.color || null,
+    color_hex: item.color_hex || null,
+    sku: item.sku || null,
+    price: item.variant_selling_price != null && Number(item.variant_selling_price) > 0
+      ? Number(item.variant_selling_price)
+      : ((item.discount_percent > 0 ? Math.round(item.price * (1 - item.discount_percent / 100)) : Number(item.price || 0)) + Math.round(Number(item.extra_price || 0))),
     quantity: item.quantity,
     image_url: item.image_url,
   }));

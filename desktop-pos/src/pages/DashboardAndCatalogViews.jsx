@@ -329,7 +329,7 @@ export function OrdersView({ channelDefault = 'all', settings, deviceInfo, cashi
                   <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{o.mobile || o.email || ''}</div>
                 </td>
                 <td style={{ fontSize: 12 }}>
-                  {(o.items || []).map((i) => `${i.title} (${i.size || '-'}) ×${i.quantity}`).join(', ') || '—'}
+                  {(o.items || []).map((i) => `${i.title} (${i.color ? `${i.color} / ` : ''}${i.size || '-'}) ×${i.quantity}`).join(', ') || '—'}
                 </td>
                 <td style={{ textTransform: 'uppercase', fontSize: 12 }}>
                   {o.payment_method}
@@ -461,7 +461,7 @@ export function ProductsView({ products, onRefresh }) {
                         key={v.id}
                         className={`badge ${Number(v.stock) <= 0 ? 'badge-red' : Number(v.stock) <= 3 ? 'badge-amber' : 'badge-green'}`}
                       >
-                        {v.size}: {v.stock}
+                        {v.color ? `${v.color} ` : ''}{v.size}: {v.stock}
                       </span>
                     ))}
                   </div>
@@ -802,7 +802,7 @@ export function ReturnsView({ user, notify, onStockUpdated }) {
                       />
                     </td>
                     <td><strong>{it.title}</strong></td>
-                    <td>{it.size || '-'}</td>
+                    <td>{it.color ? `${it.color} / ` : ''}{it.size || '-'}</td>
                     <td>{it.quantity}</td>
                     <td>
                       <input

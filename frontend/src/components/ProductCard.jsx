@@ -10,6 +10,12 @@ export default function ProductCard({ product }) {
   const [wishlisted, setWishlisted] = useState(false);
   const [toggling, setToggling]     = useState(false);
   const [hovered, setHovered]       = useState(false);
+  const [previewImg, setPreviewImg] = useState(null);
+  const [activeSwatch, setActiveSwatch] = useState(null);
+
+  const swatches = Array.isArray(product.colour_swatches) && product.colour_swatches.length > 0
+    ? product.colour_swatches
+    : [];
 
   const discounted = product.discount_percent > 0
     ? Math.round(product.price * (1 - product.discount_percent / 100))
@@ -41,9 +47,9 @@ export default function ProductCard({ product }) {
 
   return (
     <Link
-      to={`/product/${product.product_code || product.id}`}
+      to={`/product/${product.product_code || product.id}${activeSwatch ? `?colour=${encodeURIComponent(activeSwatch)}` : ''}`}
       onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onMouseLeave={() => { setHovered(false); setPreviewImg(null); setActiveSwatch(null); }}
       style={{
         display: 'block',
         background: '#ffffff',
@@ -60,7 +66,7 @@ export default function ProductCard({ product }) {
       {/* Image container */}
       <div style={{ position: 'relative', overflow: 'hidden', background: '#f5f2ec', aspectRatio: '3/4' }}>
         <img
-          src={product.primary_image || product.image_url || '/og-image.jpg'}
+          src={previewImg || product.primary_image || product.image_url || '/og-image.jpg'}
           alt={`${product.title}${product.category_name ? ` - ${product.category_name}` : ''} | Shri Ram Clothings`}
           title={`${product.title}${product.category_name ? ` (${product.category_name})` : ''} — Shri Ram Clothings`}
           decoding="async"
@@ -158,6 +164,40 @@ export default function ProductCard({ product }) {
             </span>
           )}
         </div>
+        {swatches.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 8, flexWrap: 'wrap' }}>
+            {swatches.slice(0, 6).map((sw) => {
+              const isAct = activeSwatch === sw.color_name;
+              return (
+                <button
+                  key={sw.id || sw.color_name}
+                  type="button"
+                  title={sw.color_name}
+                  onMouseEnter={() => { if (sw.primary_image) setPreviewImg(sw.primary_image); setActiveSwatch(sw.color_name); }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (sw.primary_image) setPreviewImg(sw.primary_image);
+                    setActiveSwatch(sw.color_name);
+                  }}
+                  style={{
+                    width: 14,
+                    height: 14,
+                    borderRadius: '50%',
+                    padding: 0,
+                    cursor: 'pointer',
+                    background: sw.color_hex || '#18181B',
+                    border: isAct ? '2px solid #1a1a18' : '1px solid rgba(0,0,0,0.2)',
+                    boxShadow: isAct ? '0 0 0 1px #fff inset' : 'none',
+                  }}
+                />
+              );
+            })}
+            {swatches.length > 6 && (
+              <span style={{ fontSize: 10, color: '#8c877e', fontWeight: 600 }}>+{swatches.length - 6}</span>
+            )}
+          </div>
+        )}
       </div>
     </Link>
   );

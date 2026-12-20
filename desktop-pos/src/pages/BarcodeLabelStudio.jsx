@@ -69,6 +69,11 @@ export default function BarcodeLabelStudio({ user, notify, settings, focusProduc
   const [previewDoc, setPreviewDoc] = useState('');
   const iframeRef = useRef(null);
 
+  const labelSize = useMemo(
+    () => resolveLabelSize(presetId, customW, customH),
+    [presetId, customW, customH]
+  );
+
   // dimensions for the preview iframe (3× scale in px)
   const SCALE = 3;
   const PX_PER_MM = 3.7795;
@@ -86,11 +91,6 @@ export default function BarcodeLabelStudio({ user, notify, settings, focusProduc
       brandShort: 'SRC',
     };
   }, [settings]);
-
-  const labelSize = useMemo(
-    () => resolveLabelSize(presetId, customW, customH),
-    [presetId, customW, customH]
-  );
 
   const loadProducts = useCallback(async () => {
     setLoading(true);

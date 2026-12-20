@@ -3,6 +3,7 @@
 const { pool } = require('../config/db');
 const { invalidate } = require('../services/cacheService');
 const {
+  COLOUR_PALETTE,
   sortVariants,
   detectSizeConfiguration,
   resolveProductSizeSystem,
@@ -10,6 +11,8 @@ const {
   getEffectiveSizeGuide,
   recommendSize,
   syncProductVariants,
+  checkVariantCodeConflicts,
+  generateUniqueVariantBarcode,
 } = require('../services/SizeManagementService');
 
 // ── Public: Auto-detect suggested size system & template for category/title ──
@@ -444,11 +447,78 @@ const applyTemplateToProduct = async (req, res) => {
   }
 };
 
+// ── Public: Predefined Fashion Colour Palette ─────────────────────────────────
+const listColourPalette = (_req, res) => {
+  res.json(COLOUR_PALETTE.map(c => ({ name: c.name, hex: c.hex, family: c.family, temp: c.temp })));
+};
+
+// ── Admin: Check & Resolve Barcode / SKU Conflicts Without Overwriting ────────
+const checkBarcodeConflicts = async (req, res) => {
+  try {
+    const items = Array.isArray(req.body?.items) ? req.body.items : [req.body];
+    const results = [];
+    for (const item of items) {
+      const conflicts = await checkVariantCodeConflicts(pool, {
+        barcode: item?.barcode || null,
+        sku: item?.sku || null,
+        excludeVariantId: item?.variant_id || item?.id || null,
+      });
+      if (conflicts.length) {
+        results.push({ ...item, conflicts });
+      }
+    }
+    res.json({ has_conflicts: results.length > 0, conflicts: results });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const resolveBarcodeConflict = async (req, res) => {
+  const { variant_id, action = 'generate_new', new_barcode = null } = req.body;
+  if (!variant_id) return res.status(400).json({ message: 'variant_id is required' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const vRes = await client.query('SELECT * FROM src_product_variants WHERE id = $1 FOR UPDATE', [variant_id]);
+    if (!vRes.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'Variant not found' });
+    }
+    const v = vRes.rows[0];
+    let targetBarcode = new_barcode ? String(new_barcode).trim() : null;
+    if (action === 'generate_new' || !targetBarcode) {
+      targetBarcode = await generateUniqueVariantBarcode(client, v.product_id, v.id);
+    } else {
+      const conflicts = await checkVariantCodeConflicts(client, { barcode: targetBarcode, excludeVariantId: v.id });
+      if (conflicts.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ message: `Barcode "${targetBarcode}" is still assigned to another variant`, conflicts });
+      }
+    }
+    const upd = await client.query(
+      `UPDATE src_product_variants SET barcode = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
+      [targetBarcode, v.id]
+    );
+    await client.query(`UPDATE src_erp_inventory_items SET barcode = $1, updated_at = NOW() WHERE variant_id = $2`, [targetBarcode, v.id]).catch(() => {});
+    await client.query('COMMIT');
+    await invalidate('products:*');
+    res.json({ variant: upd.rows[0], message: `Assigned unique barcode ${targetBarcode}` });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    res.status(500).json({ message: err.message });
+  } finally {
+    client.release();
+  }
+};
+
 module.exports = {
   detectForCategory,
   getProductSizing,
   recommendProductSize,
   listSizeTypes,
+  listColourPalette,
+  checkBarcodeConflicts,
+  resolveBarcodeConflict,
   listTemplates,
   createTemplate,
   updateTemplate,
