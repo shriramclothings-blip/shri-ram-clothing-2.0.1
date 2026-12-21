@@ -299,7 +299,7 @@ async function syncVariantToErpInventory(client, { businessId = 1, product, vari
 /**
  * Normalize & persist product colours in src_product_colours and update src_products.available_colours.
  */
-async function syncProductColours(client, product, coloursInput = [], variantsInput = []) {
+async function syncProductColours(client, product, coloursInput = [], variantsInput = [], { explicitClear = false } = {}) {
   const existingColoursRes = await client.query(
     `SELECT * FROM src_product_colours WHERE product_id = $1 ORDER BY sort_order ASC, id ASC`,
     [product.id]
@@ -320,9 +320,10 @@ async function syncProductColours(client, product, coloursInput = [], variantsIn
       id: raw?.id ? Number(raw.id) : existingByName.get(key)?.id || null,
       color_name: name,
       color_hex: String(raw?.color_hex || raw?.hex || norm.hex || '#18181B').trim(),
-      colour_family: raw?.colour_family || norm.family || 'Neutral',
+      colour_family: raw?.colour_family || raw?.color_family || norm.family || 'Neutral',
       sort_order: raw?.sort_order !== undefined ? Number(raw.sort_order) : idx,
       is_available: raw?.is_available !== false && raw?.is_available !== 'false',
+      is_default: Boolean(raw?.is_default),
     });
   };
 
@@ -334,14 +335,27 @@ async function syncProductColours(client, product, coloursInput = [], variantsIn
   });
 
   if (!mergedMap.size) {
+    if (explicitClear) {
+      await client.query(`UPDATE src_product_images SET color_id = NULL, color_name = NULL WHERE product_id = $1`, [product.id]);
+      await client.query(`UPDATE src_product_variants SET color_id = NULL WHERE product_id = $1`, [product.id]);
+      await client.query(`DELETE FROM src_product_colours WHERE product_id = $1`, [product.id]);
+      await client.query(`UPDATE src_products SET available_colours = '[]'::jsonb WHERE id = $1`, [product.id]);
+      return [];
+    }
     return existingColoursRes.rows;
+  }
+
+  // Ensure exactly one default colour if none marked
+  const entriesArr = Array.from(mergedMap.values());
+  if (!entriesArr.some(e => e.is_default)) {
+    entriesArr[0].is_default = true;
   }
 
   const keptIds = new Set();
   const savedColours = [];
   let sortIdx = 0;
 
-  for (const [, entry] of mergedMap) {
+  for (const entry of entriesArr) {
     sortIdx += 1;
     let saved;
     const existing = entry.id
@@ -351,16 +365,16 @@ async function syncProductColours(client, product, coloursInput = [], variantsIn
     if (existing) {
       const u = await client.query(
         `UPDATE src_product_colours
-         SET color_name=$1, color_hex=$2, colour_family=$3, sort_order=$4, is_available=$5, updated_at=NOW()
-         WHERE id=$6 RETURNING *`,
-        [entry.color_name, entry.color_hex, entry.colour_family, sortIdx, entry.is_available, existing.id]
+         SET color_name=$1, color_hex=$2, colour_family=$3, sort_order=$4, is_available=$5, is_default=$6, updated_at=NOW()
+         WHERE id=$7 RETURNING *`,
+        [entry.color_name, entry.color_hex, entry.colour_family, sortIdx, entry.is_available, entry.is_default, existing.id]
       );
       saved = u.rows[0];
     } else {
       const ins = await client.query(
-        `INSERT INTO src_product_colours (product_id, color_name, color_hex, colour_family, sort_order, is_available)
-         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [product.id, entry.color_name, entry.color_hex, entry.colour_family, sortIdx, entry.is_available]
+        `INSERT INTO src_product_colours (product_id, color_name, color_hex, colour_family, sort_order, is_available, is_default)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        [product.id, entry.color_name, entry.color_hex, entry.colour_family, sortIdx, entry.is_available, entry.is_default]
       );
       saved = ins.rows[0];
     }
@@ -368,28 +382,29 @@ async function syncProductColours(client, product, coloursInput = [], variantsIn
     savedColours.push(saved);
   }
 
-  // Remove orphaned colours only if explicitly managed (coloursInput non-empty) and not tied to order-referenced variants
-  if (Array.isArray(coloursInput) && coloursInput.length > 0) {
+  // Remove orphaned colours when colour list is explicitly managed
+  if (explicitClear || (Array.isArray(coloursInput) && coloursInput.length > 0)) {
     for (const oldCol of existingColoursRes.rows) {
       if (keptIds.has(oldCol.id)) continue;
-      await client.query(`UPDATE src_product_images SET color_id = NULL WHERE color_id = $1`, [oldCol.id]);
-      await client.query(`UPDATE src_product_variants SET color_id = NULL WHERE color_id = $1`, [oldCol.id]);
+      await client.query(`UPDATE src_product_images SET color_id = NULL, color_name = NULL WHERE product_id = $1 AND color_id = $2`, [product.id, oldCol.id]);
+      await client.query(`UPDATE src_product_variants SET color_id = NULL WHERE product_id = $1 AND color_id = $2`, [product.id, oldCol.id]);
       await client.query(`DELETE FROM src_product_colours WHERE id = $1`, [oldCol.id]);
     }
   }
 
   // Sync src_products.available_colours & primary_colour
+  const defCol = savedColours.find(c => c.is_default) || savedColours[0];
   const availPayload = savedColours
     .filter(c => c.is_available !== false)
-    .map(c => ({ name: c.color_name, hex: c.color_hex, family: c.colour_family }));
-  if (availPayload.length) {
+    .map(c => ({ name: c.color_name, hex: c.color_hex, family: c.colour_family, is_default: Boolean(c.is_default) }));
+  if (availPayload.length && defCol) {
     await client.query(
       `UPDATE src_products
        SET available_colours = $1::jsonb,
            primary_colour = COALESCE(NULLIF($2,''), primary_colour),
            hex_colour = COALESCE(NULLIF($3,''), hex_colour)
        WHERE id = $4`,
-      [JSON.stringify(availPayload), availPayload[0].name, availPayload[0].hex, product.id]
+      [JSON.stringify(availPayload), defCol.color_name, defCol.color_hex, product.id]
     );
   }
 
@@ -446,9 +461,10 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
     [product.id]
   );
   const getColorImg = (cId, cName) => {
+    const cleanName = String(cName || '').trim().toLowerCase();
     const match = imgRes.rows.find(img =>
       (cId && Number(img.color_id) === Number(cId)) ||
-      (cName && img.color_name && img.color_name.toLowerCase() === cName.toLowerCase())
+      (cleanName && img.color_name && img.color_name.trim().toLowerCase() === cleanName)
     );
     return match?.image_url || imgRes.rows[0]?.image_url || null;
   };
@@ -464,37 +480,56 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
     if (!ck) existingUncolouredBySize.set(sk, r);
   }
 
+  // Deduplicate incoming variants strictly on (trimmed lowercase color, trimmed uppercase size)
+  const dedupedMap = new Map();
+  for (const raw of (Array.isArray(variantsInput) ? variantsInput : [])) {
+    const sz = String(raw?.size || '').trim();
+    if (!sz) continue;
+    const col = String(raw?.color ?? raw?.color_name ?? '').trim();
+    const dedupKey = `${col.toLowerCase()}::${sz.toUpperCase()}`;
+    dedupedMap.set(dedupKey, { ...raw, _cleanSize: sz, _cleanColor: col });
+  }
+  const normalizedInputs = Array.from(dedupedMap.values());
+
   const keptIds = new Set();
   const savedVariants = [];
 
-  for (let i = 0; i < variantsInput.length; i++) {
-    const raw = variantsInput[i];
-    const sizeStr = String(raw.size || '').trim();
-    if (!sizeStr) continue;
-
-    const colorStr = raw.color || raw.color_name ? String(raw.color || raw.color_name).trim() : '';
+  for (let i = 0; i < normalizedInputs.length; i++) {
+    const raw = normalizedInputs[i];
+    const sizeStr = raw._cleanSize;
+    const colorStr = raw._cleanColor;
+    const explicitColorCleared = raw.color === '' || raw.color === null;
     const colObj = colorStr ? colourByName.get(colorStr.toLowerCase()) : null;
-    const colorId = raw.color_id ? Number(raw.color_id) : (colObj?.id || null);
-    const colorHex = raw.color_hex ? String(raw.color_hex).trim() : (colObj?.color_hex || (colorStr ? normalizeColourEntry(colorStr).hex : null));
+    const colorId = colorStr ? (raw.color_id ? Number(raw.color_id) : (colObj?.id || null)) : null;
+    const colorHex = colorStr
+      ? (raw.color_hex ? String(raw.color_hex).trim() : (colObj?.color_hex || normalizeColourEntry(colorStr).hex))
+      : null;
 
+    const matchByKey = existingByColorSize.get(`${colorStr.toLowerCase()}::${sizeStr.toUpperCase()}`);
+    const matchById = raw.id ? existingById.get(Number(raw.id)) : null;
+    // Prefer exact (color, size) match when another row already owns that key; otherwise allow editing by id safely
     const match =
-      (raw.id && existingById.get(Number(raw.id))) ||
-      existingByColorSize.get(`${colorStr.toLowerCase()}::${sizeStr.toUpperCase()}`) ||
+      (matchByKey && (!matchById || matchByKey.id === matchById.id) ? matchByKey : null) ||
+      (matchById && !keptIds.has(matchById.id) ? matchById : null) ||
+      matchByKey ||
       (colorStr ? null : existingUncolouredBySize.get(sizeStr.toUpperCase())) ||
       null;
 
-    const stockNum = Math.max(0, parseInt(raw.stock ?? 0, 10) || 0);
+    const parsedStock = Number(raw.stock);
+    const stockNum = Math.max(0, Number.isFinite(parsedStock) ? Math.floor(parsedStock) : 0);
     const extraPrice = Number(raw.extra_price || 0);
     const mrpNum = raw.mrp !== undefined
-      ? (raw.mrp !== '' && raw.mrp !== null ? Number(raw.mrp) : null)
+      ? (raw.mrp !== '' && raw.mrp !== null && Number(raw.mrp) > 0 ? Number(raw.mrp) : null)
       : (match?.mrp ?? null);
     const sellingPriceNum = raw.selling_price !== undefined
-      ? (raw.selling_price !== '' && raw.selling_price !== null ? Number(raw.selling_price) : null)
+      ? (raw.selling_price !== '' && raw.selling_price !== null && Number(raw.selling_price) > 0 ? Number(raw.selling_price) : null)
       : (match?.selling_price ?? null);
     const discountPctNum = raw.discount_percent !== undefined
       ? (raw.discount_percent !== '' && raw.discount_percent !== null ? Number(raw.discount_percent) : null)
       : (match?.discount_percent ?? null);
-    const costPriceNum = raw.cost_price !== undefined && raw.cost_price !== '' && raw.cost_price !== null ? Number(raw.cost_price) : (match?.cost_price ?? null);
+    const costPriceNum = raw.cost_price !== undefined
+      ? (raw.cost_price !== '' && raw.cost_price !== null ? Number(raw.cost_price) : null)
+      : (match?.cost_price ?? null);
     const lowStockThresh = raw.low_stock_threshold !== undefined && raw.low_stock_threshold !== '' ? Number(raw.low_stock_threshold) : (match?.low_stock_threshold ?? 5);
     const weightGrams = raw.weight_grams !== undefined && raw.weight_grams !== '' && raw.weight_grams !== null
       ? Number(raw.weight_grams)
@@ -524,6 +559,10 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
       );
     }
 
+    const finalColor = explicitColorCleared ? null : (colorStr || match?.color || null);
+    const finalColorId = explicitColorCleared ? null : (colorId || match?.color_id || null);
+    const finalColorHex = explicitColorCleared ? null : (colorHex || match?.color_hex || null);
+
     let saved;
     if (match) {
       const prevStock = Number(match.stock || 0);
@@ -537,7 +576,7 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
         [
           sizeStr, stockNum, extraPrice, sku, barcode, weightGrams,
           isAvailable, i + 1, JSON.stringify(measurements),
-          colorStr || match.color || null, colorId || match.color_id || null, colorHex || match.color_hex || null,
+          finalColor, finalColorId, finalColorHex,
           mrpNum, sellingPriceNum, discountPctNum,
           costPriceNum, lowStockThresh, raw.material || match.material || null,
           match.id,
@@ -562,7 +601,7 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19,NOW()) RETURNING *`,
         [
           product.id, sizeStr, stockNum, extraPrice, sku, barcode, weightGrams, isAvailable, i + 1, JSON.stringify(measurements),
-          colorStr || null, colorId || null, colorHex || null, mrpNum, sellingPriceNum, discountPctNum,
+          finalColor, finalColorId, finalColorHex, mrpNum, sellingPriceNum, discountPctNum,
           costPriceNum, lowStockThresh, raw.material || null,
         ]
       );
@@ -601,6 +640,7 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
     ).catch(() => ({ rows: [] }));
     if (refRes.rows.length) {
       await client.query(`UPDATE src_product_variants SET is_available = FALSE, stock = 0, updated_at = NOW() WHERE id = $1`, [oldVar.id]);
+      await client.query(`UPDATE src_erp_inventory_items SET current_stock = 0, status = 'inactive', updated_at = NOW() WHERE variant_id = $1`, [oldVar.id]).catch(() => {});
     } else {
       await client.query(`DELETE FROM src_erp_inventory_items WHERE variant_id = $1`, [oldVar.id]).catch(() => {});
       await client.query(`DELETE FROM src_product_variants WHERE id = $1`, [oldVar.id]);
@@ -635,7 +675,7 @@ async function syncColourImages(client, {
          SET color_id = $1, color_name = $2, sort_order = COALESCE($3, sort_order),
              is_primary = COALESCE($4, is_primary)
          WHERE id = $5 AND product_id = $6`,
-        [col?.id || item.color_id || null, cName, item.sort_order ?? i, item.is_primary ?? null, item.id, productId]
+        [col?.id || (cName ? item.color_id || null : null), cName, item.sort_order ?? item.display_order ?? i, item.is_primary ?? null, item.id, productId]
       );
     }
   }
@@ -717,15 +757,17 @@ function buildProductVariantBundle(product, imagesRows = [], variantsRows = [], 
   // Build normalized colour entries from src_product_colours OR distinct variant colours
   const colorMap = new Map();
   for (const c of colourRows) {
-    const key = String(c.color_name || '').trim().toLowerCase();
+    const cleanName = String(c.color_name || '').trim();
+    const key = cleanName.toLowerCase();
     if (!key) continue;
     colorMap.set(key, {
       id: c.id,
-      color_name: c.color_name,
-      color_hex: c.color_hex || normalizeColourEntry(c.color_name).hex,
-      colour_family: c.colour_family || normalizeColourEntry(c.color_name).family,
+      color_name: cleanName,
+      color_hex: c.color_hex || normalizeColourEntry(cleanName).hex,
+      colour_family: c.colour_family || normalizeColourEntry(cleanName).family,
       sort_order: Number(c.sort_order || 0),
       is_available: c.is_available !== false,
+      is_default: Boolean(c.is_default),
     });
   }
   for (const v of sortedVariants) {
@@ -741,6 +783,7 @@ function buildProductVariantBundle(product, imagesRows = [], variantsRows = [], 
         colour_family: norm.family,
         sort_order: colorMap.size,
         is_available: true,
+        is_default: colorMap.size === 0,
       });
     }
   }
@@ -751,33 +794,43 @@ function buildProductVariantBundle(product, imagesRows = [], variantsRows = [], 
   const generalImages = [];
 
   for (const img of imagesRows) {
-    const cName = String(img.color_name || '').trim();
-    if (cName) {
-      const key = cName;
-      if (!imagesByColor[key]) imagesByColor[key] = [];
-      imagesByColor[key].push(img);
+    const rawCol = String(img.color_name || '').trim();
+    if (rawCol) {
+      const matchedCol = colorMap.get(rawCol.toLowerCase());
+      const canonKey = matchedCol ? matchedCol.color_name : rawCol;
+      if (!imagesByColor[canonKey]) imagesByColor[canonKey] = [];
+      imagesByColor[canonKey].push({ ...img, color_name: canonKey });
     } else {
       generalImages.push(img);
     }
   }
 
   const pickImageForColor = (cName, cId) => {
+    const clean = String(cName || '').trim().toLowerCase();
     const exact = imagesRows.find(img =>
       (cId && Number(img.color_id) === Number(cId)) ||
-      (cName && img.color_name && img.color_name.trim().toLowerCase() === cName.trim().toLowerCase())
+      (clean && img.color_name && img.color_name.trim().toLowerCase() === clean)
     );
     return exact?.image_url || imagesRows[0]?.image_url || product.primary_image || null;
   };
 
+  const singleColorFallback = colorMap.size === 1 ? Array.from(colorMap.values())[0] : null;
   const enrichedVariants = sortedVariants.map(v => {
     const pricing = resolveVariantPricing(product, v);
-    const cName = v.color || null;
+    const trimmedCol = String(v.color || '').trim() || (singleColorFallback ? singleColorFallback.color_name : '');
+    const cName = trimmedCol || null;
     const colMeta = cName ? colorMap.get(cName.toLowerCase()) : null;
+    const rawMrp = v.mrp !== null && v.mrp !== undefined && Number(v.mrp) > 0 ? Number(v.mrp) : null;
+    const rawSelling = v.selling_price !== null && v.selling_price !== undefined && Number(v.selling_price) > 0 ? Number(v.selling_price) : null;
     return {
       ...v,
+      size: String(v.size || '').trim(),
       color: cName,
       color_id: v.color_id || colMeta?.id || null,
       color_hex: v.color_hex || colMeta?.color_hex || (cName ? normalizeColourEntry(cName).hex : product.hex_colour || null),
+      raw_mrp: rawMrp,
+      raw_selling_price: rawSelling,
+      has_custom_price: Boolean(rawMrp || rawSelling),
       mrp: pricing.mrp,
       selling_price: pricing.selling_price,
       variant_price: pricing.selling_price,
@@ -794,6 +847,7 @@ function buildProductVariantBundle(product, imagesRows = [], variantsRows = [], 
     );
     const colVars = enrichedVariants.filter(v => String(v.color || '').trim().toLowerCase() === cKeyLower);
     const totalStock = colVars.reduce((s, v) => s + (v.is_available !== false ? Number(v.stock || 0) : 0), 0);
+    const inStockSizes = colVars.filter(v => v.is_available !== false && Number(v.stock || 0) > 0).map(v => v.size);
     return {
       ...col,
       images: colImages.length ? colImages : generalImages,
@@ -801,14 +855,48 @@ function buildProductVariantBundle(product, imagesRows = [], variantsRows = [], 
       primary_image: (colImages[0] || generalImages[0] || imagesRows[0])?.image_url || null,
       variants: colVars,
       sizes: colVars.map(v => v.size),
+      in_stock_sizes: inStockSizes,
+      in_stock_sizes_count: inStockSizes.length,
+      total_sizes_count: colVars.length,
       total_stock: totalStock,
       in_stock: totalStock > 0,
     };
   });
 
+  // Cross-colour per-size summary (e.g. "M: 3/4 colours remaining", "L: 1/4 colour remaining", "XL: 0 stock everywhere")
+  const sizeGroupMap = new Map();
+  for (const v of enrichedVariants) {
+    const szKey = String(v.size || '').trim().toUpperCase();
+    if (!szKey) continue;
+    if (!sizeGroupMap.has(szKey)) {
+      sizeGroupMap.set(szKey, {
+        size: v.size,
+        total_stock: 0,
+        in_stock: false,
+        total_variants_count: 0,
+        in_stock_variants_count: 0,
+        in_stock_colours: [],
+        out_of_stock_colours: [],
+      });
+    }
+    const g = sizeGroupMap.get(szKey);
+    const stk = v.is_available !== false ? Number(v.stock || 0) : 0;
+    const avail = v.is_available !== false && stk > 0;
+    g.total_variants_count += 1;
+    g.total_stock += stk;
+    if (avail) {
+      g.in_stock = true;
+      g.in_stock_variants_count += 1;
+      if (v.color && !g.in_stock_colours.includes(v.color)) g.in_stock_colours.push(v.color);
+    } else if (v.color && !g.out_of_stock_colours.includes(v.color)) {
+      g.out_of_stock_colours.push(v.color);
+    }
+  }
+
   return {
     colours,
     variants: enrichedVariants,
+    size_summary: Array.from(sizeGroupMap.values()),
     images_by_color: imagesByColor,
     general_images: generalImages,
     fallback_colour: fallbackColorName,

@@ -271,8 +271,8 @@ export default function AdminProducts() {
             stock: v.stock ?? 0,
             sku: v.sku || '',
             barcode: v.barcode || '',
-            mrp: v.mrp ?? '',
-            selling_price: v.selling_price ?? '',
+            mrp: v.raw_mrp ?? '',
+            selling_price: v.raw_selling_price ?? '',
             extra_price: v.extra_price ?? 0,
             weight_grams: v.weight_grams ?? '',
             is_available: v.is_available !== false,
@@ -328,41 +328,86 @@ export default function AdminProducts() {
     setNewImageColours(prev => prev.filter((_, i) => i !== idx));
   };
 
-  // Colour & Colour×Size Matrix Helpers
+  // Colour & Colour×Size Matrix Helpers (live bidirectional sync)
   const addOrToggleColour = (name, hex = '#111827', extra = {}) => {
     const clean = String(name || '').trim();
     if (!clean) return;
-    setColours(prev => {
-      const existsIdx = prev.findIndex(c => c.color_name.toLowerCase() === clean.toLowerCase());
-      if (existsIdx >= 0) {
-        return prev.filter((_, idx) => idx !== existsIdx);
+    const cleanLower = clean.toLowerCase();
+    const existsIdx = colours.findIndex(c => c.color_name.toLowerCase() === cleanLower);
+
+    if (existsIdx >= 0) {
+      // Remove colour & its variants cleanly; preserve uncoloured base row if it was the last colour
+      const remainingColours = colours.filter((_, idx) => idx !== existsIdx);
+      setColours(remainingColours);
+      setNewImageColours(prev => prev.map(cn => (cn || '').toLowerCase() === cleanLower ? '' : cn));
+      setExistingImages(prev => prev.map(img => (img.color_name || '').toLowerCase() === cleanLower ? { ...img, color_name: '', color_hex: '' } : img));
+      if (variantColourFilter.toLowerCase() === cleanLower) setVariantColourFilter('All');
+      if (activeImageColour.toLowerCase() === cleanLower) setActiveImageColour('All');
+      setSizes(prev => {
+        const filtered = prev.filter(s => String(s.color || '').trim().toLowerCase() !== cleanLower);
+        if (filtered.length > 0) return filtered;
+        // Fallback: keep sizes uncoloured if the last colour was removed so product isn't left empty
+        return prev.map(s => ({ ...s, color: '', color_hex: '', color_id: undefined }));
+      });
+      return;
+    }
+
+    const defaultSizesForColour = sizes.length
+      ? [...new Set(sizes.map(s => s.size).filter(Boolean))]
+      : presetSizesForSystem(form.size_system).slice(1, 5);
+    const chosenSizes = defaultSizesForColour.length ? defaultSizesForColour : ['M', 'L', 'XL'];
+    const isFirstColour = colours.length === 0;
+    const colourHexVal = hex || '#111827';
+
+    setColours(prev => [
+      ...prev,
+      {
+        color_name: clean,
+        color_hex: colourHexVal,
+        color_family: extra.family || '',
+        color_temp: extra.temp || '',
+        is_default: isFirstColour,
+        selected_sizes: chosenSizes,
+      },
+    ]);
+
+    setSizes(prev => {
+      // If converting a legacy uncoloured product into its first colour, attach existing uncoloured rows cleanly (preserves barcodes & stock)
+      if (isFirstColour && prev.length > 0 && prev.every(s => !String(s.color || '').trim())) {
+        return prev.map(s => ({ ...s, color: clean, color_hex: colourHexVal }));
       }
-      const defaultSizesForColour = sizes.length
-        ? [...new Set(sizes.map(s => s.size).filter(Boolean))]
-        : presetSizesForSystem(form.size_system).slice(1, 5);
-      return [
-        ...prev,
-        {
-          color_name: clean,
-          color_hex: hex || '#111827',
-          color_family: extra.family || '',
-          color_temp: extra.temp || '',
-          is_default: prev.length === 0,
-          selected_sizes: defaultSizesForColour.length ? defaultSizesForColour : ['M', 'L', 'XL'],
-        },
-      ];
+      const existingKeys = new Set(
+        prev.map(s => `${String(s.color || '').trim().toLowerCase()}::${String(s.size || '').trim().toUpperCase()}`)
+      );
+      const additions = chosenSizes
+        .filter(sz => !existingKeys.has(`${cleanLower}::${String(sz).trim().toUpperCase()}`))
+        .map(sz => defaultVariant(sz, 10, clean, colourHexVal));
+      return [...prev, ...additions];
     });
   };
 
   const toggleSizeForColour = (colourName, sizeVal) => {
+    const cleanLower = String(colourName || '').trim().toLowerCase();
+    const cleanSizeUpper = String(sizeVal || '').trim().toUpperCase();
+    const colObj = colours.find(c => c.color_name.toLowerCase() === cleanLower);
+    const currentlyHas = (colObj?.selected_sizes || []).some(s => String(s).toUpperCase() === cleanSizeUpper);
+
     setColours(prev => prev.map(c => {
-      if (c.color_name.toLowerCase() !== colourName.toLowerCase()) return c;
-      const has = (c.selected_sizes || []).includes(sizeVal);
-      const nextSizes = has
-        ? c.selected_sizes.filter(s => s !== sizeVal)
+      if (c.color_name.toLowerCase() !== cleanLower) return c;
+      const nextSizes = currentlyHas
+        ? (c.selected_sizes || []).filter(s => String(s).toUpperCase() !== cleanSizeUpper)
         : [...(c.selected_sizes || []), sizeVal];
       return { ...c, selected_sizes: nextSizes };
     }));
+
+    setSizes(prev => {
+      if (currentlyHas) {
+        return prev.filter(v => !(String(v.color || '').trim().toLowerCase() === cleanLower && String(v.size || '').trim().toUpperCase() === cleanSizeUpper));
+      }
+      const existsInTable = prev.some(v => String(v.color || '').trim().toLowerCase() === cleanLower && String(v.size || '').trim().toUpperCase() === cleanSizeUpper);
+      if (existsInTable) return prev;
+      return [...prev, defaultVariant(sizeVal, 10, colObj?.color_name || colourName, colObj?.color_hex || '')];
+    });
   };
 
   const generateColourSizeMatrix = () => {
@@ -380,9 +425,7 @@ export default function AdminProducts() {
 
     const nextRows = [];
     colours.forEach((c, cIdx) => {
-      const cSizes = (c.selected_sizes && c.selected_sizes.length)
-        ? c.selected_sizes
-        : presetSizesForSystem(form.size_system).slice(1, 5);
+      const cSizes = Array.isArray(c.selected_sizes) ? c.selected_sizes : [];
       cSizes.forEach(sz => {
         const key = `${c.color_name.toLowerCase()}::${String(sz).toUpperCase()}`;
         const prev = existingByKey.get(key) || (cIdx === 0 ? uncolouredBySize.get(String(sz).toUpperCase()) : null);
@@ -399,9 +442,9 @@ export default function AdminProducts() {
       });
     });
 
-    if (!nextRows.length) return toast.error('Select at least one size for your colours');
+    if (!nextRows.length) return toast.error('Select at least one size on at least one colour');
     setSizes(nextRows);
-    toast.success(`Generated ${nextRows.length} Colour × Size variant(s) while preserving existing barcodes`);
+    toast.success(`Synced ${nextRows.length} Colour × Size variant(s) while preserving existing barcodes`);
   };
 
   const checkBarcodesInModal = async () => {
@@ -483,6 +526,13 @@ export default function AdminProducts() {
     if (used.has(next.toUpperCase())) return toast.error(`Size ${next} is already in the list${activeColour ? ` for ${activeColour}` : ''}`);
     const matchedHex = colours.find(c => c.color_name === activeColour)?.color_hex || '';
     setSizes(prev => [...prev, defaultVariant(next, 10, activeColour, matchedHex)]);
+    if (activeColour) {
+      setColours(prev => prev.map(c =>
+        c.color_name.toLowerCase() === activeColour.toLowerCase() && !(c.selected_sizes || []).some(s => String(s).toUpperCase() === next.toUpperCase())
+          ? { ...c, selected_sizes: [...(c.selected_sizes || []), next] }
+          : c
+      ));
+    }
     if (candidate) setCustomNewSize('');
   };
 
@@ -496,20 +546,35 @@ export default function AdminProducts() {
       size_template_id: String(tpl.id),
       size_guide_id: tpl.default_guide_id ? String(tpl.default_guide_id) : prev.size_guide_id,
     }));
-    const existingMap = new Map(sizes.map(s => [String(s.size).toUpperCase(), s]));
-    const nextSizes = (tpl.sizes || []).map(sz => existingMap.get(String(sz).toUpperCase()) || defaultVariant(sz, 10));
-    setSizes(nextSizes.length ? nextSizes : [defaultVariant('M', 10)]);
+    const tplSizes = Array.isArray(tpl.sizes) && tpl.sizes.length ? tpl.sizes : ['M'];
+    if (colours.length > 0) {
+      const existingByKey = new Map(sizes.map(s => [`${String(s.color || '').trim().toLowerCase()}::${String(s.size).trim().toUpperCase()}`, s]));
+      const nextRows = [];
+      colours.forEach(c => {
+        tplSizes.forEach(sz => {
+          const prev = existingByKey.get(`${c.color_name.toLowerCase()}::${String(sz).toUpperCase()}`);
+          nextRows.push(prev ? { ...prev, color: c.color_name, color_hex: c.color_hex, size: sz } : defaultVariant(sz, 10, c.color_name, c.color_hex));
+        });
+      });
+      setColours(prev => prev.map(c => ({ ...c, selected_sizes: [...tplSizes] })));
+      setSizes(nextRows.length ? nextRows : [defaultVariant('M', 10)]);
+    } else {
+      const existingMap = new Map(sizes.map(s => [String(s.size).toUpperCase(), s]));
+      const nextSizes = tplSizes.map(sz => existingMap.get(String(sz).toUpperCase()) || defaultVariant(sz, 10));
+      setSizes(nextSizes.length ? nextSizes : [defaultVariant('M', 10)]);
+    }
     toast.success(`Applied template: ${tpl.name}`);
   };
 
   const duplicateRowConfig = (rowIdx) => {
     const src = sizes[rowIdx];
     if (!src) return;
-    const suffix = prompt(`Enter new size label to duplicate ${src.size}'s stock, price & specs into:`, '');
+    const suffix = prompt(`Enter new size label to duplicate ${src.color ? `${src.color} / ` : ''}${src.size}'s stock, price & specs into:`, '');
     if (!suffix || !suffix.trim()) return;
     const clean = suffix.trim();
-    if (sizes.some(s => String(s.size).toUpperCase() === clean.toUpperCase())) {
-      return toast.error(`Size ${clean} already exists`);
+    const srcColLower = String(src.color || '').trim().toLowerCase();
+    if (sizes.some(s => String(s.color || '').trim().toLowerCase() === srcColLower && String(s.size).toUpperCase() === clean.toUpperCase())) {
+      return toast.error(`Size ${clean} already exists${src.color ? ` for ${src.color}` : ''}`);
     }
     setSizes(prev => [
       ...prev,
@@ -522,7 +587,14 @@ export default function AdminProducts() {
         measurements: { ...(src.measurements || {}) },
       },
     ]);
-    toast.success(`Duplicated size configuration into ${clean}`);
+    if (src.color) {
+      setColours(prev => prev.map(c =>
+        c.color_name.toLowerCase() === srcColLower && !(c.selected_sizes || []).includes(clean)
+          ? { ...c, selected_sizes: [...(c.selected_sizes || []), clean] }
+          : c
+      ));
+    }
+    toast.success(`Duplicated size configuration into ${src.color ? `${src.color} / ` : ''}${clean}`);
   };
 
   const saveCurrentAsTemplate = async () => {
@@ -564,6 +636,15 @@ export default function AdminProducts() {
     if (!editProduct && !images.length) return toast.error('Please add at least one image');
     if (totalImgs === 0) return toast.error('Product must have at least one image');
     if (!sizes.length) return toast.error('Please add at least one size');
+    // Check for duplicate (colour, size) combinations before saving
+    const seenPairs = new Set();
+    for (const s of sizes) {
+      const pairKey = `${String(s.color || '').trim().toLowerCase()}::${String(s.size || '').trim().toUpperCase()}`;
+      if (seenPairs.has(pairKey)) {
+        return toast.error(`Duplicate variant row found: ${s.color ? `${s.color} / ` : ''}${s.size}. Each Colour × Size row must be unique.`);
+      }
+      seenPairs.add(pairKey);
+    }
     setSaving(true);
     try {
       const fd = new FormData();
@@ -579,6 +660,7 @@ export default function AdminProducts() {
           color_name: cName || null,
           color_hex: matched?.color_hex || null,
           is_primary: existingImages.length === 0 && idx === primaryIdx,
+          sort_order: existingImages.length + idx,
           display_order: existingImages.length + idx,
         };
       });
@@ -589,21 +671,20 @@ export default function AdminProducts() {
           color_name: img.color_name || null,
           color_hex: img.color_hex || (img.color_name ? colourLookup.get(img.color_name.toLowerCase())?.color_hex : null) || null,
           is_primary: Boolean(img.is_primary),
+          sort_order: idx,
           display_order: idx,
         }))));
       }
-      if (colours.length > 0) {
-        fd.append('colours', JSON.stringify(colours.map((c, idx) => ({
-          id: c.id || undefined,
-          color_name: c.color_name,
-          color_hex: c.color_hex,
-          color_family: c.color_family || undefined,
-          color_temp: c.color_temp || undefined,
-          is_default: Boolean(c.is_default),
-          sort_order: idx,
-          selected_sizes: c.selected_sizes || [],
-        }))));
-      }
+      fd.append('colours', JSON.stringify(colours.map((c, idx) => ({
+        id: c.id || undefined,
+        color_name: c.color_name,
+        color_hex: c.color_hex,
+        color_family: c.color_family || undefined,
+        color_temp: c.color_temp || undefined,
+        is_default: Boolean(c.is_default),
+        sort_order: idx,
+        selected_sizes: c.selected_sizes || [],
+      }))));
       const cleanSizes = sizes.map((s, idx) => ({
         id: s.id || undefined,
         color: s.color ? String(s.color).trim() : '',
@@ -1243,6 +1324,69 @@ export default function AdminProducts() {
               </div>
             )}
 
+            {/* Live Per-Colour & Per-Size Stock Distribution Matrix */}
+            {sizes.length > 0 && (() => {
+              const byColour = new Map();
+              const bySize = new Map();
+              for (const s of sizes) {
+                const stk = s.is_available !== false ? Math.max(0, Number(s.stock || 0)) : 0;
+                const cName = (s.color || '').trim() || 'Default';
+                if (!byColour.has(cName)) byColour.set(cName, { total: 0, inStockSizes: 0, hex: s.color_hex || '#111827' });
+                const cg = byColour.get(cName);
+                cg.total += stk;
+                if (stk > 0) cg.inStockSizes += 1;
+
+                const szKey = String(s.size || '').trim();
+                if (!bySize.has(szKey)) bySize.set(szKey, { total: 0, inStockCount: 0, totalCount: 0 });
+                const sg = bySize.get(szKey);
+                sg.total += stk;
+                sg.totalCount += 1;
+                if (stk > 0) sg.inStockCount += 1;
+              }
+              return (
+                <div style={{ marginBottom: 10, padding: '8px 10px', background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {colours.length > 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 11 }}>
+                      <strong style={{ color: '#4b5563' }}>By Colour:</strong>
+                      {Array.from(byColour.entries()).map(([cn, info]) => (
+                        <button
+                          key={cn}
+                          type="button"
+                          onClick={() => setVariantColourFilter(variantColourFilter === cn ? 'All' : cn)}
+                          style={{
+                            display: 'inline-flex', alignItems: 'center', gap: 5,
+                            padding: '2px 8px', borderRadius: 999, cursor: 'pointer', fontWeight: 600,
+                            border: variantColourFilter === cn ? '1.5px solid #111827' : '1px solid #e5e7eb',
+                            background: info.total > 0 ? '#f0fdf4' : '#fef2f2',
+                            color: info.total > 0 ? '#166534' : '#b91c1c',
+                          }}
+                        >
+                          <span style={{ width: 8, height: 8, borderRadius: '50%', background: info.hex, border: '1px solid rgba(0,0,0,0.2)' }} />
+                          {cn}: {info.total} pcs
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 11 }}>
+                    <strong style={{ color: '#4b5563' }}>By Size:</strong>
+                    {Array.from(bySize.entries()).map(([sz, info]) => (
+                      <span
+                        key={sz}
+                        style={{
+                          padding: '2px 8px', borderRadius: 6, fontWeight: 600,
+                          background: info.total <= 0 ? '#fef2f2' : info.inStockCount < info.totalCount ? '#fffbeb' : '#f0fdf4',
+                          color: info.total <= 0 ? '#b91c1c' : info.inStockCount < info.totalCount ? '#92400e' : '#166534',
+                          border: `1px solid ${info.total <= 0 ? '#fecaca' : info.inStockCount < info.totalCount ? '#fde68a' : '#bbf7d0'}`,
+                        }}
+                      >
+                        {sz}: {info.total <= 0 ? 'Out of Stock (0)' : colours.length > 0 ? `${info.inStockCount}/${info.totalCount} colours (${info.total})` : `${info.total} pcs`}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Variant Table */}
             <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10, background: '#fff' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
@@ -1400,14 +1544,24 @@ export default function AdminProducts() {
                               >
                                 <Copy size={12} />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setSizes(prev => prev.filter((_, idx) => idx !== i))}
-                                title="Remove size"
-                                style={{ padding: 4, borderRadius: 6, border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer', display: 'flex' }}
-                              >
-                                <X size={13} />
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const rem = sizes[i];
+                                    setSizes(prev => prev.filter((_, idx) => idx !== i));
+                                    if (rem?.color) {
+                                      setColours(prev => prev.map(c =>
+                                        c.color_name.toLowerCase() === String(rem.color).trim().toLowerCase()
+                                          ? { ...c, selected_sizes: (c.selected_sizes || []).filter(sz => String(sz).toUpperCase() !== String(rem.size).toUpperCase()) }
+                                          : c
+                                      ));
+                                    }
+                                  }}
+                                  title="Remove size"
+                                  style={{ padding: 4, borderRadius: 6, border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer', display: 'flex' }}
+                                >
+                                  <X size={13} />
+                                </button>
                             </div>
                           </td>
                         </tr>
@@ -1558,6 +1712,16 @@ export default function AdminProducts() {
                           {p.total_stock !== undefined && (
                             <span style={{ fontSize: 10, fontWeight: 600, color: Number(p.total_stock) > 0 ? '#15803d' : '#dc2626', background: Number(p.total_stock) > 0 ? '#f0fdf4' : '#fef2f2', padding: '1px 5px', borderRadius: 4 }}>
                               {Number(p.total_stock)} in stock
+                            </span>
+                          )}
+                          {Number(p.colour_count) > 0 && (
+                            <span style={{ fontSize: 10, fontWeight: 600, color: '#92400e', background: '#fef3c7', padding: '1px 5px', borderRadius: 4 }}>
+                              {p.colour_count} colour{Number(p.colour_count) > 1 ? 's' : ''}
+                            </span>
+                          )}
+                          {Number(p.variant_count) > 0 && (
+                            <span style={{ fontSize: 10, color: '#6b7280' }}>
+                              {p.in_stock_variants ?? 0}/{p.variant_count} avail
                             </span>
                           )}
                         </div>

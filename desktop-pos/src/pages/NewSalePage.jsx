@@ -113,13 +113,58 @@ export default function NewSalePage({
     }
     const cols = variantPickerProduct.colours || [];
     if (cols.length > 0) {
-      const def = cols.find((c) => c.is_default) || cols[0];
+      const def = cols.find((c) => c.is_default && c.in_stock) || cols.find((c) => c.in_stock) || cols.find((c) => c.is_default) || cols[0];
       setPickerColour(def?.color_name || '');
     } else {
-      const firstCol = (variantPickerProduct.variants || []).find((v) => v.color)?.color || '';
+      const vars = variantPickerProduct.variants || [];
+      const firstCol = vars.find((v) => v.color && Number(v.stock || 0) > 0)?.color || vars.find((v) => v.color)?.color || '';
       setPickerColour(firstCol);
     }
   }, [variantPickerProduct]);
+
+  // Keep POS cart items synchronized with live catalog stock & variant availability
+  useEffect(() => {
+    if (!Array.isArray(products) || !products.length) return;
+    setCart((prev) => {
+      if (!prev.length) return prev;
+      let changed = false;
+      const next = prev.map((item) => {
+        const prod = products.find((p) => Number(p.id) === Number(item.product_id));
+        if (!prod) return item;
+        const freshVar = (prod.variants || []).find((v) => Number(v.id) === Number(item.variant_id));
+        const freshAvailVars = (prod.variants || []).map((v) => ({
+          id: v.id,
+          size: v.size,
+          color: v.color || prod.primary_colour || prod.primary_color || '',
+          color_hex: v.color_hex || '',
+          sku: v.sku || prod.sku,
+          barcode: v.barcode || prod.barcode,
+          image_url: v.image_url || prod.images?.[0] || '',
+          stock: Number(v.stock || 0),
+          is_available: v.is_available !== false,
+          unit_price: resolveItemUnitPrice(prod, v),
+        }));
+        const nextMax = freshVar ? Number(freshVar.stock || 0) : item.max_stock;
+        const nextPrice = freshVar ? resolveItemUnitPrice(prod, freshVar) : item.unit_price;
+        if (
+          nextMax !== item.max_stock ||
+          nextPrice !== item.unit_price ||
+          freshAvailVars.length !== (item.available_variants || []).length
+        ) {
+          changed = true;
+          return {
+            ...item,
+            max_stock: nextMax,
+            unit_price: nextPrice,
+            qty: nextMax > 0 ? Math.min(item.qty, nextMax) : item.qty,
+            available_variants: freshAvailVars,
+          };
+        }
+        return item;
+      });
+      return changed ? next : prev;
+    });
+  }, [products]);
   const [submitting, setSubmitting] = useState(false);
   const [lastSaleResult, setLastSaleResult] = useState(null);
   const [showHoldsModal, setShowHoldsModal] = useState(false);
@@ -150,19 +195,23 @@ export default function NewSalePage({
       }
       if (selectedSizeFilter) {
         const hasSize = (p.variants || []).some(
-          (v) => String(v.size || '').toLowerCase() === selectedSizeFilter.toLowerCase() && Number(v.stock || 0) > 0
+          (v) => String(v.size || '').trim().toLowerCase() === selectedSizeFilter.toLowerCase() && v.is_available !== false && Number(v.stock || 0) > 0
         );
         if (!hasSize) return false;
       }
       if (!q) return true;
       const inProduct =
         (p.title || '').toLowerCase().includes(q) ||
+        (p.product_code || '').toLowerCase().includes(q) ||
         (p.sku || '').toLowerCase().includes(q) ||
         (p.barcode || '').toLowerCase().includes(q) ||
         (p.category || '').toLowerCase().includes(q);
       if (inProduct) return true;
       return (p.variants || []).some(
-        (v) => (v.sku || '').toLowerCase().includes(q) || (v.barcode || '').toLowerCase().includes(q)
+        (v) =>
+          (v.sku || '').toLowerCase().includes(q) ||
+          (v.barcode || '').toLowerCase().includes(q) ||
+          (v.color || '').toLowerCase().includes(q)
       );
     });
   }, [products, selectedCategory, selectedSizeFilter, searchQuery]);
@@ -1696,27 +1745,35 @@ export default function NewSalePage({
 
       {/* Variant Colour & Size Picker Modal */}
       {variantPickerProduct && (() => {
+        const pickerVars = variantPickerProduct.variants || [];
         const pickerColours = (variantPickerProduct.colours?.length
           ? variantPickerProduct.colours
           : Array.from(
               new Map(
-                (variantPickerProduct.variants || [])
+                pickerVars
                   .filter((v) => v.color)
-                  .map((v) => [v.color.toLowerCase(), { color_name: v.color, color_hex: v.color_hex || '#111827' }])
+                  .map((v) => {
+                    const cn = String(v.color).trim();
+                    const cVars = pickerVars.filter((x) => String(x.color || '').trim().toLowerCase() === cn.toLowerCase());
+                    const tot = cVars.reduce((s, x) => s + (x.is_available !== false ? Number(x.stock || 0) : 0), 0);
+                    return [cn.toLowerCase(), { color_name: cn, color_hex: v.color_hex || '#111827', total_stock: tot, in_stock: tot > 0 }];
+                  })
               ).values()
             ));
+        const activeColourEntry = pickerColours.find((c) => c.color_name.toLowerCase() === (pickerColour || '').toLowerCase());
         const activeColourImg =
+          activeColourEntry?.primary_image ||
           (pickerColour && variantPickerProduct.images_by_color?.[pickerColour]?.[0]?.image_url) ||
-          (pickerColour && variantPickerProduct.colours?.find((c) => c.color_name === pickerColour)?.thumbnail_url) ||
           variantPickerProduct.images?.[0] ||
           variantPickerProduct.thumbnail_url ||
           '';
-        const visiblePickerVariants = (variantPickerProduct.variants || []).filter((v) =>
-          !pickerColour || !pickerColours.length ? true : (v.color || '').toLowerCase() === pickerColour.toLowerCase()
+        const visiblePickerVariants = pickerVars.filter((v) =>
+          !pickerColour || !pickerColours.length ? true : String(v.color || '').trim().toLowerCase() === pickerColour.trim().toLowerCase()
         );
+        const allSizeKeys = Array.from(new Set(pickerVars.map((v) => String(v.size || '').trim()).filter(Boolean)));
         return (
           <div className="modal-backdrop" onClick={() => setVariantPickerProduct(null)}>
-            <div className="modal-panel" style={{ width: 580, padding: 20 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-panel" style={{ width: 620, padding: 20 }} onClick={(e) => e.stopPropagation()}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   {activeColourImg && (
@@ -1741,11 +1798,17 @@ export default function NewSalePage({
               {pickerColours.length > 0 && (
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>
-                    Select Colour
+                    Select Colour ({pickerColours.filter((c) => (c.total_stock ?? 0) > 0 || c.in_stock).length}/{pickerColours.length} in stock)
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {pickerColours.map((c) => {
                       const active = c.color_name.toLowerCase() === (pickerColour || '').toLowerCase();
+                      const colStock = c.total_stock !== undefined
+                        ? Number(c.total_stock)
+                        : pickerVars
+                            .filter((v) => String(v.color || '').trim().toLowerCase() === c.color_name.toLowerCase() && v.is_available !== false)
+                            .reduce((s, v) => s + Number(v.stock || 0), 0);
+                      const isColOut = colStock <= 0;
                       return (
                         <button
                           key={c.color_name}
@@ -1760,13 +1823,15 @@ export default function NewSalePage({
                             fontSize: 12,
                             fontWeight: 700,
                             cursor: 'pointer',
+                            opacity: isColOut && !active ? 0.55 : 1,
                             border: active ? '2px solid #0F172A' : '1px solid var(--border-color)',
-                            background: active ? '#0F172A' : 'var(--bg-card)',
-                            color: active ? '#fff' : 'var(--text-primary)',
+                            background: active ? '#0F172A' : isColOut ? 'var(--bg-subtle)' : 'var(--bg-card)',
+                            color: active ? '#fff' : isColOut ? 'var(--text-muted)' : 'var(--text-primary)',
                           }}
                         >
                           <span style={{ width: 12, height: 12, borderRadius: '50%', background: c.color_hex || '#111827', border: '1px solid rgba(0,0,0,0.2)' }} />
-                          {c.color_name}
+                          <span>{c.color_name}</span>
+                          <span style={{ fontSize: 10.5, opacity: 0.85 }}>({colStock > 0 ? colStock : 'Out'})</span>
                         </button>
                       );
                     })}
@@ -1775,10 +1840,64 @@ export default function NewSalePage({
               )}
 
               <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>
-                Select Size ({visiblePickerVariants.length})
+                Select Size ({pickerColours.length > 0 ? allSizeKeys.length : visiblePickerVariants.length})
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(118px, 1fr))', gap: 10 }}>
-                {visiblePickerVariants.map((v) => {
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(126px, 1fr))', gap: 10 }}>
+                {(pickerColours.length > 0 ? allSizeKeys.map((sz) => {
+                  const v = visiblePickerVariants.find((x) => String(x.size || '').trim().toUpperCase() === sz.toUpperCase()) || null;
+                  const otherAvail = pickerVars.filter(
+                    (x) =>
+                      String(x.size || '').trim().toUpperCase() === sz.toUpperCase() &&
+                      x.is_available !== false &&
+                      Number(x.stock || 0) > 0 &&
+                      String(x.color || '').trim().toLowerCase() !== (pickerColour || '').trim().toLowerCase()
+                  );
+                  const availHere = Boolean(v && Number(v.stock || 0) > 0 && v.is_available !== false);
+                  const canSwitchColour = !availHere && otherAvail.length > 0;
+                  const displayVar = v || otherAvail[0] || pickerVars.find((x) => String(x.size || '').trim().toUpperCase() === sz.toUpperCase());
+                  return (
+                    <button
+                      key={v?.id || `sz-${sz}`}
+                      type="button"
+                      disabled={!availHere && !canSwitchColour}
+                      onClick={() => {
+                        if (availHere && v) addVariantToCart(variantPickerProduct, v);
+                        else if (canSwitchColour && otherAvail[0]) setPickerColour(otherAvail[0].color);
+                      }}
+                      style={{
+                        padding: 10,
+                        borderRadius: 8,
+                        border: canSwitchColour ? '1.5px dashed #D97706' : '1px solid var(--border-color)',
+                        background: availHere ? 'var(--bg-card)' : canSwitchColour ? '#FFFBEB' : 'var(--bg-subtle)',
+                        cursor: (availHere || canSwitchColour) ? 'pointer' : 'not-allowed',
+                        opacity: (availHere || canSwitchColour) ? 1 : 0.45,
+                        textAlign: 'center',
+                      }}
+                    >
+                      <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>{sz}</div>
+                      {availHere && v ? (
+                        <>
+                          {v.color && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{v.color}</div>}
+                          {v.sku && <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'monospace', marginTop: 2 }}>{v.sku}</div>}
+                          <div style={{ fontSize: 12, fontWeight: 700, marginTop: 4 }}>{formatINR(resolveItemUnitPrice(variantPickerProduct, v))}</div>
+                          <div style={{ fontSize: 11, fontWeight: 600, color: '#16A34A', marginTop: 2 }}>{v.stock} in stock</div>
+                        </>
+                      ) : canSwitchColour ? (
+                        <>
+                          <div style={{ fontSize: 10.5, fontWeight: 700, color: '#B45309', marginTop: 3 }}>Out in {pickerColour}</div>
+                          <div style={{ fontSize: 10.5, fontWeight: 600, color: '#92400E', marginTop: 2 }}>
+                            {otherAvail.length === 1 ? `Switch -> ${otherAvail[0].color} (${otherAvail[0].stock})` : `${otherAvail.length} other colours`}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          {displayVar?.sku && <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'monospace', marginTop: 2 }}>{displayVar.sku}</div>}
+                          <div style={{ fontSize: 11, fontWeight: 600, color: '#DC2626', marginTop: 4 }}>Out of Stock (All)</div>
+                        </>
+                      )}
+                    </button>
+                  );
+                }) : visiblePickerVariants.map((v) => {
                   const avail = Number(v.stock || 0) > 0 && v.is_available !== false;
                   return (
                     <button
@@ -1807,7 +1926,7 @@ export default function NewSalePage({
                       </div>
                     </button>
                   );
-                })}
+                }))}
               </div>
             </div>
           </div>

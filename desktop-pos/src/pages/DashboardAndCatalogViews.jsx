@@ -459,9 +459,13 @@ export function ProductsView({ products, onRefresh }) {
                     {(p.variants || []).map((v) => (
                       <span
                         key={v.id}
-                        className={`badge ${Number(v.stock) <= 0 ? 'badge-red' : Number(v.stock) <= 3 ? 'badge-amber' : 'badge-green'}`}
+                        className={`badge ${v.is_available === false || Number(v.stock) <= 0 ? 'badge-red' : Number(v.stock) <= 3 ? 'badge-amber' : 'badge-green'}`}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 3, opacity: v.is_available === false ? 0.55 : 1 }}
                       >
-                        {v.color ? `${v.color} ` : ''}{v.size}: {v.stock}
+                        {v.color && (
+                          <span style={{ width: 7, height: 7, borderRadius: '50%', background: v.color_hex || '#111827', border: '1px solid rgba(0,0,0,0.2)' }} />
+                        )}
+                        {v.color ? `${v.color} / ` : ''}{v.size}: {v.is_available === false ? 'Off' : v.stock}
                       </span>
                     ))}
                   </div>

@@ -11,6 +11,8 @@ const { getOrCreateTrackingLink, getTrackingUrl } = require('../services/orderTr
 const { sendInvoiceAutomatically } = require('../services/automaticInvoiceDelivery');
 const { adjustVariantStock, resolveVariantPricing } = require('../services/SizeManagementService');
 const realtime = require('../realtime');
+let invalidateCache = null;
+try { invalidateCache = require('../services/cacheService').invalidate; } catch {}
 
 async function resolveAuthoritativeOrderItems(client, rawItems = []) {
   const resolved = [];
@@ -363,8 +365,7 @@ const placeOrder = async (req, res) => {
     );
 
     await client.query('COMMIT');
-
-    // Broadcast live stock update & new online order to connected Desktop POS terminals and admins
+    if (invalidateCache) invalidateCache('products:*').catch(() => {});
     try {
       const io = realtime.get?.();
       if (io) {
@@ -545,8 +546,7 @@ const paytmCallback = async (req, res) => {
         await client.query(`INSERT INTO src_notifications (user_id, message, type) VALUES ($1,$2,'order') ON CONFLICT DO NOTHING`, [order.user_id, `Order #${order.order_id} placed successfully! Total: ₹${order.total}`]);
 
         await client.query('COMMIT');
-
-        // Broadcast live stock update & paid online order to connected Desktop POS terminals
+        if (invalidateCache) invalidateCache('products:*').catch(() => {});
         try {
           const io = realtime.get?.();
           if (io) {

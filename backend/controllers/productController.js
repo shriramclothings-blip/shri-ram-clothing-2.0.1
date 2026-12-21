@@ -3,6 +3,8 @@ const { cached, invalidate, CACHE } = require('../services/cacheService');
 const { getResolvedCategorySettings } = require('./homepageController');
 const { inferProductAttributes } = require('../services/ColourCompatibilityService');
 const { generateUniqueProductCode } = require('../utils/productCodeGenerator');
+let realtime = null;
+try { realtime = require('../realtime'); } catch {}
 const {
   COLOUR_PALETTE,
   sortVariants,
@@ -146,17 +148,28 @@ const getProducts = async (req, res) => {
           COALESCE(
             (SELECT json_agg(json_build_object(
               'id', pc.id,
-              'color_name', pc.color_name,
+              'color_name', TRIM(pc.color_name),
               'color_hex', pc.color_hex,
+              'is_default', COALESCE(pc.is_default, FALSE),
+              'total_stock', COALESCE((
+                SELECT SUM(sv.stock) FROM src_product_variants sv
+                WHERE sv.product_id = p.id AND COALESCE(sv.is_available,TRUE)=TRUE
+                  AND (sv.color_id = pc.id OR LOWER(TRIM(COALESCE(sv.color,''))) = LOWER(TRIM(pc.color_name)))
+              ), 0),
+              'in_stock', COALESCE((
+                SELECT SUM(sv.stock) FROM src_product_variants sv
+                WHERE sv.product_id = p.id AND COALESCE(sv.is_available,TRUE)=TRUE
+                  AND (sv.color_id = pc.id OR LOWER(TRIM(COALESCE(sv.color,''))) = LOWER(TRIM(pc.color_name)))
+              ), 0) > 0,
               'primary_image', COALESCE(
-                (SELECT img.image_url FROM src_product_images img WHERE img.product_id=p.id AND (img.color_id=pc.id OR LOWER(COALESCE(img.color_name,''))=LOWER(pc.color_name)) ORDER BY img.is_primary DESC, img.sort_order ASC LIMIT 1),
+                (SELECT img.image_url FROM src_product_images img WHERE img.product_id=p.id AND (img.color_id=pc.id OR LOWER(TRIM(COALESCE(img.color_name,'')))=LOWER(TRIM(pc.color_name))) ORDER BY img.is_primary DESC, img.sort_order ASC LIMIT 1),
                 (SELECT img2.image_url FROM src_product_images img2 WHERE img2.product_id=p.id ORDER BY img2.is_primary DESC, img2.sort_order ASC LIMIT 1)
               )
             ) ORDER BY pc.sort_order ASC, pc.id ASC)
              FROM src_product_colours pc WHERE pc.product_id=p.id AND COALESCE(pc.is_available,TRUE)=TRUE),
             '[]'::json
           ) as colour_swatches,
-          (SELECT COALESCE(SUM(stock),0) FROM src_product_variants WHERE product_id=p.id) as total_stock,
+          (SELECT COALESCE(SUM(stock),0) FROM src_product_variants WHERE product_id=p.id AND COALESCE(is_available,TRUE)=TRUE) as total_stock,
           (SELECT AVG(rating)::NUMERIC(3,1) FROM src_reviews WHERE product_id=p.id AND is_hidden=FALSE) as avg_rating,
           (SELECT COUNT(*) FROM src_reviews WHERE product_id=p.id AND is_hidden=FALSE) as review_count
          FROM src_products p
@@ -220,6 +233,7 @@ const getProduct = async (req, res) => {
       images_by_color: bundle.images_by_color,
       colours: bundle.colours,
       variants: bundle.variants,
+      size_summary: bundle.size_summary,
       reviews: reviews.rows,
       available_colours: resolvedAvailColours,
       colour_attributes: {
@@ -348,14 +362,16 @@ const createProduct = async (req, res) => {
   }
 };
 
-const ADMIN_ROLES = ['admin', 'super_admin', 'business_owner', 'store_admin', 'store_manager'];
+const ADMIN_ROLES = ['admin', 'super_admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager'];
 
 const updateProduct = async (req, res) => {
   const {
-    title, description, price, discount_percent, category_id, sizes, variants, colours, colors,
-    is_featured, is_trending, status, admin_message, gender,
+    title, description, price, mrp, selling_price, discount_percent, category_id, sizes, variants, colours, colors,
+    is_featured, is_trending, status, admin_message, gender, website_visible,
     size_system, size_template_id, size_guide_id, fit_type, custom_size_guide,
     image_meta, image_urls, existing_images, replace_images,
+    brand_id, supplier_id, manufacturer, purchase_price, gst_rate, hsn_code, barcode,
+    primary_colour, hex_colour, fabric, style, occasion, tags, attributes, specifications,
   } = req.body;
   const client = await pool.connect();
   try {
@@ -373,12 +389,32 @@ const updateProduct = async (req, res) => {
       return res.status(403).json({ message: 'Not authorized' });
     }
 
+    // Resolve price/mrp/discount coherently whether request came from Web Admin or Desktop POS
+    let effectivePrice = price !== undefined && price !== '' ? Number(price) : undefined;
+    let effectiveMrp = mrp !== undefined && mrp !== '' ? Number(mrp) : undefined;
+    let effectiveDisc = discount_percent !== undefined && discount_percent !== '' ? Number(discount_percent) : undefined;
+    const sellNum = selling_price !== undefined && selling_price !== '' ? Number(selling_price) : undefined;
+
+    if (sellNum !== undefined && Number.isFinite(sellNum) && sellNum > 0) {
+      const baseMrp = effectiveMrp || effectivePrice || sellNum;
+      effectiveMrp = Math.max(baseMrp, sellNum);
+      effectivePrice = effectiveMrp;
+      if (effectiveDisc === undefined) {
+        effectiveDisc = effectiveMrp > sellNum
+          ? Number((((effectiveMrp - sellNum) / effectiveMrp) * 100).toFixed(2))
+          : 0;
+      }
+    } else if (effectivePrice !== undefined && effectiveMrp === undefined && effectiveDisc !== undefined) {
+      effectiveMrp = effectivePrice;
+    }
+
     const fields = [], values = [];
     let idx = 1;
-    if (title)                           { fields.push(`title=$${idx++}`);             values.push(title); }
+    if (title !== undefined && String(title).trim()) { fields.push(`title=$${idx++}`); values.push(String(title).trim()); }
     if (description !== undefined)       { fields.push(`description=$${idx++}`);       values.push(description); }
-    if (price)                           { fields.push(`price=$${idx++}`);             values.push(price); }
-    if (discount_percent !== undefined)  { fields.push(`discount_percent=$${idx++}`);  values.push(discount_percent); }
+    if (effectivePrice !== undefined && !Number.isNaN(effectivePrice)) { fields.push(`price=$${idx++}`); values.push(effectivePrice); }
+    if (effectiveMrp !== undefined && !Number.isNaN(effectiveMrp))     { fields.push(`mrp=$${idx++}`);   values.push(effectiveMrp); }
+    if (effectiveDisc !== undefined && !Number.isNaN(effectiveDisc))   { fields.push(`discount_percent=$${idx++}`); values.push(effectiveDisc); }
     if (category_id !== undefined)       { fields.push(`category_id=$${idx++}`);       values.push(category_id || null); }
     if (gender !== undefined)            { fields.push(`gender=$${idx++}`);            values.push(gender); }
     if (size_system !== undefined)       { fields.push(`size_system=$${idx++}`);       values.push(size_system || null); }
@@ -390,13 +426,52 @@ const updateProduct = async (req, res) => {
       fields.push(`custom_size_guide=$${idx++}`);
       values.push(parsedCustom ? JSON.stringify(parsedCustom) : null);
     }
-    // Admin-only fields — available to all admin roles
+    if (brand_id !== undefined)          { fields.push(`brand_id=$${idx++}`);          values.push(brand_id ? Number(brand_id) : null); }
+    if (supplier_id !== undefined)       { fields.push(`supplier_id=$${idx++}`);       values.push(supplier_id ? Number(supplier_id) : null); }
+    if (manufacturer !== undefined)      { fields.push(`manufacturer=$${idx++}`);      values.push(manufacturer || null); }
+    if (purchase_price !== undefined && purchase_price !== '') { fields.push(`purchase_price=$${idx++}`); values.push(Number(purchase_price)); }
+    if (gst_rate !== undefined && gst_rate !== '')             { fields.push(`gst_rate=$${idx++}`);       values.push(Number(gst_rate)); }
+    if (hsn_code !== undefined)          { fields.push(`hsn_code=$${idx++}`);          values.push(hsn_code || null); }
+    if (barcode !== undefined)           { fields.push(`barcode=$${idx++}`);           values.push(barcode || null); }
+    if (primary_colour !== undefined)    { fields.push(`primary_colour=$${idx++}`);    values.push(primary_colour ? String(primary_colour).trim() : null); }
+    if (hex_colour !== undefined)        { fields.push(`hex_colour=$${idx++}`);        values.push(hex_colour || null); }
+    if (fabric !== undefined)            { fields.push(`fabric=$${idx++}`);            values.push(fabric || null); }
+    if (style !== undefined)             { fields.push(`style=$${idx++}`);             values.push(style || null); }
+    if (occasion !== undefined)          { fields.push(`occasion=$${idx++}`);          values.push(occasion || null); }
+    if (tags !== undefined) {
+      const parsedTags = parseJsonField(tags, []);
+      fields.push(`tags=$${idx++}`);
+      values.push(JSON.stringify(Array.isArray(parsedTags) ? parsedTags : []));
+    }
+    if (attributes !== undefined) {
+      const parsedAttrs = parseJsonField(attributes, {});
+      fields.push(`attributes=$${idx++}`);
+      values.push(JSON.stringify(parsedAttrs || {}));
+    }
+    if (specifications !== undefined) {
+      const parsedSpecs = parseJsonField(specifications, {});
+      fields.push(`specifications=$${idx++}`);
+      values.push(JSON.stringify(parsedSpecs || {}));
+    }
+    // Admin / Store-Manager fields
     if (isAdmin) {
-      if (is_featured !== undefined)   { fields.push(`is_featured=$${idx++}`);       values.push(is_featured); }
-      if (is_trending !== undefined)   { fields.push(`is_trending=$${idx++}`);       values.push(is_trending); }
-      if (status)                      { fields.push(`status=$${idx++}`);            values.push(status); }
+      if (is_featured !== undefined)   { fields.push(`is_featured=$${idx++}`);       values.push(is_featured === true || is_featured === 'true'); }
+      if (is_trending !== undefined)   { fields.push(`is_trending=$${idx++}`);       values.push(is_trending === true || is_trending === 'true'); }
+      if (website_visible !== undefined) { fields.push(`website_visible=$${idx++}`); values.push(website_visible === true || website_visible === 'true'); }
+      if (status) {
+        fields.push(`status=$${idx++}`);
+        values.push(status);
+        if (website_visible === undefined && ['draft', 'hidden', 'archived'].includes(String(status).toLowerCase())) {
+          fields.push(`website_visible=$${idx++}`);
+          values.push(false);
+        } else if (website_visible === undefined && status === 'approved') {
+          fields.push(`website_visible=$${idx++}`);
+          values.push(true);
+        }
+      }
       if (admin_message !== undefined) { fields.push(`admin_message=$${idx++}`);     values.push(admin_message); }
     }
+    fields.push('updated_at=NOW()');
 
     let result;
     if (fields.length) {
@@ -410,6 +485,7 @@ const updateProduct = async (req, res) => {
     }
     const updatedProduct = result.rows[0];
 
+    const hasExplicitColoursField = colours !== undefined || colors !== undefined;
     const parsedVariants = parseJsonField(variants, null) ?? parseJsonField(sizes, undefined);
     const parsedColours = parseJsonField(colours ?? colors, undefined);
     const parsedImageMeta = parseJsonField(image_meta, []) || [];
@@ -417,12 +493,13 @@ const updateProduct = async (req, res) => {
     const parsedExistingImages = parseJsonField(existing_images, null);
 
     let savedColours;
-    if (parsedColours !== undefined || (Array.isArray(parsedVariants) && parsedVariants.some(v => v.color || v.color_name))) {
+    if (hasExplicitColoursField || (Array.isArray(parsedVariants) && parsedVariants.some(v => v.color || v.color_name))) {
       savedColours = await syncProductColours(
         client,
         updatedProduct,
         Array.isArray(parsedColours) ? parsedColours : [],
-        Array.isArray(parsedVariants) ? parsedVariants : []
+        Array.isArray(parsedVariants) ? parsedVariants : [],
+        { explicitClear: hasExplicitColoursField }
       );
     } else {
       const cRes = await client.query('SELECT * FROM src_product_colours WHERE product_id=$1 ORDER BY sort_order ASC, id ASC', [updatedProduct.id]);
@@ -449,23 +526,46 @@ const updateProduct = async (req, res) => {
     if (Array.isArray(parsedVariants) && parsedVariants.length > 0) {
       syncedVariants = await syncProductVariants(client, updatedProduct, parsedVariants, {
         actorId: req.user?.id || null,
-        reason: 'product_updated',
-        businessId: req.user?.business_id || null,
+        reason: req.posDevice ? 'pos_product_updated' : 'product_updated',
+        businessId: req.user?.business_id || 1,
         colours: savedColours,
       });
     }
 
     await client.query('COMMIT');
 
-    // Clear product list cache
-    await invalidate('products:*');
-    await invalidate('categories:*');
-    await invalidate('rec:catalog:*');
+    // Clear caches and broadcast live sync to Website & Desktop POS terminals
+    await Promise.all([
+      invalidate('products:*'),
+      invalidate('categories:*'),
+      invalidate('rec:catalog:*'),
+    ]).catch(() => {});
+
+    try {
+      const io = realtime?.get?.();
+      if (io) {
+        const room = `business:${req.tenant?.business_id || req.user?.business_id || 1}`;
+        io.to(room).emit('product:updated', { product_id: updatedProduct.id, action: 'updated', source: req.posDevice ? 'POS' : 'WEBSITE' });
+        if (syncedVariants) {
+          io.to(room).emit('stock:updated', { product_id: updatedProduct.id, source: req.posDevice ? 'POS' : 'WEBSITE' });
+        }
+      }
+    } catch {}
+
+    const [finalImgs, finalVars, finalCols] = await Promise.all([
+      pool.query('SELECT * FROM src_product_images WHERE product_id=$1 ORDER BY is_primary DESC, sort_order ASC, id ASC', [updatedProduct.id]),
+      pool.query('SELECT * FROM src_product_variants WHERE product_id=$1 ORDER BY sort_order ASC, id ASC', [updatedProduct.id]),
+      pool.query('SELECT * FROM src_product_colours WHERE product_id=$1 ORDER BY sort_order ASC, id ASC', [updatedProduct.id]).catch(() => ({ rows: savedColours || [] })),
+    ]);
+    const finalBundle = buildProductVariantBundle(updatedProduct, finalImgs.rows, finalVars.rows, finalCols.rows);
 
     res.json({
       ...updatedProduct,
-      colours: savedColours,
-      ...(syncedVariants ? { variants: syncedVariants } : {}),
+      images: finalImgs.rows,
+      images_by_color: finalBundle.images_by_color,
+      colours: finalBundle.colours,
+      variants: finalBundle.variants,
+      size_summary: finalBundle.size_summary,
     });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

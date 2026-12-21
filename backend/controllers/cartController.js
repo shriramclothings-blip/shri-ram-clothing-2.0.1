@@ -70,14 +70,28 @@ const addToCart = async (req, res) => {
 };
 
 const updateCart = async (req, res) => {
-  const { quantity } = req.body;
+  const quantity = parseInt(req.body.quantity, 10);
   if (!quantity || quantity < 1) return res.status(400).json({ message: 'Invalid quantity' });
   try {
+    const existing = await pool.query(
+      `SELECT c.id, c.variant_id, v.stock, COALESCE(v.is_available, TRUE) AS is_available, v.size, v.color
+       FROM src_cart c
+       LEFT JOIN src_product_variants v ON v.id = c.variant_id
+       WHERE c.id=$1 AND c.user_id=$2`,
+      [req.params.id, req.user.id]
+    );
+    if (!existing.rows.length) return res.status(404).json({ message: 'Cart item not found' });
+    const row = existing.rows[0];
+    if (row.variant_id) {
+      if (row.is_available === false) return res.status(400).json({ message: 'Selected option is currently unavailable' });
+      if (Number(row.stock || 0) < quantity) {
+        return res.status(400).json({ message: `Only ${Number(row.stock || 0)} unit(s) available for ${[row.color, row.size].filter(Boolean).join(' / ')}` });
+      }
+    }
     const result = await pool.query(
       'UPDATE src_cart SET quantity=$1 WHERE id=$2 AND user_id=$3 RETURNING *',
       [quantity, req.params.id, req.user.id]
     );
-    if (!result.rows.length) return res.status(404).json({ message: 'Cart item not found' });
     res.json(result.rows[0]);
   } catch (err) {
     res.status(500).json({ message: err.message });

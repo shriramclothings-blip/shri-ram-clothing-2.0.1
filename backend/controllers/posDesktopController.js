@@ -10,6 +10,8 @@ const { sendMail } = require('../services/mailService');
 const { orderInvoiceEmail } = require('../services/emailTemplates');
 const whatsappService = require('../services/whatsappService');
 const realtime = require('../realtime');
+let invalidateCache = null;
+try { invalidateCache = require('../services/cacheService').invalidate; } catch {}
 
 const getBusinessId = (req) => req.tenant?.business_id || req.user?.business_id || 1;
 const getStoreId = (req) => req.tenant?.store_id || req.user?.store_id || null;
@@ -417,6 +419,7 @@ const getCatalog = async (req, res) => {
         images_meta: imgs,
         images_by_color: bundle.images_by_color,
         colours: bundle.colours,
+        size_summary: bundle.size_summary,
         variants: vars,
       };
     });
@@ -900,6 +903,7 @@ const checkoutSale = async (req, res) => {
       total: finalOrder.total,
       channel: 'POS',
     });
+    if (invalidateCache) invalidateCache('products:*').catch(() => {});
 
     // Optional instant Email / WhatsApp invoice delivery (non-blocking response status included)
     const commStatus = {
@@ -1383,7 +1387,10 @@ const processReturn = async (req, res) => {
     }
 
     await client.query('COMMIT');
-    if (touchedVariants.length) emitRealtime(businessId, 'stock:updated', { variant_ids: touchedVariants, source: 'POS_RETURN' });
+    if (touchedVariants.length) {
+      emitRealtime(businessId, 'stock:updated', { variant_ids: touchedVariants, source: 'POS_RETURN' });
+      if (invalidateCache) invalidateCache('products:*').catch(() => {});
+    }
     res.status(200).json({ return: ret, return_record: ret, refund_amount: refundTotal });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

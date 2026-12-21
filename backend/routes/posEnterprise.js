@@ -6,6 +6,7 @@ const { optionalAuth } = require('../middleware/auth');
 const { verifyPosDevice } = require('../middleware/posDeviceGuard');
 const { uploadProduct } = require('../config/cloudinary');
 const ctrl = require('../controllers/posEnterpriseController');
+const { updateProduct } = require('../controllers/productController');
 
 const STAFF_ROLES = ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager', 'cashier', 'accountant', 'employee', 'auditor'];
 const ADMIN_ROLES = ['super_admin', 'admin', 'business_owner', 'store_admin'];
@@ -38,6 +39,15 @@ router.post(
   requireAnyPermission('pos.product_create', 'erp.manage_inventory'),
   uploadProduct.any(),
   ctrl.createEnterpriseProduct
+);
+
+router.put(
+  '/products/:id',
+  ...staffGuard,
+  ...approvedDeviceGuard,
+  requireAnyPermission('pos.product_edit', 'pos.product_create', 'erp.manage_inventory'),
+  uploadProduct.any(),
+  updateProduct
 );
 
 router.patch(

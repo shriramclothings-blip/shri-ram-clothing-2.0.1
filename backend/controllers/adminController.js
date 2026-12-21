@@ -667,8 +667,10 @@ const getAdminProducts = async (req, res) => {
     const result = await pool.query(
       `SELECT p.*, c.name as category_name, c.slug as category_slug, u.name as seller_name,
         (SELECT image_url FROM src_product_images WHERE product_id=p.id AND is_primary=TRUE LIMIT 1) as primary_image,
-        (SELECT COALESCE(SUM(stock),0) FROM src_product_variants WHERE product_id=p.id) as total_stock,
-        (SELECT COUNT(*) FROM src_product_variants WHERE product_id=p.id) as variant_count
+        (SELECT COALESCE(SUM(stock),0) FROM src_product_variants WHERE product_id=p.id AND COALESCE(is_available,TRUE)=TRUE) as total_stock,
+        (SELECT COUNT(*) FROM src_product_variants WHERE product_id=p.id) as variant_count,
+        (SELECT COUNT(*) FROM src_product_colours WHERE product_id=p.id AND COALESCE(is_available,TRUE)=TRUE) as colour_count,
+        (SELECT COUNT(*) FROM src_product_variants WHERE product_id=p.id AND COALESCE(is_available,TRUE)=TRUE AND stock > 0) as in_stock_variants
        FROM src_products p
        LEFT JOIN src_categories c ON p.category_id=c.id
        LEFT JOIN src_users u ON p.seller_id=u.id
@@ -703,6 +705,7 @@ const updateProductStatus = async (req, res) => {
       );
     }
     await log(pool, req.user.id, `update_product_${status || 'meta'}`, 'product', req.params.id, '');
+    if (invalidateCache) invalidateCache('products:*').catch(() => {});
     res.json(result.rows[0]);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -713,6 +716,7 @@ const deleteAdminProduct = async (req, res) => {
   try {
     await pool.query('UPDATE src_products SET deleted_at=NOW() WHERE id=$1', [req.params.id]);
     await log(pool, req.user.id, 'delete_product', 'product', req.params.id, '');
+    if (invalidateCache) invalidateCache('products:*').catch(() => {});
     res.json({ message: 'Product deleted' });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -810,7 +814,9 @@ const updateOrderStatus = async (req, res) => {
     }
 
     // Send order status email (non-blocking)
-    const { sendMail } = require('../services/mailService');
+    let invalidateCache = null;
+try { invalidateCache = require('../services/cacheService').invalidate; } catch {}
+const { sendMail } = require('../services/mailService');
     const { orderStatusUpdate } = require('../services/emailTemplates');
     const { getOrCreateTrackingLink } = require('../services/orderTrackingService');
     pool.query('SELECT name, email FROM src_users WHERE id=$1', [order.user_id]).then(async userRes => {

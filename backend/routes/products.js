@@ -26,8 +26,8 @@ router.delete('/:id', auth, deleteProduct);
 router.post('/:id/reviews', auth, uploadProduct.single('review_image'), addReview);
 
 // Image management
-router.post('/:id/images', auth, requireRole('admin', 'super_admin'), uploadProduct.any(), addProductImages);
-router.delete('/:id/images/:imageId', auth, requireRole('admin', 'super_admin'), deleteProductImage);
-router.put('/:id/images/:imageId/primary', auth, requireRole('admin', 'super_admin'), setPrimaryImage);
+router.post('/:id/images', auth, requireRole('admin', 'super_admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager'), uploadProduct.any(), addProductImages);
+router.delete('/:id/images/:imageId', auth, requireRole('admin', 'super_admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager'), deleteProductImage);
+router.put('/:id/images/:imageId/primary', auth, requireRole('admin', 'super_admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager'), setPrimaryImage);
 
 module.exports = router;

@@ -185,6 +185,7 @@ const listEnterpriseProducts = async (req, res) => {
         images_meta: imgs,
         images_by_color: bundle.images_by_color,
         colours: bundle.colours,
+        size_summary: bundle.size_summary,
         primary_image: imgs[0]?.image_url || null,
         selling_price: sellingPrice,
         mrp: Number(p.mrp || p.price || 0),
@@ -601,7 +602,7 @@ const adjustVariantStockEnterprise = async (req, res) => {
            DO UPDATE SET available_stock = GREATEST(0, src_store_variant_stock.available_stock + $7),
                          damaged_stock = src_store_variant_stock.damaged_stock + $6,
                          updated_at = NOW()`,
-          [businessId, Number(store_id), v.product_id, variantId, Math.max(0, adj.newStock), action_type === 'damaged' ? qty : 0, delta]
+          [businessId, Number(store_id), v.product_id, variantId, Math.max(0, adj.stock_after), action_type === 'damaged' ? qty : 0, delta]
         );
       } else if (warehouse_id) {
         await client.query(
@@ -611,7 +612,7 @@ const adjustVariantStockEnterprise = async (req, res) => {
            DO UPDATE SET available_stock = GREATEST(0, src_store_variant_stock.available_stock + $7),
                          damaged_stock = src_store_variant_stock.damaged_stock + $6,
                          updated_at = NOW()`,
-          [businessId, Number(warehouse_id), v.product_id, variantId, Math.max(0, adj.newStock), action_type === 'damaged' ? qty : 0, delta]
+          [businessId, Number(warehouse_id), v.product_id, variantId, Math.max(0, adj.stock_after), action_type === 'damaged' ? qty : 0, delta]
         );
       }
     }

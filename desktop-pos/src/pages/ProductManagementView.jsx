@@ -85,6 +85,8 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
   ]);
   const [imageFiles, setImageFiles] = useState([]);
   const [imageColourTags, setImageColourTags] = useState([]);
+  const [existingImages, setExistingImages] = useState([]);
+  const [variantColourFilter, setVariantColourFilter] = useState('All');
   const [colours, setColours] = useState([]);
   const [customColourName, setCustomColourName] = useState('');
   const [customColourHex, setCustomColourHex] = useState('#111827');
@@ -135,18 +137,58 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
   const applySizePreset = (sys) => {
     setForm((prev) => ({ ...prev, size_system: sys }));
     const preset = SIZE_PRESETS[sys] || SIZE_PRESETS.letter;
+    if (colours.length > 0) {
+      const existingByKey = new Map(
+        variants.map((v) => [`${String(v.color || '').trim().toLowerCase()}::${String(v.size || '').trim().toUpperCase()}`, v])
+      );
+      const nextRows = [];
+      colours.forEach((c) => {
+        preset.forEach((sz) => {
+          const prev = existingByKey.get(`${c.color_name.toLowerCase()}::${String(sz).toUpperCase()}`);
+          nextRows.push(
+            prev
+              ? { ...prev, color: c.color_name, color_hex: c.color_hex, size: sz }
+              : {
+                  size: sz,
+                  sku: '',
+                  barcode: '',
+                  stock: 5,
+                  selling_price: '',
+                  extra_price: 0,
+                  cost_price: form.purchase_price || '',
+                  color: c.color_name,
+                  color_hex: c.color_hex,
+                  material: form.fabric || '',
+                  low_stock_threshold: 5,
+                  is_available: true,
+                }
+          );
+        });
+      });
+      setColours((prev) => prev.map((c) => ({ ...c, selected_sizes: [...preset] })));
+      setVariants(nextRows);
+      return;
+    }
+    const existingBySize = new Map(variants.map((v) => [String(v.size || '').trim().toUpperCase(), v]));
     setVariants(
-      preset.map((sz) => ({
-        size: sz,
-        sku: form.sku ? `${form.sku.toUpperCase()}-${sz}` : '',
-        barcode: '',
-        stock: 5,
-        extra_price: 0,
-        cost_price: form.purchase_price || '',
-        color: form.primary_colour || '',
-        material: form.fabric || '',
-        low_stock_threshold: 5,
-      }))
+      preset.map((sz) => {
+        const prev = existingBySize.get(String(sz).toUpperCase());
+        return prev
+          ? prev
+          : {
+              size: sz,
+              sku: form.sku ? `${form.sku.toUpperCase()}-${sz}` : '',
+              barcode: '',
+              stock: 5,
+              selling_price: '',
+              extra_price: 0,
+              cost_price: form.purchase_price || '',
+              color: form.primary_colour || '',
+              material: form.fabric || '',
+              low_stock_threshold: 5,
+              is_available: true,
+            };
+      })
     );
   };
 
@@ -155,15 +197,17 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
     setForm(EMPTY_FORM);
     setImageFiles([]);
     setImageColourTags([]);
+    setExistingImages([]);
+    setVariantColourFilter('All');
     setColours([]);
     setCustomColourName('');
     setCustomColourHex('#111827');
     setImageUrlsText('');
     setVariants([
-      { size: 'S', sku: '', barcode: '', stock: 5, selling_price: '', extra_price: 0, cost_price: '', color: '', color_hex: '', material: '', low_stock_threshold: 5 },
-      { size: 'M', sku: '', barcode: '', stock: 10, selling_price: '', extra_price: 0, cost_price: '', color: '', color_hex: '', material: '', low_stock_threshold: 5 },
-      { size: 'L', sku: '', barcode: '', stock: 10, selling_price: '', extra_price: 0, cost_price: '', color: '', color_hex: '', material: '', low_stock_threshold: 5 },
-      { size: 'XL', sku: '', barcode: '', stock: 8, selling_price: '', extra_price: 0, cost_price: '', color: '', color_hex: '', material: '', low_stock_threshold: 5 },
+      { size: 'S', sku: '', barcode: '', stock: 5, selling_price: '', extra_price: 0, cost_price: '', color: '', color_hex: '', material: '', low_stock_threshold: 5, is_available: true },
+      { size: 'M', sku: '', barcode: '', stock: 10, selling_price: '', extra_price: 0, cost_price: '', color: '', color_hex: '', material: '', low_stock_threshold: 5, is_available: true },
+      { size: 'L', sku: '', barcode: '', stock: 10, selling_price: '', extra_price: 0, cost_price: '', color: '', color_hex: '', material: '', low_stock_threshold: 5, is_available: true },
+      { size: 'XL', sku: '', barcode: '', stock: 8, selling_price: '', extra_price: 0, cost_price: '', color: '', color_hex: '', material: '', low_stock_threshold: 5, is_available: true },
     ]);
     setShowModal(true);
   };
@@ -204,13 +248,16 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
       sku: v.sku || '',
       barcode: v.barcode || '',
       stock: Number(v.stock || 0),
-      selling_price: v.selling_price ?? '',
+      mrp: v.raw_mrp ?? '',
+      selling_price: v.raw_selling_price ?? '',
       extra_price: Number(v.extra_price || 0),
       cost_price: v.cost_price || '',
       color: v.color || '',
+      color_id: v.color_id || undefined,
       color_hex: v.color_hex || '',
       material: v.material || '',
       low_stock_threshold: Number(v.low_stock_threshold ?? 5),
+      is_available: v.is_available !== false,
     }));
     setVariants(hydratedVariants);
     const hydratedColours = (p.colours || []).map((c) => ({
@@ -223,6 +270,8 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
       )],
     }));
     setColours(hydratedColours);
+    setExistingImages(Array.isArray(p.images_meta) ? p.images_meta : []);
+    setVariantColourFilter('All');
     setImageFiles([]);
     setImageColourTags([]);
     setImageUrlsText('');
@@ -232,12 +281,93 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
   const togglePosColour = (name, hex = '#111827') => {
     const clean = String(name || '').trim();
     if (!clean) return;
-    setColours((prev) => {
-      const idx = prev.findIndex((c) => c.color_name.toLowerCase() === clean.toLowerCase());
-      if (idx >= 0) return prev.filter((_, i) => i !== idx);
-      const baseSizes = SIZE_PRESETS[form.size_system] || SIZE_PRESETS.letter;
-      const defaultSizes = variants.length ? [...new Set(variants.map((v) => v.size).filter(Boolean))] : baseSizes.slice(1, 5);
-      return [...prev, { color_name: clean, color_hex: hex || '#111827', is_default: prev.length === 0, selected_sizes: defaultSizes }];
+    const cleanLower = clean.toLowerCase();
+    const idx = colours.findIndex((c) => c.color_name.toLowerCase() === cleanLower);
+
+    if (idx >= 0) {
+      setColours((prev) => prev.filter((_, i) => i !== idx));
+      setImageColourTags((prev) => prev.map((cn) => (cn || '').toLowerCase() === cleanLower ? '' : cn));
+      setExistingImages((prev) => prev.map((img) => (img.color_name || '').toLowerCase() === cleanLower ? { ...img, color_name: '' } : img));
+      if (variantColourFilter.toLowerCase() === cleanLower) setVariantColourFilter('All');
+      setVariants((prev) => {
+        const filtered = prev.filter((v) => String(v.color || '').trim().toLowerCase() !== cleanLower);
+        if (filtered.length > 0) return filtered;
+        return prev.map((v) => ({ ...v, color: '', color_hex: '', color_id: undefined }));
+      });
+      return;
+    }
+
+    const baseSizes = SIZE_PRESETS[form.size_system] || SIZE_PRESETS.letter;
+    const defaultSizes = variants.length ? [...new Set(variants.map((v) => v.size).filter(Boolean))] : baseSizes.slice(1, 5);
+    const chosenSizes = defaultSizes.length ? defaultSizes : ['M', 'L', 'XL'];
+    const isFirstColour = colours.length === 0;
+    const colHex = hex || '#111827';
+
+    setColours((prev) => [...prev, { color_name: clean, color_hex: colHex, is_default: isFirstColour, selected_sizes: chosenSizes }]);
+    setVariants((prev) => {
+      if (isFirstColour && prev.length > 0 && prev.every((v) => !String(v.color || '').trim())) {
+        return prev.map((v) => ({ ...v, color: clean, color_hex: colHex }));
+      }
+      const existingKeys = new Set(prev.map((v) => `${String(v.color || '').trim().toLowerCase()}::${String(v.size || '').trim().toUpperCase()}`));
+      const additions = chosenSizes
+        .filter((sz) => !existingKeys.has(`${cleanLower}::${String(sz).trim().toUpperCase()}`))
+        .map((sz) => ({
+          size: sz,
+          sku: '',
+          barcode: '',
+          stock: 8,
+          selling_price: '',
+          extra_price: 0,
+          cost_price: form.purchase_price || '',
+          color: clean,
+          color_hex: colHex,
+          material: form.fabric || '',
+          low_stock_threshold: 5,
+          is_available: true,
+        }));
+      return [...prev, ...additions];
+    });
+  };
+
+  const togglePosColourSize = (colourName, sizeVal) => {
+    const cleanLower = String(colourName || '').trim().toLowerCase();
+    const cleanSizeUpper = String(sizeVal || '').trim().toUpperCase();
+    const colObj = colours.find((c) => c.color_name.toLowerCase() === cleanLower);
+    const currentlyOn = (colObj?.selected_sizes || []).some((s) => String(s).toUpperCase() === cleanSizeUpper);
+
+    setColours((prev) =>
+      prev.map((x) => {
+        if (x.color_name.toLowerCase() !== cleanLower) return x;
+        const nextSizes = currentlyOn
+          ? (x.selected_sizes || []).filter((s) => String(s).toUpperCase() !== cleanSizeUpper)
+          : [...(x.selected_sizes || []), sizeVal];
+        return { ...x, selected_sizes: nextSizes };
+      })
+    );
+
+    setVariants((prev) => {
+      if (currentlyOn) {
+        return prev.filter((v) => !(String(v.color || '').trim().toLowerCase() === cleanLower && String(v.size || '').trim().toUpperCase() === cleanSizeUpper));
+      }
+      const exists = prev.some((v) => String(v.color || '').trim().toLowerCase() === cleanLower && String(v.size || '').trim().toUpperCase() === cleanSizeUpper);
+      if (exists) return prev;
+      return [
+        ...prev,
+        {
+          size: sizeVal,
+          sku: '',
+          barcode: '',
+          stock: 8,
+          selling_price: '',
+          extra_price: 0,
+          cost_price: form.purchase_price || '',
+          color: colObj?.color_name || colourName,
+          color_hex: colObj?.color_hex || '',
+          material: form.fabric || '',
+          low_stock_threshold: 5,
+          is_available: true,
+        },
+      ];
     });
   };
 
@@ -253,9 +383,7 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
     });
     const nextRows = [];
     colours.forEach((c, cIdx) => {
-      const szList = (c.selected_sizes && c.selected_sizes.length)
-        ? c.selected_sizes
-        : (SIZE_PRESETS[form.size_system] || SIZE_PRESETS.letter).slice(1, 5);
+      const szList = Array.isArray(c.selected_sizes) ? c.selected_sizes : [];
       szList.forEach((sz) => {
         const key = `${c.color_name.toLowerCase()}::${String(sz).toUpperCase()}`;
         const prev = existingByKey.get(key) || (cIdx === 0 ? uncolouredBySize.get(String(sz).toUpperCase()) : null);
@@ -274,19 +402,54 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
             color_hex: c.color_hex,
             material: form.fabric || '',
             low_stock_threshold: 5,
+            is_available: true,
           });
         }
       });
     });
     if (nextRows.length) {
       setVariants(nextRows);
-      notify('success', `Generated ${nextRows.length} Colour × Size variant(s) (existing barcodes preserved).`);
+      notify('success', `Synced ${nextRows.length} Colour × Size variant(s) (existing barcodes preserved).`);
+    } else {
+      notify('error', 'Select at least one size under a colour');
+    }
+  };
+
+  const handleDeleteExistingImg = async (imgId) => {
+    if (!editingProduct) return;
+    try {
+      await api.delete(`/products/${editingProduct.id}/images/${imgId}`);
+      setExistingImages((prev) => prev.filter((x) => x.id !== imgId));
+      notify('success', 'Image deleted');
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'Failed to delete image');
+    }
+  };
+
+  const handleSetPrimaryExistingImg = async (imgId) => {
+    if (!editingProduct) return;
+    try {
+      await api.put(`/products/${editingProduct.id}/images/${imgId}/primary`);
+      setExistingImages((prev) => prev.map((x) => ({ ...x, is_primary: x.id === imgId })));
+      notify('success', 'Primary image updated');
+    } catch (err) {
+      notify('error', err?.response?.data?.message || 'Failed to update primary image');
     }
   };
 
   const handleSubmitProduct = async (actionMode) => {
     if (!form.title.trim() || !(Number(form.selling_price || form.mrp) > 0)) {
       return notify('error', 'Enter product name and positive selling price.');
+    }
+    const seenPairs = new Set();
+    for (const v of variants) {
+      const sz = String(v.size || '').trim();
+      if (!sz) continue;
+      const pk = `${String(v.color || '').trim().toLowerCase()}::${sz.toUpperCase()}`;
+      if (seenPairs.has(pk)) {
+        return notify('error', `Duplicate variant row: ${v.color ? `${v.color} / ` : ''}${sz}. Keep each Colour × Size unique.`);
+      }
+      seenPairs.add(pk);
     }
     setSaving(true);
     try {
@@ -305,18 +468,32 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
       });
       fd.append('action_mode', actionMode);
       fd.append('price', form.mrp || form.selling_price);
-      if (colours.length > 0) {
-        fd.append('colours', JSON.stringify(colours.map((c, idx) => ({ ...c, sort_order: idx }))));
-      }
+      fd.append('colours', JSON.stringify(colours.map((c, idx) => ({ ...c, sort_order: idx }))));
       const colourHexMap = new Map(colours.map((c) => [c.color_name.toLowerCase(), c.color_hex]));
       const cleanVariants = variants.map((v) => ({
         ...v,
+        color: v.color ? String(v.color).trim() : '',
         color_hex: v.color_hex || (v.color ? colourHexMap.get(String(v.color).trim().toLowerCase()) : '') || '',
-        selling_price: v.selling_price !== '' && v.selling_price !== null && v.selling_price !== undefined ? Number(v.selling_price) : undefined,
+        mrp: v.mrp !== '' && v.mrp !== null && v.mrp !== undefined ? Number(v.mrp) : '',
+        selling_price: v.selling_price !== '' && v.selling_price !== null && v.selling_price !== undefined ? Number(v.selling_price) : '',
+        is_available: v.is_available !== false,
       }));
       fd.append('sizes', JSON.stringify(cleanVariants));
       fd.append('variants', JSON.stringify(cleanVariants));
 
+      if (editingProduct) {
+        fd.append(
+          'existing_images',
+          JSON.stringify(
+            existingImages.map((img, idx) => ({
+              id: img.id,
+              color_name: img.color_name || null,
+              is_primary: Boolean(img.is_primary),
+              sort_order: idx,
+            }))
+          )
+        );
+      }
       if (!editingProduct && imageUrlsText.trim()) {
         const urls = imageUrlsText.split(',').map((u) => u.trim()).filter(Boolean);
         fd.append('image_urls', JSON.stringify(urls));
@@ -328,7 +505,8 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
             color_name: cName || null,
             color_hex: cName ? colourHexMap.get(cName.toLowerCase()) || null : null,
             is_primary: !editingProduct && idx === 0,
-            display_order: idx,
+            sort_order: existingImages.length + idx,
+            display_order: existingImages.length + idx,
           };
         });
         fd.append('image_meta', JSON.stringify(imageMeta));
@@ -339,7 +517,8 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
 
       if (editingProduct) {
         fd.set('status', actionMode === 'publish' ? 'approved' : actionMode);
-        await api.put(`/products/${editingProduct.id}`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+        if (actionMode !== 'publish') fd.set('website_visible', 'false');
+        await api.put(`/pos/enterprise/products/${editingProduct.id}`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
         notify('success', `Product "${form.title}" updated & synced across Website & POS!`);
       } else {
         await api.post('/pos/enterprise/products', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
@@ -470,17 +649,24 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
                   </td>
                   <td>
                     <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', color: '#2563EB', marginBottom: 4 }}>
-                      {p.size_system || 'letter'}
+                      {p.size_system || 'letter'} {(p.colours || []).length > 0 ? `· ${p.colours.length} colours` : ''}
                     </div>
                     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                      {(p.variants || []).map((v) => (
-                        <span
-                          key={v.id}
-                          className={`badge ${Number(v.stock) <= 0 ? 'badge-red' : Number(v.stock) <= (v.low_stock_threshold ?? 5) ? 'badge-amber' : 'badge-green'}`}
-                        >
-                          {v.size}: {v.stock}
-                        </span>
-                      ))}
+                      {(p.variants || []).map((v) => {
+                        const out = v.is_available === false || Number(v.stock) <= 0;
+                        return (
+                          <span
+                            key={v.id}
+                            className={`badge ${out ? 'badge-red' : Number(v.stock) <= (v.low_stock_threshold ?? 5) ? 'badge-amber' : 'badge-green'}`}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 3, opacity: v.is_available === false ? 0.55 : 1 }}
+                          >
+                            {v.color && (
+                              <span style={{ width: 7, height: 7, borderRadius: '50%', background: v.color_hex || '#111827', border: '1px solid rgba(0,0,0,0.2)' }} />
+                            )}
+                            {v.color ? `${v.color} / ` : ''}{v.size}: {v.is_available === false ? 'Off' : v.stock}
+                          </span>
+                        );
+                      })}
                     </div>
                   </td>
                   <td>
@@ -703,7 +889,8 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
               {colours.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {colours.map((c) => {
-                    const pool = SIZE_PRESETS[form.size_system] || SIZE_PRESETS.letter;
+                    const basePool = SIZE_PRESETS[form.size_system] || SIZE_PRESETS.letter;
+                    const pool = [...new Set([...basePool, ...(c.selected_sizes || [])])];
                     return (
                       <div key={c.color_name} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '5px 8px', background: 'var(--bg-subtle)', borderRadius: 6, fontSize: 11.5 }}>
                         <span style={{ width: 11, height: 11, borderRadius: '50%', background: c.color_hex, border: '1px solid rgba(0,0,0,0.2)' }} />
@@ -714,7 +901,7 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
                             <button
                               key={sz}
                               type="button"
-                              onClick={() => setColours((prev) => prev.map((x) => x.color_name !== c.color_name ? x : { ...x, selected_sizes: on ? x.selected_sizes.filter((s) => s !== sz) : [...(x.selected_sizes || []), sz] }))}
+                              onClick={() => togglePosColourSize(c.color_name, sz)}
                               style={{
                                 padding: '2px 7px', borderRadius: 4, fontSize: 11, fontWeight: 700, cursor: 'pointer',
                                 border: on ? '1px solid #0F172A' : '1px solid var(--border-color)',
@@ -752,6 +939,38 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
                   />
                 </label>
               </div>
+              {editingProduct && existingImages.length > 0 && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(105px, 1fr))', gap: 8, marginBottom: 10 }}>
+                  {existingImages.map((img, i) => (
+                    <div key={img.id || i} style={{ background: '#fff', border: img.is_primary ? '2px solid #F59E0B' : '1px solid var(--border-color)', borderRadius: 8, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                      <div style={{ position: 'relative', height: 82 }}>
+                        <img src={resolveImageUrl(img.image_url)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        <div style={{ position: 'absolute', top: 3, right: 3, display: 'flex', gap: 2 }}>
+                          {!img.is_primary && (
+                            <button type="button" onClick={() => handleSetPrimaryExistingImg(img.id)} title="Set Primary" style={{ width: 20, height: 20, borderRadius: 4, border: 'none', background: 'rgba(255,255,255,0.9)', cursor: 'pointer', color: '#D97706', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                              <Star size={11} />
+                            </button>
+                          )}
+                          <button type="button" onClick={() => handleDeleteExistingImg(img.id)} title="Delete Photo" style={{ width: 20, height: 20, borderRadius: 4, border: 'none', background: 'rgba(255,255,255,0.9)', cursor: 'pointer', color: '#DC2626', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <X size={11} />
+                          </button>
+                        </div>
+                      </div>
+                      {colours.length > 0 && (
+                        <select
+                          className="select"
+                          style={{ height: 24, padding: '1px 4px', fontSize: 10.5, border: 'none', borderTop: '1px solid var(--border-color)', borderRadius: 0 }}
+                          value={img.color_name || ''}
+                          onChange={(e) => setExistingImages((prev) => prev.map((x, idx) => idx === i ? { ...x, color_name: e.target.value } : x))}
+                        >
+                          <option value="">All / Shared</option>
+                          {colours.map((c) => <option key={c.color_name} value={c.color_name}>{c.color_name}</option>)}
+                        </select>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
               {imageFiles.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
                   {imageFiles.map((f, idx) => (
@@ -819,13 +1038,54 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
                     className="btn btn-outline"
                     style={{ padding: '4px 9px', fontSize: 11 }}
                     onClick={() =>
-                      setVariants((prev) => [...prev, { size: 'Custom', sku: '', barcode: '', stock: 0, extra_price: 0, cost_price: '', color: '', material: '', low_stock_threshold: 5 }])
+                      setVariants((prev) => [...prev, { size: 'Custom', sku: '', barcode: '', stock: 0, extra_price: 0, cost_price: '', color: variantColourFilter !== 'All' ? variantColourFilter : (colours[0]?.color_name || ''), color_hex: '', material: '', low_stock_threshold: 5, is_available: true }])
                     }
                   >
                     + Row
                   </button>
                 </div>
               </div>
+
+              {variants.length > 0 && (() => {
+                const byCol = new Map();
+                const bySize = new Map();
+                for (const v of variants) {
+                  const stk = v.is_available !== false ? Math.max(0, Number(v.stock || 0)) : 0;
+                  const cn = (v.color || '').trim() || 'Default';
+                  if (!byCol.has(cn)) byCol.set(cn, { total: 0, hex: v.color_hex || '#111827' });
+                  byCol.get(cn).total += stk;
+                  const sz = String(v.size || '').trim();
+                  if (!bySize.has(sz)) bySize.set(sz, { total: 0, inCol: 0, totalCol: 0 });
+                  const sg = bySize.get(sz);
+                  sg.total += stk;
+                  sg.totalCol += 1;
+                  if (stk > 0) sg.inCol += 1;
+                }
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginBottom: 8, padding: '6px 8px', background: 'var(--bg-subtle)', borderRadius: 6, fontSize: 11 }}>
+                    {colours.length > 0 && (
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <strong>Filter Colour:</strong>
+                        <button type="button" className={variantColourFilter === 'All' ? 'btn btn-navy' : 'btn btn-outline'} style={{ padding: '2px 7px', fontSize: 10.5 }} onClick={() => setVariantColourFilter('All')}>All ({variants.length})</button>
+                        {Array.from(byCol.entries()).map(([cn, info]) => (
+                          <button key={cn} type="button" className={variantColourFilter === cn ? 'btn btn-navy' : 'btn btn-outline'} style={{ padding: '2px 7px', fontSize: 10.5, display: 'inline-flex', alignItems: 'center', gap: 4 }} onClick={() => setVariantColourFilter(variantColourFilter === cn ? 'All' : cn)}>
+                            <span style={{ width: 7, height: 7, borderRadius: '50%', background: info.hex }} />
+                            {cn}: {info.total}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <strong>By Size:</strong>
+                      {Array.from(bySize.entries()).map(([sz, info]) => (
+                        <span key={sz} className={`badge ${info.total <= 0 ? 'badge-red' : info.inCol < info.totalCol ? 'badge-amber' : 'badge-green'}`}>
+                          {sz}: {info.total <= 0 ? 'Out (0)' : colours.length > 0 ? `${info.inCol}/${info.totalCol} cols (${info.total})` : `${info.total}`}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <table className="pos-table">
                 <thead>
@@ -837,31 +1097,68 @@ export default function ProductManagementView({ user, notify, onCatalogChanged, 
                     <th>Price ₹</th>
                     <th>Stock</th>
                     <th>Alert Limit</th>
+                    <th>Status</th>
                     <th></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {variants.map((v, i) => (
-                    <tr key={i}>
-                      <td><input className="input" style={{ width: 72, padding: '4px 6px' }} value={v.size} onChange={(e) => { const n = [...variants]; n[i].size = e.target.value; setVariants(n); }} /></td>
+                  {variants.map((v, i) => {
+                    if (variantColourFilter !== 'All' && (v.color || '') !== variantColourFilter) return null;
+                    const outOfStock = Number(v.stock || 0) <= 0 || v.is_available === false;
+                    return (
+                    <tr key={v.id || i} style={{ opacity: v.is_available === false ? 0.58 : 1 }}>
+                      <td><input className="input" style={{ width: 70, padding: '4px 6px' }} value={v.size} onChange={(e) => { const n = [...variants]; n[i].size = e.target.value; setVariants(n); }} /></td>
                       <td><input className="input" style={{ padding: '4px 6px' }} placeholder="Auto SKU" value={v.sku} onChange={(e) => { const n = [...variants]; n[i].sku = e.target.value; setVariants(n); }} /></td>
                       <td><input className="input" style={{ padding: '4px 6px' }} placeholder="Auto EAN13" value={v.barcode} onChange={(e) => { const n = [...variants]; n[i].barcode = e.target.value; setVariants(n); }} /></td>
                       <td>
                         <div style={{ display: 'flex', gap: 4 }}>
-                          <input className="input" style={{ width: 84, padding: '4px 6px' }} placeholder="Colour" value={v.color} onChange={(e) => { const n = [...variants]; n[i].color = e.target.value; setVariants(n); }} />
-                          <input className="input" style={{ width: 74, padding: '4px 6px' }} placeholder="Material" value={v.material} onChange={(e) => { const n = [...variants]; n[i].material = e.target.value; setVariants(n); }} />
+                          {colours.length > 0 ? (
+                            <select
+                              className="select"
+                              style={{ width: 92, padding: '3px 5px', fontSize: 11.5 }}
+                              value={v.color || ''}
+                              onChange={(e) => {
+                                const cName = e.target.value;
+                                const matched = colours.find((c) => c.color_name === cName);
+                                const n = [...variants];
+                                n[i] = { ...n[i], color: cName, color_hex: matched?.color_hex || '' };
+                                setVariants(n);
+                              }}
+                            >
+                              <option value="">Default</option>
+                              {colours.map((c) => <option key={c.color_name} value={c.color_name}>{c.color_name}</option>)}
+                            </select>
+                          ) : (
+                            <input className="input" style={{ width: 84, padding: '4px 6px' }} placeholder="Colour" value={v.color} onChange={(e) => { const n = [...variants]; n[i].color = e.target.value; setVariants(n); }} />
+                          )}
+                          <input className="input" style={{ width: 70, padding: '4px 6px' }} placeholder="Material" value={v.material} onChange={(e) => { const n = [...variants]; n[i].material = e.target.value; setVariants(n); }} />
                         </div>
                       </td>
-                      <td><input type="number" min="0" className="input" style={{ width: 72, padding: '4px 6px' }} placeholder="Base" value={v.selling_price ?? ''} onChange={(e) => { const n = [...variants]; n[i].selling_price = e.target.value; setVariants(n); }} /></td>
-                      <td><input type="number" min="0" className="input" style={{ width: 62, padding: '4px 6px' }} value={v.stock} onChange={(e) => { const n = [...variants]; n[i].stock = Number(e.target.value); setVariants(n); }} /></td>
-                      <td><input type="number" min="0" className="input" style={{ width: 64, padding: '4px 6px' }} value={v.low_stock_threshold} onChange={(e) => { const n = [...variants]; n[i].low_stock_threshold = Number(e.target.value); setVariants(n); }} /></td>
+                      <td><input type="number" min="0" className="input" style={{ width: 70, padding: '4px 6px' }} placeholder="Base" value={v.selling_price ?? ''} onChange={(e) => { const n = [...variants]; n[i].selling_price = e.target.value; setVariants(n); }} /></td>
+                      <td><input type="number" min="0" className="input" style={{ width: 60, padding: '4px 6px' }} value={v.stock} onChange={(e) => { const n = [...variants]; n[i].stock = Number(e.target.value); setVariants(n); }} /></td>
+                      <td><input type="number" min="0" className="input" style={{ width: 58, padding: '4px 6px' }} value={v.low_stock_threshold} onChange={(e) => { const n = [...variants]; n[i].low_stock_threshold = Number(e.target.value); setVariants(n); }} /></td>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const n = [...variants];
+                            n[i] = { ...n[i], is_available: !(n[i].is_available !== false) };
+                            setVariants(n);
+                          }}
+                          className={`badge ${outOfStock ? 'badge-red' : 'badge-green'}`}
+                          style={{ border: 'none', cursor: 'pointer' }}
+                        >
+                          {v.is_available === false ? 'Disabled' : Number(v.stock) <= 0 ? 'Out' : 'Active'}
+                        </button>
+                      </td>
                       <td>
                         <button type="button" onClick={() => setVariants((prev) => prev.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', color: '#DC2626', cursor: 'pointer' }}>
                           <Trash2 size={14} />
                         </button>
                       </td>
                     </tr>
-                  ))}
+                  );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -21,11 +21,14 @@ export default function ProductCard({ product }) {
     ? Math.round(product.price * (1 - product.discount_percent / 100))
     : null;
 
-  const badgeInfo = product.discount_percent > 0
-    ? { label: `-${product.discount_percent}%`, cls: 'badge-sale' }
-    : product.is_trending
-      ? { label: 'Best Seller', cls: 'badge-bestseller' }
-      : { label: 'New', cls: 'badge-new' };
+  const isSoldOut = product.total_stock !== undefined && Number(product.total_stock) <= 0;
+  const badgeInfo = isSoldOut
+    ? { label: 'Out of Stock', cls: 'badge-sale' }
+    : product.discount_percent > 0
+      ? { label: `-${product.discount_percent}%`, cls: 'badge-sale' }
+      : product.is_trending
+        ? { label: 'Best Seller', cls: 'badge-bestseller' }
+        : { label: 'New', cls: 'badge-new' };
 
   const handleWishlist = async (e) => {
     e.preventDefault();
@@ -168,11 +171,12 @@ export default function ProductCard({ product }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 8, flexWrap: 'wrap' }}>
             {swatches.slice(0, 6).map((sw) => {
               const isAct = activeSwatch === sw.color_name;
+              const swOut = sw.in_stock === false;
               return (
                 <button
                   key={sw.id || sw.color_name}
                   type="button"
-                  title={sw.color_name}
+                  title={`${sw.color_name}${swOut ? ' (Out of stock)' : ''}`}
                   onMouseEnter={() => { if (sw.primary_image) setPreviewImg(sw.primary_image); setActiveSwatch(sw.color_name); }}
                   onClick={(e) => {
                     e.preventDefault();
@@ -187,6 +191,7 @@ export default function ProductCard({ product }) {
                     padding: 0,
                     cursor: 'pointer',
                     background: sw.color_hex || '#18181B',
+                    opacity: swOut ? 0.42 : 1,
                     border: isAct ? '2px solid #1a1a18' : '1px solid rgba(0,0,0,0.2)',
                     boxShadow: isAct ? '0 0 0 1px #fff inset' : 'none',
                   }}
