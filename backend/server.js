@@ -71,6 +71,7 @@ app.use(cors({
   methods: ['GET','POST','PUT','DELETE','PATCH','OPTIONS'],
   allowedHeaders: [
     'Content-Type','Authorization','X-Session-Id','x-session-id','X-Requested-With','Accept',
+    'X-Inf-Session','x-inf-session','X-Inf-Ref','x-inf-ref','Idempotency-Key','idempotency-key',
     'X-POS-Installation-Id','x-pos-installation-id','X-POS-Device-Code','x-pos-device-code',
     'X-POS-Device-Key','x-pos-device-key','X-POS-Download-Id'
   ],

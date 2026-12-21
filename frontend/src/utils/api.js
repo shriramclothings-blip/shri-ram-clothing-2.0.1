@@ -20,18 +20,21 @@ const api = axios.create({
 console.log('API Base URL:', baseURL);
 console.log('Environment Mode:', import.meta.env.MODE);
 
-// Attach token & active 30-day influencer referral session to every request
+// Attach token & active 30-day influencer referral session to relevant attribution/order requests
 api.interceptors.request.use(config => {
   const token = localStorage.getItem(TOKEN_KEY) || localStorage.getItem('src_token');
   if (token) config.headers.Authorization = `Bearer ${token}`;
   try {
-    const rawInf = localStorage.getItem('src_inf_session');
-    if (rawInf) {
-      const parsed = JSON.parse(rawInf);
-      if (parsed?.token && (!parsed.expiresAt || parsed.expiresAt > Date.now())) {
-        config.headers['x-inf-session'] = parsed.token;
-      } else if (parsed?.expiresAt && parsed.expiresAt <= Date.now()) {
-        localStorage.removeItem('src_inf_session');
+    const reqUrl = String(config.url || '');
+    if (/\/(orders|influencer|cart|checkout)/i.test(reqUrl)) {
+      const rawInf = localStorage.getItem('src_inf_session');
+      if (rawInf) {
+        const parsed = JSON.parse(rawInf);
+        if (parsed?.token && (!parsed.expiresAt || parsed.expiresAt > Date.now())) {
+          config.headers['x-inf-session'] = parsed.token;
+        } else if (parsed?.expiresAt && parsed.expiresAt <= Date.now()) {
+          localStorage.removeItem('src_inf_session');
+        }
       }
     }
   } catch {}
