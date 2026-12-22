@@ -709,11 +709,6 @@ export default function ProductDetail() {
                     </span>
                   </>
                 )}
-                {selectedVariant?.sku && (
-                  <span style={{ fontSize: 11, fontFamily: 'monospace', color: '#6b7280', background: '#f3f4f6', padding: '2px 7px', borderRadius: 6 }}>
-                    SKU: {selectedVariant.sku}
-                  </span>
-                )}
               </div>
             </div>
 

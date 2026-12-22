@@ -119,7 +119,6 @@ export default function Cart() {
                           </span>
                         </>
                       )}
-                      {item.sku && <span>&middot; SKU: <code style={{ fontSize: 11 }}>{item.sku}</code></span>}
                     </p>
                     {item.combo_group_id && Number(item.combo_discount_percent) > 0 && (
                       <span style={{ display: 'inline-block', marginTop: 4, fontSize: 10.5, fontWeight: 700, color: '#15803d', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 6, padding: '2px 7px' }}>

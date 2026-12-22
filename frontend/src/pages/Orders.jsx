@@ -110,7 +110,7 @@ export default function Orders() {
                             <div>
                               <p style={{ fontSize: 13, fontWeight: 500, color: '#111827' }}>{item.title}</p>
                               <p style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>
-                                {[item.color ? `Colour: ${item.color}` : null, `Size: ${item.size}`, `Qty: ${item.quantity}`, item.sku ? `SKU: ${item.sku}` : null].filter(Boolean).join(' · ')}
+                                {[item.color ? `Colour: ${item.color}` : null, `Size: ${item.size}`, `Qty: ${item.quantity}`].filter(Boolean).join(' · ')}
                               </p>
                               <p style={{ fontSize: 13, fontWeight: 700, color: '#111827', marginTop: 2 }}>{item.price * item.quantity}</p>
                             </div>
