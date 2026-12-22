@@ -1,0 +1,21 @@
+name: Build APK (Standalone App)
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - uses: subosito/flutter-action@v2
+        with: {flutter-version: 3.27.4}
+      - run: |
+          sh setup.sh
+          if [ -n "${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}" ]; then
+            printf '%s' "${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}" | base64 -d > android/app/google-services.json || printf '%s' "${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}" > android/app/google-services.json
+          fi
+          flutter analyze --no-fatal-infos
+          flutter test
+          flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with: {name: apk, path: build/app/outputs/flutter-apk/app-release.apk}
