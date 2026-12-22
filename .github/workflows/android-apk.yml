@@ -40,32 +40,38 @@ jobs:
         run: sh setup.sh
 
       - name: Restore Firebase google-services.json from Secret (if set)
-        if: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON != '' }}
         env:
           GS_JSON_B64: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
         run: |
-          if echo "$GS_JSON_B64" | grep -q '^{'; then
-            printf '%s' "$GS_JSON_B64" > android/app/google-services.json
+          if [ -n "$GS_JSON_B64" ]; then
+            if echo "$GS_JSON_B64" | grep -q '^{'; then
+              printf '%s' "$GS_JSON_B64" > android/app/google-services.json
+            else
+              printf '%s' "$GS_JSON_B64" | base64 -d > android/app/google-services.json
+            fi
+            echo "Restored android/app/google-services.json"
           else
-            printf '%s' "$GS_JSON_B64" | base64 -d > android/app/google-services.json
+            echo "FIREBASE_GOOGLE_SERVICES_JSON not set yet; building without google-services.json"
           fi
 
       - name: Restore Release Keystore from Secret (if set)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/shriram-release.jks"
-          cat > android/key.properties <<EOF
-          storeFile=$RUNNER_TEMP/shriram-release.jks
-          storePassword=$STORE_PASS
-          keyAlias=$KEY_ALIAS
-          keyPassword=$KEY_PASS
-          EOF
-          echo "REQUIRE_RELEASE_SIGNING=true" >> "$GITHUB_ENV"
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/shriram-release.jks"
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$RUNNER_TEMP/shriram-release.jks" "$STORE_PASS" "$KEY_ALIAS" "$KEY_PASS" > android/key.properties
+            echo "REQUIRE_RELEASE_SIGNING=true" >> "$GITHUB_ENV"
+            echo "HAS_KEYSTORE=true" >> "$GITHUB_ENV"
+            echo "Configured permanent release signing keystore."
+          else
+            echo "ANDROID_KEYSTORE_BASE64 not set."
+            exit 1
+          fi
 
       - name: Run Flutter static analysis & unit tests
         run: |
@@ -76,7 +82,6 @@ jobs:
         run: flutter build apk --release
 
       - name: Verify APK signature (apksigner)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         run: |
           APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-release.apk
