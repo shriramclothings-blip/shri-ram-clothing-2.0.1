@@ -928,6 +928,26 @@ async function adjustVariantStock(client, { variantId, delta, reason = 'order_sa
     [nextStock, variantId]
   ).catch(() => {});
 
+  const threshold = Number(current.low_stock_threshold ?? 5);
+  if (Number(delta) < 0 && nextStock <= threshold) {
+    try {
+      const { recordBusinessEvent } = require('./businessEventService');
+      const pRow = await client.query('SELECT title, product_code FROM src_products WHERE id = $1 LIMIT 1', [current.product_id]);
+      const prodTitle = pRow.rows[0]?.title || `Product #${current.product_id}`;
+      recordBusinessEvent({
+        idempotencyKey: `inventory.low_stock:variant:${variantId}:${nextStock}`,
+        eventType: 'inventory.low_stock',
+        source: referenceType === 'pos_sale' ? 'pos' : 'website',
+        title: nextStock <= 0 ? 'Out of Stock Alert' : 'Low Stock Alert',
+        message: `${prodTitle} (${current.color || ''} ${current.size}) — ${nextStock} left`,
+        entityType: 'product',
+        entityId: String(current.product_id),
+        actorUserId: actorId || null,
+        metadata: { variantId, sku: current.sku, stock: nextStock, threshold },
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
   return { variant_id: variantId, stock_before: prevStock, stock_after: nextStock };
 }
 

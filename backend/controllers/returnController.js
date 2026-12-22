@@ -290,6 +290,20 @@ const createReturn = async (req, res) => {
 
     await client.query('COMMIT');
 
+    const { recordBusinessEvent, formatCurrency } = require('../services/businessEventService');
+    const evtType = return_type === 'refund' ? 'refund.processed' : 'return.created';
+    recordBusinessEvent({
+      idempotencyKey: `${evtType}:erp:${return_id}`,
+      eventType: evtType,
+      source: 'pos',
+      title: `${return_type === 'refund' ? 'POS Refund Processed' : 'POS Return Created'} — ${return_no}`,
+      message: `Bill ${original_sale_id} · ₹${formatCurrency(total_amount)} (${return_type.toUpperCase()})`,
+      entityType: 'return',
+      entityId: String(return_no),
+      actorUserId: req.user?.id || null,
+      metadata: { returnId: return_id, originalSaleId: original_sale_id, returnType: return_type, totalAmount: total_amount },
+    }).catch(() => {});
+
     return res.status(201).json({
       returnRecord: { ...returnRecord, exchange_sale_id },
       ...(exchange_sale_id ? { exchange_sale_id } : {}),

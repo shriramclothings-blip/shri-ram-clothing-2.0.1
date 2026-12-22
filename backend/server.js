@@ -255,6 +255,9 @@ app.use('/api/email', require('./routes/emailPortal'));
 // ── WhatsApp Integration API ──────────────────────────────────────────────────
 app.use('/api/whatsapp', require('./routes/whatsapp'));
 
+// ── Mobile Admin & Staff App API ──────────────────────────────────────────────
+app.use('/api/mobile', require('./routes/mobileApp'));
+
 // ── Public Order Tracking (no auth — token-based) ────────────────────────────
 const { getPublicTracking } = require('./controllers/orderTrackingController');
 app.get('/api/track/:token', getPublicTracking);

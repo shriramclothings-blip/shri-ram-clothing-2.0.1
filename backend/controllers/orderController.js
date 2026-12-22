@@ -419,6 +419,17 @@ const placeOrder = async (req, res) => {
       paymentMethod: req.body.payment_method || 'cod',
       itemCount: items.length,
     }).catch(() => {});
+    require('../services/businessEventService').recordBusinessEvent({
+      idempotencyKey: `order.created:${order.id}`,
+      eventType: 'order.created',
+      source: 'website',
+      title: `New Website Order — #${orderId}`,
+      message: `${customerName} · ₹${Number(total).toLocaleString('en-IN')} · ${items.length} item(s)`,
+      entityType: 'order',
+      entityId: String(orderId),
+      actorUserId: req.user?.id || null,
+      metadata: { dbOrderId: order.id, total, paymentMethod: req.body.payment_method || 'cod' },
+    }).catch(() => {});
 
     // Generate public tracking link then send WhatsApp + email
     getOrCreateTrackingLink(order.id).then(link => {
@@ -604,6 +615,30 @@ const paytmCallback = async (req, res) => {
           paymentMethod: 'paytm',
           itemCount: itemsRes.rows.length,
         }).catch(() => {});
+        const bizSvc = require('../services/businessEventService');
+        const payCust = userRes.rows[0]?.name || 'Customer';
+        bizSvc.recordBusinessEvent({
+          idempotencyKey: `order.created:${order.id}`,
+          eventType: 'order.created',
+          source: 'website',
+          title: `New Paid Order — #${order.order_id}`,
+          message: `${payCust} · ₹${bizSvc.formatCurrency(order.total)} · Paid via Paytm`,
+          entityType: 'order',
+          entityId: String(order.order_id),
+          actorUserId: order.user_id || null,
+          metadata: { dbOrderId: order.id, total: order.total, paymentMethod: 'paytm' },
+        }).catch(() => {});
+        bizSvc.recordBusinessEvent({
+          idempotencyKey: `payment.completed:${order.id}:${TXNID || 'paytm'}`,
+          eventType: 'payment.completed',
+          source: 'website',
+          title: `Payment Received — #${order.order_id}`,
+          message: `${payCust} · ₹${bizSvc.formatCurrency(order.total)} paid online`,
+          entityType: 'payment',
+          entityId: String(TXNID || order.order_id),
+          actorUserId: order.user_id || null,
+          metadata: { dbOrderId: order.id, amount: order.total, method: 'paytm' },
+        }).catch(() => {});
 
         // Generate tracking link and send WhatsApp confirmation
         getOrCreateTrackingLink(order.id).then(link => {
@@ -650,6 +685,17 @@ const paytmCallback = async (req, res) => {
 
     // Other statuses
     await pool.query('UPDATE src_orders SET payment_status=$1 WHERE id=$2', ['failed', order.id]);
+    require('../services/businessEventService').recordBusinessEvent({
+      idempotencyKey: `payment.failed:${order.id}:${req.body?.TXNID || 'paytm'}`,
+      eventType: 'payment.failed',
+      source: 'website',
+      title: `Payment Failed — #${order.order_id}`,
+      message: `${order.full_name || 'Customer'} · ₹${Number(order.total || 0).toLocaleString('en-IN')} payment failed`,
+      entityType: 'payment',
+      entityId: String(order.order_id),
+      actorUserId: order.user_id || null,
+      metadata: { dbOrderId: order.id, total: order.total },
+    }).catch(() => {});
     const redirectUrl = `${process.env.PAYTM_FRONTEND_URL}/order-failed?orderId=${order.id}`;
     return res.redirect(302, redirectUrl);
   } catch (err) {

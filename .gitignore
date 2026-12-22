@@ -22,6 +22,11 @@ desktop-pos/release/
 **/.env.local
 .env.*.local
 **/.env.*.local
+*.jks
+*.keystore
+**/key.properties
+**/google-services.json
+**/firebase-service-account.json
 
 # Keep non-secret templates & production URL configs tracked
 !.env.example

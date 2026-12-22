@@ -113,6 +113,16 @@ const register = async (req, res) => {
 
     // Notify super_admin — new user registered
     getNotifCtrl().notifyAdminNewUser({ userId: user.id, name, email }).catch(() => {});
+    require('../services/businessEventService').recordBusinessEvent({
+      idempotencyKey: `customer.created:${user.id}`,
+      eventType: 'customer.created',
+      source: 'website',
+      title: 'New Customer Registered',
+      message: `${name} (${email}) joined Shri Ram Clothings`,
+      entityType: 'customer',
+      entityId: String(user.id),
+      actorUserId: user.id,
+    }).catch(() => {});
 
     emitAuthEvent('signup', 'New Registration', `${name} (${email})`, 'success', { email, role: user.role });
     res.status(201).json({ token: signToken(user), user: await enrichUser(user) });
@@ -409,6 +419,16 @@ const googleLogin = async (req, res) => {
         [name, email, googleId, picture || null, assignedRole, req.tenant?.business_id || null, req.tenant?.store_id || null]
       );
       user = newUser.rows[0];
+      require('../services/businessEventService').recordBusinessEvent({
+        idempotencyKey: `customer.created:${user.id}`,
+        eventType: 'customer.created',
+        source: 'website',
+        title: 'New Customer (Google)',
+        message: `${name} (${email}) joined via Google Sign-In`,
+        entityType: 'customer',
+        entityId: String(user.id),
+        actorUserId: user.id,
+      }).catch(() => {});
     }
 
     // Re-fetch clean user
@@ -762,6 +782,16 @@ function phoneVerifyOTP(req, res) {
 
             user = insertResult.rows[0];
             console.log(`✅ New user registered via WhatsApp: ${phone}`);
+            require('../services/businessEventService').recordBusinessEvent({
+              idempotencyKey: `customer.created:${user.id}`,
+              eventType: 'customer.created',
+              source: 'website',
+              title: 'New Customer (WhatsApp OTP)',
+              message: `${name.trim()} (${phone}) registered via WhatsApp`,
+              entityType: 'customer',
+              entityId: String(user.id),
+              actorUserId: user.id,
+            }).catch(() => {});
 
             // Send welcome WhatsApp message
             try {

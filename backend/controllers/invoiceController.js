@@ -62,6 +62,17 @@ const ensureOrderInvoiceReady = async (orderId) => {
        RETURNING id, invoice_number, invoice_token, invoice_qr_data`,
       [invoiceNumber, invoiceToken, invoiceQrData, orderId]
     );
+    const { recordBusinessEvent } = require('../services/businessEventService');
+    recordBusinessEvent({
+      idempotencyKey: `invoice.created:${orderId}:${upd.rows[0]?.invoice_number || invoiceNumber}`,
+      eventType: 'invoice.created',
+      source: 'website',
+      title: `Invoice Ready — ${upd.rows[0]?.invoice_number || invoiceNumber}`,
+      message: `Invoice generated for order #${orderId}`,
+      entityType: 'invoice',
+      entityId: String(upd.rows[0]?.invoice_number || invoiceNumber),
+      metadata: { orderId },
+    }).catch(() => {});
     return upd.rows[0];
   }
 
@@ -71,18 +82,45 @@ const ensureOrderInvoiceReady = async (orderId) => {
 // ══════════════════════════════════════════════════════════════════════════════
 // Helper: Track Invoice Download
 // ══════════════════════════════════════════════════════════════════════════════
-const trackDownload = async (orderId, invoiceNumber, userId, downloadType, req) => {
+const trackDownload = async (orderId, invoiceNumber, userId, downloadType, req, extra = {}) => {
   try {
     const ip = req.headers['cf-connecting-ip'] || 
                req.headers['x-forwarded-for']?.split(',')[0].trim() ||
                req.socket?.remoteAddress || '';
     const userAgent = req.headers['user-agent'] || '';
+    const customerName = extra.customerName || req.user?.name || 'Customer';
+    const customerPhone = extra.customerPhone || req.user?.phone || null;
+    const channel = extra.channel || (downloadType === 'admin' ? 'admin' : 'website');
+    const saleId = extra.saleId || null;
 
-    await pool.query(
-      `INSERT INTO src_invoice_downloads (order_id, invoice_number, downloaded_by, download_type, ip_address, user_agent)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [orderId, invoiceNumber, userId, downloadType, ip.slice(0, 60), userAgent.slice(0, 500)]
+    const dlRes = await pool.query(
+      `INSERT INTO src_invoice_downloads
+         (order_id, sale_id, invoice_number, downloaded_by, download_type, ip_address, user_agent, customer_name, customer_phone, channel)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING id, downloaded_at`,
+      [orderId || null, saleId, invoiceNumber, userId || null, downloadType, ip.slice(0, 60), userAgent.slice(0, 500), String(customerName).slice(0, 180), customerPhone ? String(customerPhone).slice(0, 30) : null, channel]
     );
+    const dlRow = dlRes.rows[0];
+    if (dlRow && downloadType !== 'admin') {
+      const { recordBusinessEvent } = require('../services/businessEventService');
+      recordBusinessEvent({
+        idempotencyKey: `invoice.downloaded:${dlRow.id}`,
+        eventType: 'invoice.downloaded',
+        source: channel === 'pos' ? 'pos' : 'website',
+        title: `Invoice Downloaded — ${invoiceNumber}`,
+        message: `${customerName} downloaded invoice (${downloadType.toUpperCase()})`,
+        entityType: 'invoice',
+        entityId: String(invoiceNumber),
+        actorUserId: userId || null,
+        metadata: {
+          orderId: orderId || null,
+          saleId,
+          customerName,
+          downloadType,
+          downloadedAt: dlRow.downloaded_at,
+        },
+      }).catch(() => {});
+    }
   } catch (err) {
     console.warn('Invoice download tracking skipped:', err.message);
   }
@@ -536,7 +574,11 @@ const downloadInvoiceByToken = async (req, res) => {
 
     if (found.source === 'order') {
       const { doc, invoiceNumber } = await generateInvoicePDF(found.row.id);
-      await trackDownload(found.row.id, invoiceNumber, null, 'pdf', req).catch(() => {});
+      await trackDownload(found.row.id, invoiceNumber, req.user?.id || found.row.user_id || null, 'pdf', req, {
+        customerName: found.row.full_name || found.row.user_name || 'Public QR Visitor',
+        customerPhone: found.row.mobile || null,
+        channel: String(found.row.sales_channel || '').toUpperCase() === 'POS' ? 'pos' : 'website',
+      }).catch(() => {});
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="Invoice_${invoiceNumber}.pdf"`);
       doc.pipe(res);
@@ -548,6 +590,12 @@ const downloadInvoiceByToken = async (req, res) => {
     const PDFDocument = require('pdfkit');
     const sale = found.row;
     const invNo = sale.invoice_number || sale.bill_no || 'POS-BILL';
+    await trackDownload(null, invNo, req.user?.id || null, 'pdf', req, {
+      saleId: sale.id,
+      customerName: sale.full_name || 'Walk-in Customer',
+      customerPhone: sale.mobile || null,
+      channel: 'pos',
+    }).catch(() => {});
     const doc = new PDFDocument({ size: 'A4', margin: 40 });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="Invoice_${invNo}.pdf"`);

@@ -353,6 +353,19 @@ const createProduct = async (req, res) => {
     await invalidate('categories:*');
     await invalidate('rec:catalog:*');
 
+    const prodBiz = require('../services/businessEventService');
+    prodBiz.recordBusinessEvent({
+      idempotencyKey: `product.created:${product.id}`,
+      eventType: 'product.created',
+      source: req.posDevice ? 'pos' : 'admin',
+      title: 'New Product Published',
+      message: `${product.title} · ₹${prodBiz.formatCurrency(product.price)}`,
+      entityType: 'product',
+      entityId: String(product.id),
+      actorUserId: req.user?.id || null,
+      metadata: { title: product.title, price: product.price },
+    }).catch(() => {});
+
     res.status(201).json({ ...product, message: status === 'pending' ? 'Product submitted for review' : 'Product published' });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -558,6 +571,19 @@ const updateProduct = async (req, res) => {
       pool.query('SELECT * FROM src_product_colours WHERE product_id=$1 ORDER BY sort_order ASC, id ASC', [updatedProduct.id]).catch(() => ({ rows: savedColours || [] })),
     ]);
     const finalBundle = buildProductVariantBundle(updatedProduct, finalImgs.rows, finalVars.rows, finalCols.rows);
+
+    const updBiz = require('../services/businessEventService');
+    updBiz.recordBusinessEvent({
+      idempotencyKey: `product.updated:${updatedProduct.id}:${Date.now()}`,
+      eventType: 'product.updated',
+      source: req.posDevice ? 'pos' : 'admin',
+      title: 'Product Updated',
+      message: `${updatedProduct.title} · ₹${updBiz.formatCurrency(updatedProduct.price)}`,
+      entityType: 'product',
+      entityId: String(updatedProduct.id),
+      actorUserId: req.user?.id || null,
+      metadata: { title: updatedProduct.title, price: updatedProduct.price },
+    }).catch(() => {});
 
     res.json({
       ...updatedProduct,

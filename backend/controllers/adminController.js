@@ -806,6 +806,19 @@ const updateOrderStatus = async (req, res) => {
       [order.user_id, `Your order #${order.order_id} status updated to: ${status.toUpperCase()}`]
     );
     await log(pool, req.user.id, `order_${status}`, 'order', req.params.id, order.order_id);
+    const { recordBusinessEvent, formatCurrency } = require('../services/businessEventService');
+    const bizType = status === 'cancelled' ? 'order.cancelled' : status === 'refunded' ? 'refund.processed' : 'order.status_changed';
+    recordBusinessEvent({
+      idempotencyKey: `${bizType}:${order.id}:${order.updated_at ? new Date(order.updated_at).toISOString() : status}`,
+      eventType: bizType,
+      source: 'admin',
+      title: `Order #${order.order_id} — ${status.toUpperCase()}`,
+      message: `${order.full_name} · ₹${formatCurrency(order.total)} · Marked ${status.toUpperCase()}`,
+      entityType: 'order',
+      entityId: String(order.order_id),
+      actorUserId: req.user?.id || null,
+      metadata: { dbOrderId: order.id, status },
+    }).catch(() => {});
     if (status === 'cancelled' || status === 'refunded') {
       try {
         const { cancelOrderCommissions } = require('./influencerController');

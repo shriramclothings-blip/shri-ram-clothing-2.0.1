@@ -493,6 +493,23 @@ const advanceStage = async (req, res) => {
       meta:     { courier, tracking_id, location },
     });
 
+    if (stageStatusMap[stage]) {
+      const { recordBusinessEvent } = require('../services/businessEventService');
+      const mapped = stageStatusMap[stage];
+      const evtType = mapped === 'cancelled' ? 'order.cancelled' : 'order.status_changed';
+      recordBusinessEvent({
+        idempotencyKey: `${evtType}:ff:${oref}:${stage}`,
+        eventType: evtType,
+        source: 'admin',
+        title: `Order #${oref} — ${stage.replace(/_/g, ' ').toUpperCase()}`,
+        message: `Fulfillment updated to ${stage.replace(/_/g, ' ')}${courier ? ` via ${courier}` : ''}`,
+        entityType: 'order',
+        entityId: String(oref),
+        actorUserId: req.user?.id || null,
+        metadata: { stage, courier, tracking_id },
+      }).catch(() => {});
+    }
+
     await client.query('COMMIT');
 
     return res.json({
@@ -705,6 +722,18 @@ const confirmCODCollection = async (req, res) => {
     });
 
     await client.query('COMMIT');
+
+    require('../services/businessEventService').recordBusinessEvent({
+      idempotencyKey: `payment.completed:cod:${cod.order_id}`,
+      eventType: 'payment.completed',
+      source: 'admin',
+      title: `COD Payment Confirmed — #${cod.order_id}`,
+      message: `Cash on Delivery settled by ${req.user?.name || 'Staff'}`,
+      entityType: 'payment',
+      entityId: String(cod.order_id),
+      actorUserId: req.user?.id || null,
+      metadata: { orderId: cod.order_id, method: 'cod' },
+    }).catch(() => {});
 
     return res.json({ message: 'COD collection confirmed', order_id: cod.order_id });
   } catch (err) {

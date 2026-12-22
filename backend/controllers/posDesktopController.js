@@ -903,6 +903,31 @@ const checkoutSale = async (req, res) => {
       total: finalOrder.total,
       channel: 'POS',
     });
+    const posBiz = require('../services/businessEventService');
+    posBiz.recordBusinessEvent({
+      idempotencyKey: `pos.sale_created:${out.sale.id}`,
+      eventType: 'pos.sale_created',
+      source: 'pos',
+      title: `POS Bill — ${out.sale.bill_no}`,
+      message: `${finalOrder.full_name || 'Walk-in Customer'} · ₹${posBiz.formatCurrency(finalOrder.total)} · ${(finalOrder.payment_method || 'CASH').toUpperCase()}`,
+      entityType: 'order',
+      entityId: String(finalOrder.order_id || out.sale.bill_no),
+      actorUserId: req.user?.id || null,
+      metadata: { saleId: out.sale.id, dbOrderId: finalOrder.id, billNo: out.sale.bill_no, total: finalOrder.total },
+    }).catch(() => {});
+    if (finalOrder.invoice_number) {
+      posBiz.recordBusinessEvent({
+        idempotencyKey: `invoice.created:${finalOrder.id}:${finalOrder.invoice_number}`,
+        eventType: 'invoice.created',
+        source: 'pos',
+        title: `POS Invoice Ready — ${finalOrder.invoice_number}`,
+        message: `Bill ${out.sale.bill_no} · ₹${posBiz.formatCurrency(finalOrder.total)}`,
+        entityType: 'invoice',
+        entityId: String(finalOrder.invoice_number),
+        actorUserId: req.user?.id || null,
+        metadata: { dbOrderId: finalOrder.id, saleId: out.sale.id },
+      }).catch(() => {});
+    }
     if (invalidateCache) invalidateCache('products:*').catch(() => {});
 
     // Optional instant Email / WhatsApp invoice delivery (non-blocking response status included)
@@ -1387,6 +1412,19 @@ const processReturn = async (req, res) => {
     }
 
     await client.query('COMMIT');
+    const retBiz = require('../services/businessEventService');
+    const retEvtType = return_type === 'refund' ? 'refund.processed' : 'return.created';
+    retBiz.recordBusinessEvent({
+      idempotencyKey: `${retEvtType}:pos:${ret.id}`,
+      eventType: retEvtType,
+      source: 'pos',
+      title: `${return_type === 'refund' ? 'Refund Processed' : 'Return Processed'} — ${return_no}`,
+      message: `Order #${orig.order_id} · ₹${retBiz.formatCurrency(refundTotal)}`,
+      entityType: 'return',
+      entityId: String(return_no),
+      actorUserId: req.user?.id || null,
+      metadata: { returnId: ret.id, dbOrderId: orig.id, refundTotal, returnType: return_type },
+    }).catch(() => {});
     if (touchedVariants.length) {
       emitRealtime(businessId, 'stock:updated', { variant_ids: touchedVariants, source: 'POS_RETURN' });
       if (invalidateCache) invalidateCache('products:*').catch(() => {});
