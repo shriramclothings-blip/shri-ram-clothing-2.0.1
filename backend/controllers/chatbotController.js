@@ -994,7 +994,7 @@ async function placeOrderByAI({ userId, userEmail, userName, userPhone, productQ
 
 // ── AI Order Confirmation Email ────────────────────────────────────────────────
 async function sendAIOrderConfirmationEmail(to, name, orderId, total, items, address) {
-  const SITE = process.env.FRONTEND_URL?.split(',')[0]?.trim() || 'https://www.shriramclothings.in';
+  const SITE = require('../utils/publicUrls').getPublicSiteUrl();
   const year = new Date().getFullYear();
   const itemRows = items.map(i => `
     <tr>

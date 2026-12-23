@@ -9,19 +9,31 @@ const QRCode = require('qrcode');
 const bwipjs = require('bwip-js');
 const sharp = require('sharp');
 const { pool } = require('../config/db');
+const { getPublicSiteUrl, isLocalUrl } = require('../utils/publicUrls');
 
 const MM_TO_PT = 2.8346456693;
 const CR80_SHORT_MM = 53.98;
 const CR80_LONG_MM = 85.60;
 
-const FRONTEND_BASE_URL = (process.env.FRONTEND_URL || 'https://shriramclothings.in').replace(/\/+$/, '');
+const FRONTEND_BASE_URL = getPublicSiteUrl();
 
 function generateSecureQrToken() {
   return crypto.randomBytes(24).toString('base64url'); // 32 chars URL-safe high entropy
 }
 
 function buildVerifyUrl(qrToken) {
-  return `${FRONTEND_BASE_URL}/verify/${encodeURIComponent(qrToken)}`;
+  return `${getPublicSiteUrl()}/verify/${encodeURIComponent(qrToken)}`;
+}
+
+function normalizeVerifyUrl(rawUrl, qrToken) {
+  if (qrToken) return buildVerifyUrl(qrToken);
+  const raw = String(rawUrl || '').trim();
+  const base = getPublicSiteUrl();
+  if (!raw) return `${base}/verify/invalid`;
+  if (isLocalUrl(raw) || raw.includes(',')) {
+    return raw.replace(/^https?:\/\/[^/]+/i, base);
+  }
+  return raw;
 }
 
 function generateVerificationRef() {
@@ -151,7 +163,8 @@ async function resolveImageAsPngBuffer(srcUrl, maxWidth = 500) {
 }
 
 async function buildQrPngBuffer(qrUrl, size = 280) {
-  return QRCode.toBuffer(qrUrl || `${FRONTEND_BASE_URL}/verify/invalid`, {
+  const safeUrl = normalizeVerifyUrl(qrUrl);
+  return QRCode.toBuffer(safeUrl, {
     type: 'png',
     width: size,
     margin: 1,
@@ -665,7 +678,7 @@ async function prepareCardAssets(card) {
     resolveImageAsPngBuffer(sigSrc, 260),
     resolveImageAsPngBuffer(frontBgSrc, 600),
     resolveImageAsPngBuffer(backBgSrc, 600),
-    buildQrPngBuffer(card.qr_url, 260),
+    buildQrPngBuffer(normalizeVerifyUrl(card.qr_url, card.qr_token), 260),
     buildBarcodePngBuffer(card.barcode_value || card.card_number),
   ]);
 
@@ -979,6 +992,7 @@ module.exports = {
   FRONTEND_BASE_URL,
   generateSecureQrToken,
   buildVerifyUrl,
+  normalizeVerifyUrl,
   generateVerificationRef,
   normalizePhoneDigits,
   extractLookupCandidates,

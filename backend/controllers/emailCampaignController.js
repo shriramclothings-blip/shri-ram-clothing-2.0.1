@@ -85,9 +85,10 @@ const sendCampaign = async (req, res) => {
     }
 
     // Use custom HTML if provided, else build from template
+    const publicSite = require('../utils/publicUrls').getPublicSiteUrl();
     const buildHtml = (name) => custom_html?.trim()
       ? custom_html
-      : offerEmail(name || null, subject, bodyMessage, ctaText || 'Shop Now', ctaUrl || process.env.FRONTEND_URL?.split(',')[0], type);
+      : offerEmail(name || null, subject, bodyMessage, ctaText || 'Shop Now', ctaUrl || publicSite, type);
 
     // Send in batches of 10
     let successCount = 0;

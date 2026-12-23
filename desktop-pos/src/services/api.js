@@ -4,14 +4,14 @@ import { vault } from './vault';
 export const DEFAULT_CLOUD_BACKEND = 'https://shri-ram-clothing-2-0-1.onrender.com';
 export const DEFAULT_LOCAL_BACKEND = 'http://localhost:5000';
 
-let runtimeBaseUrl = DEFAULT_LOCAL_BACKEND;
+let runtimeBaseUrl = DEFAULT_CLOUD_BACKEND;
 let runtimeToken = null;
 let runtimeDeviceCreds = null;
 let onUnauthorizedCb = null;
 let onDeviceBlockedCb = null;
 
 export function setApiBaseUrl(url) {
-  runtimeBaseUrl = String(url || DEFAULT_LOCAL_BACKEND).replace(/\/+$/, '');
+  runtimeBaseUrl = String(url || DEFAULT_CLOUD_BACKEND).replace(/\/+$/, '');
   api.defaults.baseURL = `${runtimeBaseUrl}/api`;
 }
 
@@ -46,8 +46,7 @@ export async function initApiFromVault() {
   if (settings?.backendUrl) {
     setApiBaseUrl(settings.backendUrl);
   } else {
-    const info = window.posDesktop ? await window.posDesktop.getAppInfo() : { isPackaged: false };
-    setApiBaseUrl(info?.isPackaged ? DEFAULT_CLOUD_BACKEND : DEFAULT_LOCAL_BACKEND);
+    setApiBaseUrl(DEFAULT_CLOUD_BACKEND);
   }
   if (auth?.token) {
     setAuthToken(auth.token);
@@ -59,7 +58,7 @@ export async function initApiFromVault() {
 }
 
 export const api = axios.create({
-  baseURL: `${DEFAULT_LOCAL_BACKEND}/api`,
+  baseURL: `${DEFAULT_CLOUD_BACKEND}/api`,
   timeout: 30000,
   headers: { 'Content-Type': 'application/json' },
 });

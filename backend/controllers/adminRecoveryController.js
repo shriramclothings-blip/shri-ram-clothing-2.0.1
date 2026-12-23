@@ -205,7 +205,8 @@ const generateRecoveryLink = async (req, res) => {
       [user.email, token, expires]
     );
 
-    const site = (process.env.SITE_URL || process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].trim();
+    const { getPublicSiteUrl } = require('../utils/publicUrls');
+    const site = getPublicSiteUrl();
     const recoveryUrl = `${site}/reset-password?token=${token}&email=${encodeURIComponent(user.email)}`;
 
     const deliveryEmail = (altEmail && altEmail !== user.email.toLowerCase()) ? altEmail : user.email;

@@ -571,7 +571,7 @@ const syncInvoice = async (req, res) => {
           paymentMode: payment_method,
           notes: notes,
           invoiceToken: rawToken,
-          qrUrl: `${process.env.FRONTEND_URL?.split(',')[0] || ''}/my-billing/invoice/${rawToken}`,
+          qrUrl: `${require('../utils/publicUrls').getPublicSiteUrl()}/my-billing/invoice/${rawToken}`,
           deviceId: device_id,
           userId: req.user?.id
         };
@@ -595,7 +595,7 @@ const syncInvoice = async (req, res) => {
       status:       sale.status,
       payment_status: sale.payment_status,
       public_token: rawToken,
-      public_url: `${process.env.FRONTEND_URL?.split(',')[0] || ''}/my-billing/invoice/${rawToken}`,
+      public_url: `${require('../utils/publicUrls').getPublicSiteUrl()}/my-billing/invoice/${rawToken}`,
     });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -690,7 +690,7 @@ const revokeToken = async (req, res) => {
       );
 
       newToken = rawToken;
-      newPublicUrl = `${process.env.FRONTEND_URL?.split(',')[0] || ''}/my-billing/invoice/${rawToken}`;
+      newPublicUrl = `${require('../utils/publicUrls').getPublicSiteUrl()}/my-billing/invoice/${rawToken}`;
 
       await auditEvent(client, {
         businessId: business_id,
@@ -1178,7 +1178,7 @@ const sendReceiptEmail = async (req, res) => {
     const tokenPrefix = tokenRow.rows[0]?.token_prefix;
     // We need the full token — not stored; use prefix for display only;
     // send the admin link for the PDF instead
-    const adminUrl = `${process.env.FRONTEND_URL?.split(',')[0] || ''}/admin/pos/invoices/${saleId}`;
+    const adminUrl = `${require('../utils/publicUrls').getPublicSiteUrl()}/admin/pos/invoices/${saleId}`;
 
     const itemsRes = await pool.query(
       `SELECT title, quantity, unit_price, line_total FROM src_erp_sale_items WHERE sale_id=$1`,

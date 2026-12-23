@@ -64,6 +64,10 @@ async function run() {
     assert.strictEqual(c2Res.statusCode, 201);
     const card2 = c2Res.body.card;
     created.cardIds.push(card2.id);
+    assert.ok(
+      card2.qr_url.startsWith('https://') && !/localhost|127\.0\.0\.1|,/.test(card2.qr_url),
+      `Reissued card QR URL must resolve to live online domain, got: ${card2.qr_url}`
+    );
 
     // Profile & photo update notifications directly awaited
     const rProf = await empComm.notifyProfileUpdated(emp.id, { changesSummary: ['department updated', 'designation updated'], actorId: adminUser.id });

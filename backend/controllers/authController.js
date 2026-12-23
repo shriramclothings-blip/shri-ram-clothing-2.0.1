@@ -102,7 +102,7 @@ const register = async (req, res) => {
             <p style="margin:0;font-size:12px;color:#5a5750;letter-spacing:0.1em;text-transform:uppercase;margin-bottom:6px">Registered Email</p>
             <p style="margin:0;font-size:14px;color:#1e1b18;font-weight:500">${email}</p>
           </div>
-          <a href="${(process.env.SITE_URL || process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].trim()}" style="display:inline-block;background:#1e1b18;color:#faf7f2;padding:14px 36px;text-decoration:none;font-size:11px;font-weight:600;letter-spacing:0.18em;text-transform:uppercase">Shop Now</a>
+          <a href="${require('../utils/publicUrls').getPublicSiteUrl()}" style="display:inline-block;background:#1e1b18;color:#faf7f2;padding:14px 36px;text-decoration:none;font-size:11px;font-weight:600;letter-spacing:0.18em;text-transform:uppercase">Shop Now</a>
           <p style="color:#8a8275;font-size:12px;margin-top:28px;padding-top:24px;border-top:1px solid #e6e0d8">If you did not create this account, please contact us at support@shriramclothings.in</p>
         </div>
         <div style="padding:20px 40px;text-align:center;background:#f5f0e8">
@@ -474,7 +474,7 @@ const googleLogin = async (req, res) => {
               <p style="margin:0;font-size:12px;color:#5a5750;letter-spacing:0.1em;text-transform:uppercase;margin-bottom:6px">Registered Email</p>
               <p style="margin:0;font-size:14px;color:#1e1b18;font-weight:500">${safeUser.email}</p>
             </div>
-            <a href="${(process.env.SITE_URL || process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].trim()}" style="display:inline-block;background:#1e1b18;color:#faf7f2;padding:14px 36px;text-decoration:none;font-size:11px;font-weight:600;letter-spacing:0.18em;text-transform:uppercase">Shop Now</a>
+            <a href="${require('../utils/publicUrls').getPublicSiteUrl()}" style="display:inline-block;background:#1e1b18;color:#faf7f2;padding:14px 36px;text-decoration:none;font-size:11px;font-weight:600;letter-spacing:0.18em;text-transform:uppercase">Shop Now</a>
             <p style="color:#8a8275;font-size:12px;margin-top:28px;padding-top:24px;border-top:1px solid #e6e0d8">If you did not create this account, contact us at support@shriramclothings.in</p>
           </div>
           <div style="padding:20px 40px;text-align:center;background:#f5f0e8">

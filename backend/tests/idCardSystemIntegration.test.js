@@ -105,9 +105,11 @@ async function run() {
     const card1 = resCard.body.card;
     createdCardIds.push(card1.id);
     assert.ok(card1.card_number && card1.qr_token && card1.barcode_value);
+    assert.ok(card1.qr_url.startsWith('https://'), `QR URL must use HTTPS online domain, got: ${card1.qr_url}`);
+    assert.ok(!/localhost|127\.0\.0\.1|,/.test(card1.qr_url), `QR URL must never contain localhost or commas, got: ${card1.qr_url}`);
     assert.ok(card1.qr_url.includes(`/verify/${card1.qr_token}`), 'QR URL embeds opaque token only');
     assert.ok(!card1.qr_url.includes(testPhone) && !card1.qr_url.includes('Secret'), 'QR URL does NOT leak PII');
-    console.log('  ✅ 5. Generated CR80 ID Card:', card1.card_number);
+    console.log('  ✅ 5. Generated CR80 ID Card (live HTTPS QR):', card1.card_number, card1.qr_url);
 
     // 6. Export Dual-Side PDF & 300 DPI PNG
     const [pdfBuf, pngBuf] = await Promise.all([

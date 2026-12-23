@@ -531,9 +531,9 @@ const placeOrder = async (req, res) => {
 
     // Generate public tracking link then send WhatsApp + email
     getOrCreateTrackingLink(order.id).then(link => {
-      const isProd  = process.env.NODE_ENV === 'production';
-      const BACKEND = (process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || (isProd ? 'https://shri-ram-clothing-2-0-1.onrender.com' : `http://localhost:${process.env.PORT || 5000}`)).replace(/\/$/, '');
-      const SITE    = (process.env.SITE_URL || (isProd ? 'https://www.shriramclothings.in' : 'http://localhost:5173')).replace(/\/$/, '');
+      const { getPublicBackendUrl, getPublicSiteUrl } = require('../utils/publicUrls');
+      const BACKEND = getPublicBackendUrl();
+      const SITE    = getPublicSiteUrl();
       // UTM short link (backend /t/:slug) → redirects to frontend page
       const trackingUrl = link.utm_slug
         ? `${BACKEND}/t/${link.utm_slug}`
@@ -744,9 +744,9 @@ const paytmCallback = async (req, res) => {
 
         // Generate tracking link and send WhatsApp confirmation
         getOrCreateTrackingLink(order.id).then(link => {
-          const isProd  = process.env.NODE_ENV === 'production';
-          const BACKEND = (process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || (isProd ? 'https://shri-ram-clothing-2-0-1.onrender.com' : `http://localhost:${process.env.PORT || 5000}`)).replace(/\/$/, '');
-          const SITE    = (process.env.SITE_URL || (isProd ? 'https://www.shriramclothings.in' : 'http://localhost:5173')).replace(/\/$/, '');
+          const { getPublicBackendUrl, getPublicSiteUrl } = require('../utils/publicUrls');
+          const BACKEND = getPublicBackendUrl();
+          const SITE    = getPublicSiteUrl();
           const trackingUrl = link.utm_slug
             ? `${BACKEND}/t/${link.utm_slug}`
             : `${SITE}/order-track/${link.token}`;

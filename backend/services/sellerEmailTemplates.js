@@ -4,8 +4,9 @@
  * All seller-facing transactional emails — matching Shri Ram Clothings brand.
  */
 
+const { getPublicSiteUrl } = require('../utils/publicUrls');
 const YEAR = new Date().getFullYear();
-const SITE        = process.env.FRONTEND_URL?.split(',')[0] || 'https://www.shriramclothings.in';
+const SITE        = getPublicSiteUrl();
 const SELLER_SITE = process.env.SELLER_PORTAL_URL            || 'https://seller.shriramclothings.in';
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL              || 'support@shriramclothings.in';
 

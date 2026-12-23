@@ -218,7 +218,7 @@ function buildPublicVerificationPayload(card, evalState, isAuthenticated, canVie
       category_badge_color: card.category_badge_color || '#112239',
       issue_date: card.issue_date,
       expiry_date: card.expiry_date,
-      qr_url: card.qr_url,
+      qr_url: card.qr_token ? buildVerifyUrl(card.qr_token) : card.qr_url,
       replaced_by_card_id: card.replaced_by_card_id || null,
       replaces_card_id: card.replaces_card_id || null,
     },
@@ -284,14 +284,14 @@ const listEmployees = async (req, res) => {
       `SELECT ${EMPLOYEE_BASE_SELECT},
               lc.id AS active_card_id, lc.card_number AS active_card_number,
               lc.status AS active_card_status, lc.expiry_date AS active_card_expiry,
-              lc.qr_url AS active_card_qr_url, lc.barcode_value AS active_card_barcode,
+              lc.qr_token AS active_card_qr_token, lc.qr_url AS active_card_qr_url, lc.barcode_value AS active_card_barcode,
               COALESCE(cc.card_count, 0)::int AS card_count
        FROM src_users u
        LEFT JOIN src_stores s ON s.id = u.store_id
        LEFT JOIN src_warehouses w ON w.id = u.warehouse_id
        LEFT JOIN src_users mgr ON mgr.id = u.reporting_manager_id
        LEFT JOIN LATERAL (
-         SELECT id, card_number, status, expiry_date, qr_url, barcode_value
+         SELECT id, card_number, status, expiry_date, qr_token, qr_url, barcode_value
          FROM src_id_cards c2
          WHERE c2.employee_id = u.id
          ORDER BY (c2.status = 'active') DESC, c2.created_at DESC
@@ -307,7 +307,10 @@ const listEmployees = async (req, res) => {
     );
 
     return res.json({
-      employees: rowsRes.rows,
+      employees: rowsRes.rows.map((r) => ({
+        ...r,
+        active_card_qr_url: r.active_card_qr_token ? buildVerifyUrl(r.active_card_qr_token) : r.active_card_qr_url,
+      })),
       total: countRes.rows[0]?.total || 0,
       page,
       limit,
@@ -366,7 +369,11 @@ const getEmployeeById = async (req, res) => {
 
     return res.json({
       employee: empRes.rows[0],
-      cards: cardsRes.rows.map((row) => ({ ...row, computed_state: evaluateCardState(row) })),
+      cards: cardsRes.rows.map((row) => ({
+        ...row,
+        qr_url: row.qr_token ? buildVerifyUrl(row.qr_token) : row.qr_url,
+        computed_state: evaluateCardState(row),
+      })),
       verification_logs: logsRes.rows,
     });
   } catch (err) {
@@ -779,7 +786,11 @@ const getDashboard = async (req, res) => {
         total_registered_employees: empCountRes.rows[0]?.total_employees || 0,
         ...(cardCountsRes.rows[0] || {}),
       },
-      recent_cards: recentCardsRes.rows.map((r) => ({ ...r, computed_state: evaluateCardState(r) })),
+      recent_cards: recentCardsRes.rows.map((r) => ({
+        ...r,
+        qr_url: r.qr_token ? buildVerifyUrl(r.qr_token) : r.qr_url,
+        computed_state: evaluateCardState(r),
+      })),
       recent_verifications: recentVerifsRes.rows,
       failed_verifications: failedVerifsRes.rows,
       verification_trend: trendRes.rows,
@@ -1262,7 +1273,11 @@ const createIdCards = async (req, res) => {
       `SELECT ${CARD_FULL_SELECT} ${CARD_FULL_JOINS} WHERE c.id = ANY($1::int[]) ORDER BY c.id DESC`,
       [createdIds]
     );
-    const cards = rowsRes.rows.map((r) => ({ ...r, computed_state: evaluateCardState(r) }));
+    const cards = rowsRes.rows.map((r) => ({
+      ...r,
+      qr_url: r.qr_token ? buildVerifyUrl(r.qr_token) : r.qr_url,
+      computed_state: evaluateCardState(r),
+    }));
     for (const c of cards) {
       empComm.notifyIdCardEvent(c.id, {
         eventType: 'id_card_issued',
@@ -1353,7 +1368,11 @@ const listIdCards = async (req, res) => {
     );
 
     return res.json({
-      cards: rowsRes.rows.map((r) => ({ ...r, computed_state: evaluateCardState(r) })),
+      cards: rowsRes.rows.map((r) => ({
+        ...r,
+        qr_url: r.qr_token ? buildVerifyUrl(r.qr_token) : r.qr_url,
+        computed_state: evaluateCardState(r),
+      })),
       total: countRes.rows[0]?.total || 0,
       page,
       limit,
@@ -1370,7 +1389,12 @@ const getIdCardById = async (req, res) => {
     if (!id) return res.status(400).json({ message: 'Invalid ID card ID' });
     const rowRes = await pool.query(`SELECT ${CARD_FULL_SELECT} ${CARD_FULL_JOINS} WHERE c.id = $1`, [id]);
     if (!rowRes.rows.length) return res.status(404).json({ message: 'ID card not found' });
-    const card = { ...rowRes.rows[0], computed_state: evaluateCardState(rowRes.rows[0]) };
+    const rawCard = rowRes.rows[0];
+    const card = {
+      ...rawCard,
+      qr_url: rawCard.qr_token ? buildVerifyUrl(rawCard.qr_token) : rawCard.qr_url,
+      computed_state: evaluateCardState(rawCard),
+    };
 
     const [logsRes, auditsRes] = await Promise.all([
       pool.query('SELECT * FROM src_id_card_verification_logs WHERE card_id = $1 ORDER BY verified_at DESC LIMIT 30', [id]),
@@ -1465,6 +1489,8 @@ const replaceIdCard = async (req, res) => {
     await client.query('COMMIT');
 
     const freshRes = await pool.query(`SELECT ${CARD_FULL_SELECT} ${CARD_FULL_JOINS} WHERE c.id = $1`, [newId]);
+    const freshCard = freshRes.rows[0];
+    if (freshCard?.qr_token) freshCard.qr_url = buildVerifyUrl(freshCard.qr_token);
     empComm.notifyIdCardEvent(newId, {
       eventType: 'id_card_reissued',
       oldCardNumber: oldCard.card_number,
@@ -1473,7 +1499,7 @@ const replaceIdCard = async (req, res) => {
       actorId: req.user?.id || null,
     }).catch(() => {});
     return res.status(201).json({
-      card: { ...freshRes.rows[0], computed_state: evaluateCardState(freshRes.rows[0]) },
+      card: { ...freshCard, computed_state: evaluateCardState(freshCard) },
       replaced_card_id: oldId,
       message: 'Replacement card issued and previous card automatically invalidated.',
     });
@@ -1524,7 +1550,7 @@ const renewIdCard = async (req, res) => {
       attachPdf: true,
       actorId: req.user?.id || null,
     }).catch(() => {});
-    return res.json({ card: { ...cur, ...upd.rows[0], computed_state: evaluateCardState({ ...cur, ...upd.rows[0] }) } });
+    return res.json({ card: { ...cur, ...upd.rows[0], qr_url: (upd.rows[0].qr_token || cur.qr_token) ? buildVerifyUrl(upd.rows[0].qr_token || cur.qr_token) : cur.qr_url, computed_state: evaluateCardState({ ...cur, ...upd.rows[0] }) } });
   } catch (err) {
     return res.status(500).json({ message: err.message });
   }

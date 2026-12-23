@@ -1,6 +1,7 @@
 'use strict';
 
 const { pool } = require('../config/db');
+const { buildVerifyUrl } = require('../services/IdCardService');
 const {
   isVerifiedEmployeeRole,
   getSettings,
@@ -65,6 +66,14 @@ const getMyPrivilegeProfile = async (req, res) => {
       ),
     ]);
 
+    const rawActiveCard = cardRes.rows[0] || eligibility.card || null;
+    const activeCard = rawActiveCard
+      ? {
+          ...rawActiveCard,
+          qr_url: rawActiveCard.qr_token ? buildVerifyUrl(rawActiveCard.qr_token) : rawActiveCard.qr_url,
+        }
+      : null;
+
     const s = statsRes.rows[0] || {};
     return res.json({
       is_employee: true,
@@ -76,7 +85,7 @@ const getMyPrivilegeProfile = async (req, res) => {
       allow_stacking_with_coupons: Boolean(eligibility.settings?.allow_stacking_with_coupons),
       allow_stacking_with_sale_items: Boolean(eligibility.settings?.allow_stacking_with_sale_items),
       employee: eligibility.employee,
-      active_card: cardRes.rows[0] || eligibility.card || null,
+      active_card: activeCard,
       usage: eligibility.usage || { orders_today: 0, discount_this_month: 0 },
       remaining_monthly_cap: eligibility.remainingMonthlyCap ?? null,
       summary: {

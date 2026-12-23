@@ -264,7 +264,7 @@ const getOrderDetail = async (req, res) => {
     let qrDataUrl = null;
     try {
       const invoiceToken = order.invoice_token || oref;
-      const invoiceUrl   = `${process.env.FRONTEND_URL?.split(',')[0] || 'https://www.shriramclothings.in'}/invoice/${invoiceToken}`;
+      const invoiceUrl   = `${require('../utils/publicUrls').getPublicSiteUrl()}/invoice/${invoiceToken}`;
       qrDataUrl = await QRCode.toDataURL(invoiceUrl, {
         width:            200,
         margin:           1,
@@ -1153,7 +1153,7 @@ const getOrderBarcode = async (req, res) => {
     const text = orderRes.rows[0].invoice_number || oref;
 
     if (type === 'qr') {
-      const url = `${(process.env.FRONTEND_URL || 'https://www.shriramclothings.in').split(',')[0]}/order/${oref}`;
+      const url = `${require('../utils/publicUrls').getPublicSiteUrl()}/order/${oref}`;
       const qrPng = await QRCode.toBuffer(url, { type: 'png', width: 300, margin: 2 });
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Content-Disposition', `inline; filename="qr_${oref}.png"`);
