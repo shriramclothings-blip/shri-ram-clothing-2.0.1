@@ -79,16 +79,23 @@ jobs:
           flutter test
 
       - name: Build Signed Release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }}
 
       - name: Verify APK signature (apksigner)
         run: |
           APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-release.apk
 
-      - name: Copy versioned APK for Release
+      - name: Copy versioned APK & compute SHA-256
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/ShriRamClothings-Admin-v1.0.${{ github.run_number }}.apk"
+          APK_NAME="ShriRamClothings-Admin-v1.0.${{ github.run_number }}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/$APK_NAME"
+          SHA256=$(sha256sum "build/app/outputs/flutter-apk/$APK_NAME" | awk '{print $1}')
+          SIZE=$(stat -c%s "build/app/outputs/flutter-apk/$APK_NAME")
+          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+          echo "APK_SHA256=$SHA256" >> "$GITHUB_ENV"
+          echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
+          echo "Built $APK_NAME ($SIZE bytes, sha256=$SHA256)"
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
@@ -103,8 +110,39 @@ jobs:
           name: Shri Ram Clothing's Mobile Admin v1.0.${{ github.run_number }}
           body: |
             Signed Android Release APK (`com.shriramclothing.shri_ram_clothing`).
+            - Version: `1.0.${{ github.run_number }}` (Build `${{ github.run_number }}`)
             - Commit: `${{ github.sha }}`
+            - SHA-256: `${{ env.APK_SHA256 }}`
           files: |
             src-mobile-app/ShriRamClothing-app/build/app/outputs/flutter-apk/ShriRamClothings-Admin-v1.0.${{ github.run_number }}.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Register Mobile Release on Website Backend
+        working-directory: .
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+          REL_SECRET: ${{ secrets.MOBILE_RELEASE_WEBHOOK_SECRET || secrets.POS_RELEASE_WEBHOOK_SECRET }}
+        run: |
+          TARGET_URL="${BACKEND_URL:-https://shri-ram-clothing-2-0-1.onrender.com}"
+          TAG="mobile-v1.0.${{ github.run_number }}"
+          APK_URL="https://github.com/${{ github.repository }}/releases/download/$TAG/${{ env.APK_NAME }}"
+          PAYLOAD=$(python3 -c "import json, os; print(json.dumps({
+            'version_name': '1.0.${{ github.run_number }}',
+            'version_code': int('${{ github.run_number }}'),
+            'release_number': 'SRC-MOB-${{ github.run_number }}',
+            'github_tag': '$TAG',
+            'commit_sha': '${{ github.sha }}',
+            'apk_url': '$APK_URL',
+            'sha256_checksum': os.environ.get('APK_SHA256', ''),
+            'file_size_bytes': int(os.environ.get('APK_SIZE', '0') or 0),
+            'release_notes': 'Automated Shri Ram Clothings Mobile Admin release v1.0.${{ github.run_number }}'
+          }))")
+          if [ -n "$REL_SECRET" ]; then
+            curl -fsSL -X POST "$TARGET_URL/api/mobile/releases/ci-publish" \
+              -H "Content-Type: application/json" \
+              -H "X-Mobile-Release-Secret: $REL_SECRET" \
+              -d "$PAYLOAD" || echo "Backend notify skipped or deferred (GitHub Releases fallback stays active)."
+          else
+            echo "No release webhook secret configured; app auto-update uses GitHub Releases fallback."
+          fi

@@ -211,6 +211,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
           }
           final p = _products[idx];
           final stock = (p['stock'] as num?)?.toInt() ?? 0;
+          final sellPrice = (p['sellingPrice'] ?? p['price']) as num? ?? 0;
+          final mrp = (p['mrp'] as num?) ?? sellPrice;
+          final discPct = (p['discountPercent'] as num?)?.toDouble() ?? 0;
+          final hasDiscount = mrp > sellPrice && sellPrice > 0;
+          final variants = (p['variants'] as List?) ?? const [];
           final stockColor = stock <= 0
               ? BrandTheme.crimson
               : stock <= 5
@@ -218,7 +223,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   : BrandTheme.emerald;
 
           return InkWell(
-            onTap: canEdit ? () => _openEditor(p) : null,
+            onTap: () => _openProductDetails(p, canEdit),
             borderRadius: BorderRadius.circular(14),
             child: Container(
               padding: const EdgeInsets.all(12),
@@ -264,35 +269,215 @@ class _ProductsScreenState extends State<ProductsScreen> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '${p['category'] ?? 'Apparel'} · Code: ${p['productCode'] ?? p['code'] ?? '-'}',
+                          '${p['category'] ?? 'Apparel'} · Code: ${p['productCode'] ?? p['code'] ?? '-'}'
+                          '${variants.isNotEmpty ? ' · ${variants.length} vars' : ''}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(color: BrandTheme.textSecondary, fontSize: 12),
                         ),
                         const SizedBox(height: 5),
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
-                              BrandTheme.formatInr(p['price'] as num?),
+                              BrandTheme.formatInr(sellPrice),
                               style: const TextStyle(
                                 color: BrandTheme.gold,
                                 fontWeight: FontWeight.w800,
-                                fontSize: 14,
+                                fontSize: 14.5,
                               ),
                             ),
-                            const SizedBox(width: 10),
+                            if (hasDiscount)
+                              Text(
+                                BrandTheme.formatInr(mrp),
+                                style: const TextStyle(
+                                  color: BrandTheme.textMuted,
+                                  fontSize: 11.5,
+                                  decoration: TextDecoration.lineThrough,
+                                ),
+                              ),
+                            if (hasDiscount && discPct > 0)
+                              StatusPill(
+                                label: '${discPct.toStringAsFixed(discPct % 1 == 0 ? 0 : 1)}% OFF',
+                                color: BrandTheme.emerald,
+                              ),
                             StatusPill(label: '$stock in stock', color: stockColor),
                           ],
                         ),
                       ],
                     ),
                   ),
-                  if (canEdit) const Icon(Icons.edit_outlined, color: BrandTheme.goldMuted, size: 18),
+                  if (canEdit)
+                    IconButton(
+                      icon: const Icon(Icons.edit_outlined, color: BrandTheme.goldMuted, size: 19),
+                      onPressed: () => _openEditor(p),
+                    )
+                  else
+                    const Icon(Icons.chevron_right, color: BrandTheme.textMuted, size: 20),
                 ],
               ),
             ),
           );
         },
+      ),
+    );
+  }
+
+  void _openProductDetails(Map<String, dynamic> p, bool canEdit) {
+    final sellPrice = (p['sellingPrice'] ?? p['price']) as num? ?? 0;
+    final mrp = (p['mrp'] as num?) ?? sellPrice;
+    final discPct = (p['discountPercent'] as num?)?.toDouble() ?? 0;
+    final variants = ((p['variants'] as List?) ?? const []).cast<Map<String, dynamic>>();
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: BrandTheme.bgElevated,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (c) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        maxChildSize: 0.94,
+        builder: (_, sc) => ListView(
+          controller: sc,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(color: BrandTheme.borderStrong, borderRadius: BorderRadius.circular(2)),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                if (p['imageUrl'] != null && '${p['imageUrl']}'.isNotEmpty)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.network('${p['imageUrl']}', width: 68, height: 68, fit: BoxFit.cover),
+                  ),
+                if (p['imageUrl'] != null && '${p['imageUrl']}'.isNotEmpty) const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${p['title'] ?? p['name']}',
+                          style: const TextStyle(color: BrandTheme.textPrimary, fontWeight: FontWeight.w700, fontSize: 16)),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${p['category'] ?? 'Apparel'} · Code: ${p['productCode'] ?? p['code'] ?? '-'}',
+                        style: const TextStyle(color: BrandTheme.textSecondary, fontSize: 12.5),
+                      ),
+                      const SizedBox(height: 5),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          Text(BrandTheme.formatInr(sellPrice),
+                              style: const TextStyle(color: BrandTheme.gold, fontWeight: FontWeight.w800, fontSize: 16)),
+                          if (mrp > sellPrice)
+                            Text(BrandTheme.formatInr(mrp),
+                                style: const TextStyle(
+                                  color: BrandTheme.textMuted,
+                                  fontSize: 13,
+                                  decoration: TextDecoration.lineThrough,
+                                )),
+                          if (mrp > sellPrice && discPct > 0)
+                            StatusPill(
+                              label: '${discPct.toStringAsFixed(discPct % 1 == 0 ? 0 : 1)}% OFF',
+                              color: BrandTheme.emerald,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (p['fabric'] != null || p['fitType'] != null || p['primaryColour'] != null)
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  if (p['primaryColour'] != null) StatusPill(label: 'Colour: ${p['primaryColour']}', color: BrandTheme.gold),
+                  if (p['fabric'] != null) StatusPill(label: 'Fabric: ${p['fabric']}', color: BrandTheme.textSecondary),
+                  if (p['fitType'] != null) StatusPill(label: 'Fit: ${p['fitType']}', color: BrandTheme.textSecondary),
+                ],
+              ),
+            const SizedBox(height: 16),
+            Text('SIZE & COLOUR VARIANTS (${variants.length})',
+                style: const TextStyle(color: BrandTheme.goldMuted, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1)),
+            const SizedBox(height: 8),
+            if (variants.isEmpty)
+              const Text('No size variants configured yet.', style: TextStyle(color: BrandTheme.textSecondary, fontSize: 13))
+            else
+              for (final v in variants)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: BrandTheme.card,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: BrandTheme.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${v['color'] ?? p['primaryColour'] ?? 'Default'} · Size ${v['size'] ?? 'Free'}',
+                              style: const TextStyle(color: BrandTheme.textPrimary, fontWeight: FontWeight.w600, fontSize: 13.5),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'SKU: ${v['sku'] ?? '-'} · Barcode: ${v['barcode'] ?? p['productCode'] ?? '-'}',
+                              style: const TextStyle(color: BrandTheme.textSecondary, fontSize: 11.5),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            BrandTheme.formatInr((v['sellingPrice'] ?? sellPrice) as num?),
+                            style: const TextStyle(color: BrandTheme.gold, fontWeight: FontWeight.w700, fontSize: 13.5),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Stock: ${v['stock'] ?? 0}',
+                            style: TextStyle(
+                              color: ((v['stock'] as num?) ?? 0) > 0 ? BrandTheme.emerald : BrandTheme.crimson,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+            if (canEdit) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: BrandTheme.gold, foregroundColor: BrandTheme.bg),
+                onPressed: () {
+                  Navigator.pop(c);
+                  _openEditor(p);
+                },
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Edit Base Details & Photo', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

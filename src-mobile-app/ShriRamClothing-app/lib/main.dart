@@ -5,10 +5,14 @@ import 'screens/invoices_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/more_screen.dart';
 import 'screens/orders_screen.dart';
+import 'screens/portals_screen.dart';
+import 'screens/pos_billing_screen.dart';
 import 'screens/products_screen.dart';
 import 'screens/scanner_screen.dart';
+import 'screens/shipment_portal_screen.dart';
 import 'services/api_client.dart';
 import 'services/notification_service.dart';
+import 'services/update_service.dart';
 import 'theme/brand_theme.dart';
 import 'widgets/state_views.dart';
 
@@ -24,6 +28,7 @@ Future<void> main() async {
   if (ApiClient.isAuthenticated) {
     NotificationService.ensureFirebaseRegistered();
     NotificationService.startPollingLoop();
+    UpdateService.checkForUpdates(silent: true);
   }
 }
 
@@ -58,6 +63,18 @@ class _MainShellState extends State<MainShell> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   int _tabIndex = 0;
 
+  void _openPosBilling() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PosBillingScreen()));
+  }
+
+  void _openShipmentPortal() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShipmentPortalScreen()));
+  }
+
+  void _openPortals() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PortalsScreen()));
+  }
+
   void _openInvoices() {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InvoicesScreen()));
   }
@@ -81,56 +98,81 @@ class _MainShellState extends State<MainShell> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.all(20),
-                child: Row(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const BrandMonogram(size: 44),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(user?.name ?? 'Staff',
-                              style: const TextStyle(
-                                  color: BrandTheme.textPrimary, fontWeight: FontWeight.w700, fontSize: 15)),
-                          Text(BrandTheme.roleLabel(user?.role),
-                              style: const TextStyle(color: BrandTheme.gold, fontSize: 12)),
-                        ],
-                      ),
+                    const BrandWordmark(height: 34),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const BrandMonogram(size: 38),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(user?.name ?? 'Staff',
+                                  style: const TextStyle(
+                                      color: BrandTheme.textPrimary, fontWeight: FontWeight.w700, fontSize: 15)),
+                              Text(BrandTheme.roleLabel(user?.role),
+                                  style: const TextStyle(color: BrandTheme.gold, fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
               const Divider(color: BrandTheme.border),
-              _drawerItem(Icons.dashboard_outlined, 'Dashboard', () {
-                Navigator.pop(context);
-                setState(() => _tabIndex = 0);
-              }),
-              _drawerItem(Icons.shopping_bag_outlined, 'Orders', () {
-                Navigator.pop(context);
-                setState(() => _tabIndex = 1);
-              }),
-              _drawerItem(Icons.qr_code_scanner, 'Scan & Verify', () {
-                Navigator.pop(context);
-                setState(() => _tabIndex = 2);
-              }),
-              _drawerItem(Icons.checkroom_outlined, 'Products', () {
-                Navigator.pop(context);
-                setState(() => _tabIndex = 3);
-              }),
-              _drawerItem(Icons.receipt_long_outlined, 'Invoices & Billing', () {
-                Navigator.pop(context);
-                _openInvoices();
-              }),
-              _drawerItem(Icons.people_outline, 'Customers', () {
-                Navigator.pop(context);
-                _openCustomers();
-              }),
-              _drawerItem(Icons.notifications_active_outlined, 'Live Alerts', () {
-                Navigator.pop(context);
-                _openLiveAlerts();
-              }),
-              const Spacer(),
+              Expanded(
+                child: ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    _drawerItem(Icons.dashboard_outlined, 'Dashboard', () {
+                      Navigator.pop(context);
+                      setState(() => _tabIndex = 0);
+                    }),
+                    _drawerItem(Icons.point_of_sale_outlined, 'Billing POS', () {
+                      Navigator.pop(context);
+                      _openPosBilling();
+                    }),
+                    _drawerItem(Icons.local_shipping_outlined, 'Shipment Portal', () {
+                      Navigator.pop(context);
+                      _openShipmentPortal();
+                    }),
+                    _drawerItem(Icons.hub_outlined, 'Email, WA & Support Portals', () {
+                      Navigator.pop(context);
+                      _openPortals();
+                    }),
+                    _drawerItem(Icons.shopping_bag_outlined, 'Orders', () {
+                      Navigator.pop(context);
+                      setState(() => _tabIndex = 1);
+                    }),
+                    _drawerItem(Icons.qr_code_scanner, 'Scan & Verify', () {
+                      Navigator.pop(context);
+                      setState(() => _tabIndex = 2);
+                    }),
+                    _drawerItem(Icons.checkroom_outlined, 'Products', () {
+                      Navigator.pop(context);
+                      setState(() => _tabIndex = 3);
+                    }),
+                    _drawerItem(Icons.receipt_long_outlined, 'Invoices & Billing', () {
+                      Navigator.pop(context);
+                      _openInvoices();
+                    }),
+                    _drawerItem(Icons.people_outline, 'Customers', () {
+                      Navigator.pop(context);
+                      _openCustomers();
+                    }),
+                    _drawerItem(Icons.notifications_active_outlined, 'Live Alerts', () {
+                      Navigator.pop(context);
+                      _openLiveAlerts();
+                    }),
+                  ],
+                ),
+              ),
               const Divider(color: BrandTheme.border),
               _drawerItem(Icons.logout, 'Sign Out', () async {
                 Navigator.pop(context);
@@ -149,6 +191,9 @@ class _MainShellState extends State<MainShell> {
           children: [
             HomeScreen(
               onNavigateTab: (i) => setState(() => _tabIndex = i),
+              onOpenPosBilling: _openPosBilling,
+              onOpenShipmentPortal: _openShipmentPortal,
+              onOpenPortals: _openPortals,
               onOpenInvoices: _openInvoices,
               onOpenCustomers: _openCustomers,
               onOpenLiveAlerts: _openLiveAlerts,

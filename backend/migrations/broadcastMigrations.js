@@ -58,6 +58,7 @@ const BROADCAST_MIGRATIONS = [
   'upgrade_shipping_ecosystem.sql',
   'fix_src_users_role_check_and_inf_comm.sql',
   'add_mobile_admin_ecosystem.sql',
+  'add_mobile_releases_and_pricing.sql',
 ];
 
 async function runSqlOnPool(sql, dbPool, label) {

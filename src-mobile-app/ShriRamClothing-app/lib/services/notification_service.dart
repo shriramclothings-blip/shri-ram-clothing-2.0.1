@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'api_client.dart';
 
 /// Top-level background handler required by Firebase Messaging when app is in background or closed.
@@ -47,6 +48,8 @@ class NotificationService {
   static int lastEventId = 0;
   static bool _watermarkReady = false;
   static String? currentFcmToken;
+  static bool firebaseInitialized = false;
+  static String? firebaseInitError;
   static final Set<int> _seenEventIds = <int>{};
   static final ValueNotifier<int> unreadCount = ValueNotifier<int>(0);
   static final ValueNotifier<List<Map<String, dynamic>>> recentEvents =
@@ -130,6 +133,8 @@ class NotificationService {
   static Future<void> ensureFirebaseRegistered() async {
     try {
       await Firebase.initializeApp();
+      firebaseInitialized = true;
+      firebaseInitError = null;
       final fm = FirebaseMessaging.instance;
       await fm.requestPermission(alert: true, badge: true, sound: true);
       await fm.setForegroundNotificationPresentationOptions(
@@ -140,6 +145,13 @@ class NotificationService {
 
       final tok = await fm.getToken();
       await _registerTokenOnServer(tok);
+
+      final initialMsg = await fm.getInitialMessage();
+      if (initialMsg != null) {
+        final eid = int.tryParse('${initialMsg.data['eventId'] ?? ''}');
+        if (eid != null && eid > 0) await recordSeenEventId(eid);
+        ApiClient.refreshTick.value++;
+      }
 
       if (!_firebaseListenersRegistered) {
         _firebaseListenersRegistered = true;
@@ -162,7 +174,6 @@ class NotificationService {
           }
           unreadCount.value++;
           ApiClient.refreshTick.value++;
-          // Sync event list cleanly without re-alerting the pushed eventId
           await pollEvents(suppressAlertsForCurrentTick: true);
         });
 
@@ -171,8 +182,9 @@ class NotificationService {
           pollEvents(suppressAlertsForCurrentTick: true);
         });
       }
-    } catch (_) {
-      // Safe fallback when google-services.json is not yet attached in local dev builds.
+    } catch (e) {
+      firebaseInitialized = false;
+      firebaseInitError = e.toString();
     }
   }
 
@@ -180,10 +192,15 @@ class NotificationService {
     if (token == null || token.isEmpty) return;
     currentFcmToken = token;
     if (!ApiClient.isAuthenticated) return;
+    var verStr = '1.0.0';
+    try {
+      final info = await PackageInfo.fromPlatform();
+      verStr = '${info.version}+${info.buildNumber}';
+    } catch (_) {}
     try {
       await ApiClient.post('/devices', {
         'token': token,
-        'appVersion': '1.0.0+2',
+        'appVersion': verStr,
       });
     } catch (_) {}
   }

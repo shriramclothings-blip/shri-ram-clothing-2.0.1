@@ -1,0 +1,126 @@
+name: Build & Publish Shri Ram Clothings POS
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'desktop-pos/**'
+      - '.github/workflows/pos-release.yml'
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: 'Release notes for this POS update'
+        required: false
+        default: 'Automated Shri Ram Clothings POS release build'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-pos:
+    name: Build Windows Setup & Portable (.EXE)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: desktop-pos/package-lock.json
+
+      - name: Compute unique version & release number
+        id: meta
+        shell: pwsh
+        run: |
+          $pkg = Get-Content -Raw -Path desktop-pos/package.json | ConvertFrom-Json
+          $parts = $pkg.version.Split('.')
+          $major = if ($parts.Count -ge 1) { $parts[0] } else { '1' }
+          $minor = if ($parts.Count -ge 2) { $parts[1] } else { '0' }
+          $runNum = [int]"${{ github.run_number }}"
+          $version = "$major.$minor.$runNum"
+          $relNum = "SRC-REL-$('{0:D4}' -f $runNum)"
+          $tag = "pos-v$version"
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "RELEASE_NUMBER=$relNum" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Building POS $version ($relNum) tag $tag"
+
+      - name: Install desktop-pos dependencies
+        working-directory: desktop-pos
+        run: npm ci
+
+      - name: Set dynamic package version & build Windows EXE + latest.yml
+        working-directory: desktop-pos
+        shell: pwsh
+        run: |
+          npm version $env:VERSION --no-git-tag-version --allow-same-version
+          npm run dist:win
+
+      - name: Extract SHA-512 & installer metadata from latest.yml
+        id: yml
+        shell: pwsh
+        run: |
+          $setupName = "ShriRamClothings-POS-Setup-$($env:VERSION)-x64.exe"
+          $portableName = "ShriRamClothings-POS-Portable-$($env:VERSION)-x64.exe"
+          $setupPath = "desktop-pos/release/$setupName"
+          if (-not (Test-Path $setupPath)) { throw "Missing built setup executable: $setupPath" }
+          $size = (Get-Item $setupPath).Length
+          $hashBytes = [System.Security.Cryptography.SHA512]::Create().ComputeHash([System.IO.File]::OpenRead((Resolve-Path $setupPath)))
+          $sha512 = [System.Convert]::ToBase64String($hashBytes)
+          "SETUP_NAME=$setupName" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "PORTABLE_NAME=$portableName" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "FILE_SIZE=$size" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SHA512=$sha512" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Get-ChildItem desktop-pos/release
+
+      - name: Create GitHub Release with Setup EXE, Portable EXE & latest.yml
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Shri Ram Clothings POS v${{ env.VERSION }} (${{ env.RELEASE_NUMBER }})
+          body: |
+            Automated build for **Shri Ram Clothings POS** v${{ env.VERSION }} (`${{ env.RELEASE_NUMBER }}`)
+            - Commit: `${{ github.sha }}`
+            - Installers: Setup EXE + Portable EXE + Electron auto-update `latest.yml`
+          files: |
+            desktop-pos/release/${{ env.SETUP_NAME }}
+            desktop-pos/release/${{ env.PORTABLE_NAME }}
+            desktop-pos/release/latest.yml
+            desktop-pos/release/*.blockmap
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Register new release on Shri Ram Clothings Website Backend
+        shell: pwsh
+        run: |
+          $repo = "${{ github.repository }}"
+          $baseDl = "https://github.com/$repo/releases/download/$($env:TAG)"
+          $payload = @{
+            version = $env:VERSION
+            release_number = $env:RELEASE_NUMBER
+            github_tag = $env:TAG
+            commit_sha = "${{ github.sha }}"
+            installer_url = "$baseDl/$($env:SETUP_NAME)"
+            portable_url = "$baseDl/$($env:PORTABLE_NAME)"
+            yml_url = "$baseDl/latest.yml"
+            sha512_checksum = $env:SHA512
+            file_size_bytes = [long]$env:FILE_SIZE
+            release_notes = "${{ github.event.inputs.release_notes || github.event.head_commit.message || 'Automated POS release' }}"
+            rollout_stage = "all"
+          } | ConvertTo-Json
+          $backendUrl = if ("${{ vars.BACKEND_URL }}" -ne "") { "${{ vars.BACKEND_URL }}" } else { "https://shri-ram-clothing-2-0-1.onrender.com" }
+          $headers = @{ "Content-Type" = "application/json" }
+          if ("${{ secrets.POS_RELEASE_WEBHOOK_SECRET }}" -ne "") {
+            $headers["X-POS-Release-Secret"] = "${{ secrets.POS_RELEASE_WEBHOOK_SECRET }}"
+          }
+          try {
+            Invoke-RestMethod -Uri "$backendUrl/api/pos-releases/ci-publish" -Method Post -Headers $headers -Body $payload -TimeoutSec 30
+            Write-Host "Registered v$($env:VERSION) on website backend successfully."
+          } catch {
+            Write-Warning "Direct backend notify returned: $_ (Backend auto-syncs from GitHub Releases automatically)."
+          }

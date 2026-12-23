@@ -23,6 +23,8 @@ const { dispatchEvent, isConfigured: isFcmConfigured } = require('../services/fc
 const { generateInvoicePDF } = require('../services/invoiceGenerator');
 const { generateUniqueProductCode } = require('../utils/productCodeGenerator');
 const { recordSession } = require('../services/sessionService');
+const { resolveVariantPricing } = require('../services/SizeManagementService');
+const posDesktopCtrl = require('./posDesktopController');
 
 const ACCESS_TTL_SECONDS = 30 * 60; // 30 minutes
 const REFRESH_TTL_DAYS = 30;
@@ -819,14 +821,18 @@ const getProducts = async (req, res) => {
 
     values.push(limit, offset);
     const rowsRes = await pool.query(
-      `SELECT p.id, p.title, p.description, p.price, p.discount_percent, p.effective_price,
+      `SELECT p.id, p.title, p.description, p.price, p.mrp, p.discount_percent, p.effective_price,
               p.product_code, p.barcode, p.status, p.website_visible, p.created_at,
+              p.fabric, p.fit_type, p.primary_colour, p.hex_colour,
               c.name AS category_name,
               COALESCE((SELECT SUM(v.stock)::int FROM src_product_variants v WHERE v.product_id = p.id), 0) AS total_stock,
               (SELECT img.image_url FROM src_product_images img WHERE img.product_id = p.id ORDER BY img.is_primary DESC, img.sort_order ASC LIMIT 1) AS primary_image,
               (SELECT v.barcode FROM src_product_variants v WHERE v.product_id = p.id AND v.barcode IS NOT NULL LIMIT 1) AS first_variant_barcode,
               (SELECT json_agg(json_build_object(
-                'id', v.id, 'size', v.size, 'color', v.color, 'stock', v.stock, 'sku', v.sku, 'barcode', v.barcode
+                'id', v.id, 'size', v.size, 'color', v.color, 'color_hex', v.color_hex,
+                'stock', v.stock, 'sku', v.sku, 'barcode', v.barcode,
+                'mrp', v.mrp, 'selling_price', v.selling_price, 'discount_percent', v.discount_percent,
+                'extra_price', v.extra_price, 'is_available', v.is_available
               ) ORDER BY v.id) FROM src_product_variants v WHERE v.product_id = p.id) AS variants
        FROM src_products p
        LEFT JOIN src_categories c ON c.id = p.category_id
@@ -836,24 +842,45 @@ const getProducts = async (req, res) => {
       values
     );
 
-    const products = rowsRes.rows.map((p) => ({
-      id: p.id,
-      name: p.title,
-      title: p.title,
-      description: p.description || '',
-      price: Number(p.effective_price || p.price || 0),
-      basePrice: Number(p.price || 0),
-      discountPercent: Number(p.discount_percent || 0),
-      stock: Number(p.total_stock || 0),
-      code: p.barcode || p.first_variant_barcode || p.product_code || '',
-      productCode: p.product_code || '',
-      barcode: p.barcode || p.first_variant_barcode || '',
-      category: p.category_name || 'Uncategorized',
-      status: p.status,
-      websiteVisible: p.website_visible !== false,
-      imageUrl: p.primary_image || null,
-      variants: p.variants || [],
-    }));
+    const products = rowsRes.rows.map((p) => {
+      const baseMrp = Number(p.mrp || p.price || 0);
+      const discPct = Number(p.discount_percent || 0);
+      const prodSelling = discPct > 0
+        ? Math.round(Number(p.price || baseMrp) * (1 - discPct / 100))
+        : Number(p.price || baseMrp);
+      const variants = (Array.isArray(p.variants) ? p.variants : []).map((v) => {
+        const vp = resolveVariantPricing({ price: p.price, mrp: baseMrp, discount_percent: discPct }, v);
+        return {
+          ...v,
+          mrp: vp.mrp,
+          sellingPrice: vp.selling_price,
+          discountPercent: vp.discount_percent,
+        };
+      });
+      return {
+        id: p.id,
+        name: p.title,
+        title: p.title,
+        description: p.description || '',
+        price: prodSelling,
+        sellingPrice: prodSelling,
+        mrp: Math.max(prodSelling, baseMrp),
+        basePrice: Number(p.price || 0),
+        discountPercent: discPct,
+        stock: Number(p.total_stock || 0),
+        code: p.barcode || p.first_variant_barcode || p.product_code || '',
+        productCode: p.product_code || '',
+        barcode: p.barcode || p.first_variant_barcode || '',
+        category: p.category_name || 'Uncategorized',
+        fabric: p.fabric || null,
+        fitType: p.fit_type || null,
+        primaryColour: p.primary_colour || null,
+        status: p.status,
+        websiteVisible: p.website_visible !== false,
+        imageUrl: p.primary_image || null,
+        variants,
+      };
+    });
 
     res.json({
       products,
@@ -1328,20 +1355,60 @@ const getCustomers = async (req, res) => {
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// 7. SERVER-VERIFIED QR / BARCODE SCANNER (Invoices, Orders, Products)
+// 7. UNIVERSAL SERVER-VERIFIED QR / BARCODE SCANNER
+// Supports Shipping Labels, Packages, AWBs, Invoices, Orders, Product/Size Labels
 // ═══════════════════════════════════════════════════════════════════════════════
 
-function extractCodeToken(rawCode) {
-  let clean = String(rawCode || '').trim();
-  if (!clean) return '';
-  if (/^https?:\/\//i.test(clean)) {
+function extractCodeCandidates(rawCode) {
+  const candidates = [];
+  const push = (val) => {
+    const s = String(val || '').trim().replace(/^#/, '').trim();
+    if (s && s.length <= 260 && !candidates.includes(s)) candidates.push(s);
+  };
+
+  const raw = String(rawCode || '').trim();
+  if (!raw) return candidates;
+
+  // 1. JSON QR payload support
+  if (raw.startsWith('{') && raw.endsWith('}')) {
     try {
-      const parsed = new URL(clean);
-      const segments = parsed.pathname.split('/').filter(Boolean);
-      if (segments.length > 0) clean = segments[segments.length - 1];
+      const obj = JSON.parse(raw);
+      for (const k of [
+        'token', 'secure_package_token', 'secure_invoice_token', 'invoice_token',
+        'label_code', 'package_code', 'awb_number', 'awb', 'tracking_number',
+        'invoice_number', 'bill_no', 'order_id', 'code', 'barcode', 'sku', 'product_code',
+      ]) {
+        if (obj[k]) push(obj[k]);
+      }
     } catch (_) {}
   }
-  return clean.replace(/^#/, '').trim();
+
+  // 2. URL QR payload support (extract query params like ?token=... BEFORE path fallback)
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      for (const qp of ['token', 'code', 'q', 'awb', 'order', 'invoice', 'tracking', 'sku', 'barcode']) {
+        const v = parsed.searchParams.get(qp);
+        if (v) push(v);
+      }
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      if (segments.length > 0) {
+        push(segments[segments.length - 1]);
+      }
+      if (segments.length > 1) {
+        push(segments[segments.length - 2]);
+      }
+    } catch (_) {}
+  }
+
+  // 3. Key=Value / multi-line label string
+  const kvMatches = raw.match(/(?:INV|ORD|SR|PKG|SL|AWB|TRK)[-_:A-Z0-9]+/gi);
+  if (kvMatches) {
+    kvMatches.forEach(push);
+  }
+
+  push(raw);
+  return candidates;
 }
 
 const scanAndVerify = async (req, res) => {
@@ -1350,24 +1417,209 @@ const scanAndVerify = async (req, res) => {
   }
 
   const rawCode = String(req.query.code || '').trim();
-  const code = extractCodeToken(rawCode);
-  if (!code || code.length > 260) {
+  const candidates = extractCodeCandidates(rawCode);
+  if (!candidates.length) {
     return res.status(400).json({ message: 'Invalid or empty code' });
   }
+  const primaryCode = candidates[0];
+  const upperCandidates = candidates.map((c) => c.toUpperCase());
 
   try {
-    // 1. Check Invoice (src_orders or src_pos_invoice_tokens / src_erp_sales)
+    // ── A. Check Shipping Labels / Packages / AWB Tracking Numbers ────────────
+    const lblRes = await pool.query(
+      `SELECT l.id AS label_id, l.label_code, l.preset_code, l.width_mm, l.height_mm, l.orientation,
+              l.awb_number AS label_awb, l.courier_name AS label_courier, l.status AS label_status,
+              l.print_count, l.last_printed_at, l.created_at AS label_created_at,
+              l.secure_package_token, l.secure_invoice_token,
+              p.id AS package_id, p.package_code, p.package_number, p.total_packages,
+              p.weight_kg, p.length_cm, p.width_cm, p.height_cm, p.volumetric_weight,
+              p.box_type, p.status AS package_status, p.packed_at, p.verified_at AS package_verified_at,
+              s.id AS shipment_db_id, s.shipment_id, s.tracking_number, s.courier_name AS shipment_courier,
+              s.courier_service, s.status AS shipment_status, s.shipment_stage,
+              s.shipped_at, s.out_for_delivery_at, s.delivered_at, s.estimated_delivery_date,
+              w.name AS warehouse_name, w.address AS warehouse_address,
+              o.id AS db_order_id, o.order_id, o.invoice_number, o.invoice_token,
+              o.full_name, o.mobile, o.email, o.address, o.landmark, o.city, o.state, o.pincode,
+              o.subtotal, o.discount_amount, o.delivery_charge, o.total,
+              o.status AS order_status, o.payment_status, o.payment_method, o.fulfilment_stage,
+              COALESCE(o.sales_channel, o.source, 'WEBSITE') AS sales_channel,
+              o.verification_status AS order_verification_status, o.created_at AS order_created_at
+       FROM src_shipping_labels l
+       LEFT JOIN src_shipment_packages p ON p.id = l.package_id
+       LEFT JOIN src_shipments s ON s.id = COALESCE(l.shipment_id, p.shipment_id)
+       LEFT JOIN src_warehouses w ON w.id = COALESCE(p.warehouse_id, s.warehouse_id)
+       LEFT JOIN src_orders o ON o.id = COALESCE(l.order_id, p.order_id)
+       WHERE l.secure_package_token = ANY($1::text[])
+          OR l.secure_invoice_token = ANY($1::text[])
+          OR UPPER(COALESCE(l.label_code, '')) = ANY($2::text[])
+          OR UPPER(COALESCE(l.awb_number, '')) = ANY($2::text[])
+          OR UPPER(COALESCE(p.package_code, '')) = ANY($2::text[])
+          OR UPPER(COALESCE(s.tracking_number, '')) = ANY($2::text[])
+          OR UPPER(COALESCE(s.shipment_id, '')) = ANY($2::text[])
+       ORDER BY (l.status = 'void') ASC, l.id DESC
+       LIMIT 1`,
+      [candidates, upperCandidates]
+    );
+
+    let pkgFallbackRow = null;
+    if (!lblRes.rows.length) {
+      const pkgOnlyRes = await pool.query(
+        `SELECT NULL::int AS label_id, NULL::varchar AS label_code, NULL::varchar AS preset_code,
+                NULL::numeric AS width_mm, NULL::numeric AS height_mm, NULL::varchar AS orientation,
+                s.tracking_number AS label_awb, s.courier_name AS label_courier, NULL::varchar AS label_status,
+                0::int AS print_count, NULL::timestamptz AS last_printed_at, p.created_at AS label_created_at,
+                p.id AS package_id, p.package_code, p.package_number, p.total_packages,
+                p.weight_kg, p.length_cm, p.width_cm, p.height_cm, p.volumetric_weight,
+                p.box_type, p.status AS package_status, p.packed_at, p.verified_at AS package_verified_at,
+                s.id AS shipment_db_id, s.shipment_id, s.tracking_number, s.courier_name AS shipment_courier,
+                s.courier_service, s.status AS shipment_status, s.shipment_stage,
+                s.shipped_at, s.out_for_delivery_at, s.delivered_at, s.estimated_delivery_date,
+                w.name AS warehouse_name, w.address AS warehouse_address,
+                o.id AS db_order_id, o.order_id, o.invoice_number, o.invoice_token,
+                o.full_name, o.mobile, o.email, o.address, o.landmark, o.city, o.state, o.pincode,
+                o.subtotal, o.discount_amount, o.delivery_charge, o.total,
+                o.status AS order_status, o.payment_status, o.payment_method, o.fulfilment_stage,
+                COALESCE(o.sales_channel, o.source, 'WEBSITE') AS sales_channel,
+                o.verification_status AS order_verification_status, o.created_at AS order_created_at
+         FROM src_shipment_packages p
+         FULL OUTER JOIN src_shipments s ON s.id = p.shipment_id
+         LEFT JOIN src_warehouses w ON w.id = COALESCE(p.warehouse_id, s.warehouse_id)
+         LEFT JOIN src_orders o ON o.id = COALESCE(p.order_id, s.order_id)
+         WHERE UPPER(COALESCE(p.package_code, '')) = ANY($1::text[])
+            OR UPPER(COALESCE(s.tracking_number, '')) = ANY($1::text[])
+            OR UPPER(COALESCE(s.shipment_id, '')) = ANY($1::text[])
+         ORDER BY p.id DESC NULLS LAST, s.id DESC NULLS LAST
+         LIMIT 1`,
+        [upperCandidates]
+      );
+      pkgFallbackRow = pkgOnlyRes.rows[0] || null;
+    }
+
+    const shipRow = lblRes.rows[0] || pkgFallbackRow;
+    if (shipRow && shipRow.db_order_id) {
+      const [itemsRes, stagesRes] = await Promise.all([
+        shipRow.package_id
+          ? pool.query(
+              `SELECT pi.product_id, pi.variant_id, pi.title, pi.sku, pi.barcode, pi.color, pi.size,
+                      pi.ordered_qty, pi.picked_qty, pi.packed_qty AS quantity,
+                      COALESCE(oi.price, 0) AS unit_price, oi.image_url
+               FROM src_shipment_package_items pi
+               LEFT JOIN src_order_items oi ON oi.id = pi.order_item_id
+               WHERE pi.package_id = $1 ORDER BY pi.id ASC`,
+              [shipRow.package_id]
+            )
+          : pool.query(
+              `SELECT oi.product_id, oi.variant_id, oi.title, oi.sku, oi.color, oi.color_hex, oi.size,
+                      oi.quantity, oi.price AS unit_price, oi.image_url
+               FROM src_order_items oi WHERE oi.order_id = $1 ORDER BY oi.id ASC`,
+              [shipRow.db_order_id]
+            ),
+        pool.query(
+          `SELECT stage, stage_at, courier, tracking_id, location, notes
+           FROM src_fulfillment_stages WHERE order_id = $1 ORDER BY stage_at ASC`,
+          [shipRow.order_id]
+        ).catch(() => ({ rows: [] })),
+      ]);
+
+      let verificationState = 'genuine';
+      if (shipRow.label_status === 'void' || shipRow.order_status === 'cancelled' || shipRow.shipment_status === 'cancelled') {
+        verificationState = 'cancelled';
+      } else if (shipRow.order_status === 'refunded' || shipRow.payment_status === 'refunded') {
+        verificationState = 'refunded';
+      }
+
+      await writeMobileAudit(req.user.id, 'mobile_scan_shipping_label', 'shipping_label', shipRow.label_id || shipRow.db_order_id, {
+        code: primaryCode,
+        labelCode: shipRow.label_code,
+        packageCode: shipRow.package_code,
+        orderId: shipRow.order_id,
+        verificationState,
+      });
+
+      const items = itemsRes.rows.map((it) => ({
+        productId: it.product_id,
+        variantId: it.variant_id,
+        title: it.title,
+        sku: it.sku || null,
+        barcode: it.barcode || null,
+        color: it.color || null,
+        size: it.size || null,
+        quantity: Number(it.quantity || 1),
+        pickedQty: it.picked_qty != null ? Number(it.picked_qty) : null,
+        unitPrice: Number(it.unit_price || 0),
+        lineTotal: Number(it.unit_price || 0) * Number(it.quantity || 1),
+        imageUrl: it.image_url || null,
+      }));
+
+      return res.json({
+        valid: verificationState === 'genuine',
+        verificationStatus: verificationState,
+        type: 'shipping_label',
+        data: {
+          labelId: shipRow.label_id,
+          labelCode: shipRow.label_code || shipRow.package_code || shipRow.shipment_id,
+          orderNumber: shipRow.order_id,
+          dbOrderId: shipRow.db_order_id,
+          invoiceNumber: shipRow.invoice_number || null,
+          awbNumber: shipRow.label_awb || shipRow.tracking_number || null,
+          courierName: shipRow.label_courier || shipRow.shipment_courier || 'Unassigned',
+          packageCode: shipRow.package_code || null,
+          packageSlot: shipRow.package_number ? `${shipRow.package_number} of ${shipRow.total_packages || 1}` : null,
+          weightKg: shipRow.weight_kg ? Number(shipRow.weight_kg) : null,
+          dimensionsCm: shipRow.length_cm
+            ? `${shipRow.length_cm} × ${shipRow.width_cm || '-'} × ${shipRow.height_cm || '-'} cm`
+            : null,
+          warehouse: shipRow.warehouse_name ? `${shipRow.warehouse_name}${shipRow.warehouse_address ? ` (${shipRow.warehouse_address})` : ''}` : null,
+          preset: shipRow.preset_code || null,
+          labelStatus: shipRow.label_status || shipRow.package_status || 'generated',
+          printCount: Number(shipRow.print_count || 0),
+          shipmentStatus: shipRow.shipment_status || shipRow.fulfilment_stage || shipRow.order_status,
+          orderStatus: shipRow.order_status,
+          paymentStatus: shipRow.payment_status,
+          paymentMethod: String(shipRow.payment_method || 'N/A').toUpperCase(),
+          total: Number(shipRow.total || 0),
+          subtotal: Number(shipRow.subtotal || 0),
+          discount: Number(shipRow.discount_amount || 0),
+          deliveryCharge: Number(shipRow.delivery_charge || 0),
+          customer: shipRow.full_name,
+          phone: shipRow.mobile,
+          email: shipRow.email,
+          shippingAddress: [shipRow.address, shipRow.landmark, shipRow.city, shipRow.state, shipRow.pincode].filter(Boolean).join(', '),
+          packedAt: shipRow.packed_at || null,
+          shippedAt: shipRow.shipped_at || null,
+          deliveredAt: shipRow.delivered_at || null,
+          items,
+          timeline: stagesRes.rows,
+        },
+      });
+    }
+
+    // ── B. Check Invoice (src_orders or src_pos_invoice_tokens / src_erp_sales) ──
     const invOrderRes = await pool.query(
-      `SELECT o.id, o.order_id, o.invoice_number, o.invoice_token, o.full_name, o.mobile,
-              o.total, o.status, o.payment_status, o.payment_method,
+      `SELECT o.id, o.order_id, o.invoice_number, o.invoice_token, o.full_name, o.mobile, o.email,
+              o.address, o.landmark, o.city, o.state, o.pincode,
+              o.subtotal, o.discount_amount, o.delivery_charge, o.total,
+              o.status, o.payment_status, o.payment_method, o.fulfilment_stage,
+              o.store_name, o.counter_name, o.billing_counter_address,
+              o.tracking_id, o.courier_name,
               COALESCE(o.sales_channel, o.source, 'WEBSITE') AS sales_channel,
               o.invoice_generated_at, o.created_at,
-              COALESCE((SELECT COUNT(*)::int FROM src_invoice_downloads d WHERE d.order_id = o.id), 0) AS downloads
+              COALESCE((SELECT COUNT(*)::int FROM src_invoice_downloads d WHERE d.order_id = o.id), 0) AS downloads,
+              (SELECT json_agg(dl ORDER BY dl.downloaded_at DESC) FROM (
+                SELECT COALESCE(d.customer_name, u.name, 'Customer') AS customer, d.download_type AS type, d.downloaded_at
+                FROM src_invoice_downloads d LEFT JOIN src_users u ON u.id = d.downloaded_by
+                WHERE d.order_id = o.id ORDER BY d.downloaded_at DESC LIMIT 5
+              ) dl) AS recent_downloads,
+              (SELECT json_agg(json_build_object(
+                'productId', oi.product_id, 'title', oi.title, 'size', oi.size, 'color', oi.color,
+                'sku', oi.sku, 'quantity', oi.quantity, 'unitPrice', oi.price,
+                'lineTotal', (oi.price * oi.quantity), 'imageUrl', oi.image_url
+              ) ORDER BY oi.id) FROM src_order_items oi WHERE oi.order_id = o.id) AS items
        FROM src_orders o
-       WHERE o.invoice_token = $1
-          OR UPPER(COALESCE(o.invoice_number, '')) = UPPER($1)
+       WHERE o.invoice_token = ANY($1::text[])
+          OR UPPER(COALESCE(o.invoice_number, '')) = ANY($2::text[])
        LIMIT 1`,
-      [code]
+      [candidates, upperCandidates]
     );
 
     if (invOrderRes.rows.length) {
@@ -1377,7 +1629,7 @@ const scanAndVerify = async (req, res) => {
       else if (inv.status === 'refunded' || inv.payment_status === 'refunded') verificationState = 'refunded';
 
       await writeMobileAudit(req.user.id, 'mobile_scan_invoice', 'invoice', inv.id, {
-        code,
+        code: primaryCode,
         invoiceNumber: inv.invoice_number,
         verificationState,
       });
@@ -1387,32 +1639,52 @@ const scanAndVerify = async (req, res) => {
         verificationStatus: verificationState,
         type: 'invoice',
         data: {
+          dbOrderId: inv.id,
           invoiceNumber: inv.invoice_number,
           orderNumber: inv.order_id,
           customer: inv.full_name,
           phone: inv.mobile,
+          email: inv.email,
+          shippingAddress: [inv.address, inv.landmark, inv.city, inv.state, inv.pincode].filter(Boolean).join(', '),
+          storeName: inv.store_name || null,
+          counterName: inv.counter_name || null,
+          billingCounterAddress: inv.billing_counter_address || null,
+          subtotal: Number(inv.subtotal || 0),
+          discount: Number(inv.discount_amount || 0),
+          deliveryCharge: Number(inv.delivery_charge || 0),
           total: Number(inv.total || 0),
           orderStatus: inv.status,
+          fulfilmentStage: inv.fulfilment_stage || null,
           paymentStatus: inv.payment_status,
-          paymentMethod: inv.payment_method || 'N/A',
+          paymentMethod: String(inv.payment_method || 'N/A').toUpperCase(),
           channel: String(inv.sales_channel || 'WEBSITE').toUpperCase(),
+          trackingId: inv.tracking_id || null,
+          courierName: inv.courier_name || null,
           downloads: Number(inv.downloads || 0),
+          recentDownloads: inv.recent_downloads || [],
           issuedAt: inv.invoice_generated_at || inv.created_at,
+          items: inv.items || [],
         },
       });
     }
 
+    const tokenHashes = candidates.map(sha256);
     const erpInvRes = await pool.query(
-      `SELECT s.id, s.bill_no, s.invoice_number, s.total, s.status, s.payment_status, s.payment_method, s.created_at,
-              c.name AS customer_name, c.phone AS customer_phone
+      `SELECT s.id, s.bill_no, s.invoice_number, s.discount_amount, s.total, s.status, s.payment_status, s.payment_method,
+              s.counter_name, s.billing_counter_address, s.created_at,
+              c.name AS customer_name, c.phone AS customer_phone, c.email AS customer_email,
+              (SELECT json_agg(json_build_object(
+                'productId', NULL, 'title', i.title, 'sku', i.sku, 'size', i.size,
+                'quantity', i.quantity, 'unitPrice', i.unit_price, 'discountAmount', i.discount_amount, 'lineTotal', i.line_total
+              ) ORDER BY i.id) FROM src_erp_sale_items i WHERE i.sale_id = s.id) AS items
        FROM src_erp_sales s
        LEFT JOIN src_erp_customers c ON c.id = s.customer_id
        LEFT JOIN src_pos_invoice_tokens t ON t.sale_id = s.id AND t.revoked = FALSE
-       WHERE t.token_hash = $1
-          OR UPPER(COALESCE(s.bill_no, '')) = UPPER($2)
-          OR UPPER(COALESCE(s.invoice_number, '')) = UPPER($2)
+       WHERE t.token_hash = ANY($1::text[])
+          OR UPPER(COALESCE(s.bill_no, '')) = ANY($2::text[])
+          OR UPPER(COALESCE(s.invoice_number, '')) = ANY($2::text[])
        LIMIT 1`,
-      [sha256(code), code]
+      [tokenHashes, upperCandidates]
     );
 
     if (erpInvRes.rows.length) {
@@ -1422,7 +1694,7 @@ const scanAndVerify = async (req, res) => {
       else if (s.status === 'returned' || s.payment_status === 'refunded') verificationState = 'refunded';
 
       await writeMobileAudit(req.user.id, 'mobile_scan_pos_invoice', 'invoice', s.id, {
-        code,
+        code: primaryCode,
         billNo: s.bill_no,
         verificationState,
       });
@@ -1436,26 +1708,42 @@ const scanAndVerify = async (req, res) => {
           orderNumber: s.bill_no,
           customer: s.customer_name || 'Walk-in Customer',
           phone: s.customer_phone || null,
+          email: s.customer_email || null,
+          counterName: s.counter_name || null,
+          billingCounterAddress: s.billing_counter_address || null,
+          discount: Number(s.discount_amount || 0),
           total: Number(s.total || 0),
           orderStatus: s.status,
           paymentStatus: s.payment_status,
-          paymentMethod: s.payment_method || 'cash',
+          paymentMethod: String(s.payment_method || 'cash').toUpperCase(),
           channel: 'POS',
           issuedAt: s.created_at,
+          items: s.items || [],
         },
       });
     }
 
-    // 2. Check Order (by order_id, tracking_token, or numeric DB id)
+    // ── C. Check Order (by order_id, tracking_token, tracking_id, or numeric DB id) ──
+    const numericId = candidates.find((c) => /^[0-9]+$/.test(c));
     const ordRes = await pool.query(
-      `SELECT id, order_id, full_name, mobile, total, status, payment_status, payment_method,
-              COALESCE(sales_channel, source, 'WEBSITE') AS sales_channel, invoice_number, created_at
-       FROM src_orders
-       WHERE UPPER(order_id) = UPPER($1)
-          OR tracking_token = $1
-          OR ($1 ~ '^[0-9]+$' AND id = $1::int)
+      `SELECT o.id, o.order_id, o.full_name, o.mobile, o.email,
+              o.address, o.landmark, o.city, o.state, o.pincode,
+              o.subtotal, o.discount_amount, o.delivery_charge, o.total,
+              o.status, o.payment_status, o.payment_method, o.fulfilment_stage,
+              o.tracking_id, o.courier_name,
+              COALESCE(o.sales_channel, o.source, 'WEBSITE') AS sales_channel, o.invoice_number, o.created_at,
+              (SELECT json_agg(json_build_object(
+                'productId', oi.product_id, 'title', oi.title, 'size', oi.size, 'color', oi.color,
+                'sku', oi.sku, 'quantity', oi.quantity, 'unitPrice', oi.price,
+                'lineTotal', (oi.price * oi.quantity), 'imageUrl', oi.image_url
+              ) ORDER BY oi.id) FROM src_order_items oi WHERE oi.order_id = o.id) AS items
+       FROM src_orders o
+       WHERE UPPER(o.order_id) = ANY($1::text[])
+          OR o.tracking_token = ANY($2::text[])
+          OR UPPER(COALESCE(o.tracking_id, '')) = ANY($1::text[])
+          OR ($3::int IS NOT NULL AND o.id = $3::int)
        LIMIT 1`,
-      [code]
+      [upperCandidates, candidates, numericId ? parseInt(numericId, 10) : null]
     );
 
     if (ordRes.rows.length) {
@@ -1465,7 +1753,7 @@ const scanAndVerify = async (req, res) => {
       else if (o.status === 'refunded' || o.payment_status === 'refunded') verificationState = 'refunded';
 
       await writeMobileAudit(req.user.id, 'mobile_scan_order', 'order', o.id, {
-        code,
+        code: primaryCode,
         orderId: o.order_id,
         verificationState,
       });
@@ -1475,42 +1763,94 @@ const scanAndVerify = async (req, res) => {
         verificationStatus: verificationState,
         type: 'order',
         data: {
+          dbOrderId: o.id,
           orderNumber: o.order_id,
           invoiceNumber: o.invoice_number || null,
           customer: o.full_name,
           phone: o.mobile,
+          email: o.email,
+          shippingAddress: [o.address, o.landmark, o.city, o.state, o.pincode].filter(Boolean).join(', '),
+          subtotal: Number(o.subtotal || 0),
+          discount: Number(o.discount_amount || 0),
+          deliveryCharge: Number(o.delivery_charge || 0),
           total: Number(o.total || 0),
           orderStatus: o.status,
+          fulfilmentStage: o.fulfilment_stage || null,
           paymentStatus: o.payment_status,
-          paymentMethod: o.payment_method || 'N/A',
+          paymentMethod: String(o.payment_method || 'N/A').toUpperCase(),
           channel: String(o.sales_channel || 'WEBSITE').toUpperCase(),
+          trackingId: o.tracking_id || null,
+          courierName: o.courier_name || null,
           createdAt: o.created_at,
+          items: o.items || [],
         },
       });
     }
 
-    // 3. Check Product or Variant (barcode, sku, product_code)
+    // ── D. Check Product, Product Code or Size/Colour Variant Barcode/SKU ──────
     const varRes = await pool.query(
-      `SELECT v.id AS variant_id, v.size, v.color, v.sku, v.barcode, v.stock, v.selling_price,
-              p.id AS product_id, p.title, p.product_code, p.price, p.effective_price, p.status
+      `SELECT v.id AS variant_id, v.size, v.color, v.color_hex, v.sku, v.barcode,
+              v.stock, v.reserved_stock, v.low_stock_threshold, v.mrp AS var_mrp, v.selling_price AS var_sell,
+              v.discount_percent AS var_disc, v.extra_price, v.is_available,
+              p.id AS product_id, p.title, p.description, p.product_code, p.price, p.mrp,
+              p.discount_percent, p.effective_price, p.status, p.fabric, p.fit_type,
+              p.primary_colour, p.size_system,
+              c.name AS category_name,
+              (SELECT img.image_url FROM src_product_images img WHERE img.product_id = p.id ORDER BY img.is_primary DESC, img.sort_order ASC LIMIT 1) AS primary_image
        FROM src_product_variants v
        JOIN src_products p ON p.id = v.product_id
+       LEFT JOIN src_categories c ON c.id = p.category_id
        WHERE p.deleted_at IS NULL
          AND (
-           UPPER(COALESCE(v.barcode, '')) = UPPER($1)
-           OR UPPER(COALESCE(v.sku, '')) = UPPER($1)
-           OR UPPER(COALESCE(p.product_code, '')) = UPPER($1)
-           OR UPPER(COALESCE(p.barcode, '')) = UPPER($1)
+           UPPER(COALESCE(v.barcode, '')) = ANY($1::text[])
+           OR UPPER(COALESCE(v.sku, '')) = ANY($1::text[])
+           OR UPPER(COALESCE(p.product_code, '')) = ANY($1::text[])
+           OR UPPER(COALESCE(p.barcode, '')) = ANY($1::text[])
          )
-       ORDER BY CASE WHEN UPPER(COALESCE(v.barcode, '')) = UPPER($1) THEN 0 ELSE 1 END
+       ORDER BY
+         CASE
+           WHEN UPPER(COALESCE(v.barcode, '')) = ANY($1::text[]) THEN 0
+           WHEN UPPER(COALESCE(v.sku, '')) = ANY($1::text[]) THEN 1
+           ELSE 2
+         END,
+         v.id ASC
        LIMIT 1`,
-      [code]
+      [upperCandidates]
     );
 
     if (varRes.rows.length) {
       const v = varRes.rows[0];
+      const pricing = resolveVariantPricing(
+        { price: v.price, mrp: v.mrp, discount_percent: v.discount_percent },
+        { mrp: v.var_mrp, selling_price: v.var_sell, discount_percent: v.var_disc, extra_price: v.extra_price }
+      );
+      const allVarsRes = await pool.query(
+        `SELECT id, size, color, color_hex, sku, barcode, stock, reserved_stock, is_available, mrp, selling_price, discount_percent, extra_price
+         FROM src_product_variants WHERE product_id = $1 ORDER BY sort_order ASC, id ASC`,
+        [v.product_id]
+      );
+      const allVariants = allVarsRes.rows.map((av) => {
+        const avp = resolveVariantPricing({ price: v.price, mrp: v.mrp, discount_percent: v.discount_percent }, av);
+        return {
+          variantId: av.id,
+          size: av.size,
+          color: av.color || v.primary_colour || null,
+          colorHex: av.color_hex || null,
+          sku: av.sku || null,
+          barcode: av.barcode || v.product_code,
+          stock: Number(av.stock || 0),
+          reservedStock: Number(av.reserved_stock || 0),
+          sellingPrice: avp.selling_price,
+          mrp: avp.mrp,
+          discountPercent: avp.discount_percent,
+          available: av.is_available !== false && Number(av.stock || 0) > 0,
+        };
+      });
+
+      const totalStock = allVariants.reduce((sum, x) => sum + Number(x.stock || 0), 0);
+
       await writeMobileAudit(req.user.id, 'mobile_scan_product', 'product', v.product_id, {
-        code,
+        code: primaryCode,
         sku: v.sku,
         productCode: v.product_code,
       });
@@ -1521,25 +1861,38 @@ const scanAndVerify = async (req, res) => {
         type: 'product',
         data: {
           productId: v.product_id,
+          variantId: v.variant_id,
           name: v.title,
+          category: v.category_name || 'Apparel',
           productCode: v.product_code,
           sku: v.sku || null,
           barcode: v.barcode || v.product_code,
           size: v.size,
-          color: v.color || null,
-          price: Number(v.selling_price || v.effective_price || v.price || 0),
+          color: v.color || v.primary_colour || null,
+          sizeSystem: v.size_system || 'letter',
+          fabric: v.fabric || null,
+          fitType: v.fit_type || null,
+          price: pricing.selling_price,
+          sellingPrice: pricing.selling_price,
+          mrp: pricing.mrp,
+          discountPercent: pricing.discount_percent,
           stock: Number(v.stock || 0),
+          reservedStock: Number(v.reserved_stock || 0),
+          totalProductStock: totalStock,
           status: v.status,
+          imageUrl: v.primary_image || null,
+          description: v.description || null,
+          variants: allVariants,
         },
       });
     }
 
-    await writeMobileAudit(req.user.id, 'mobile_scan_not_found', 'scan', null, { code });
+    await writeMobileAudit(req.user.id, 'mobile_scan_not_found', 'scan', null, { code: primaryCode });
     return res.json({
       valid: false,
       verificationStatus: 'not_found',
       type: 'unknown',
-      data: { scannedCode: code },
+      data: { scannedCode: rawCode },
     });
   } catch (err) {
     console.error('[MobileScan] error:', err.message);
@@ -1548,7 +1901,301 @@ const scanAndVerify = async (req, res) => {
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// 8. AUDIT LOGS (Owner Only)
+// 8. MOBILE SELF-UPDATES, PUSH DIAGNOSTICS, POS BRIDGE & PORTALS SUMMARY
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const getNotificationStatus = async (req, res) => {
+  try {
+    const [devRes, evtRes] = await Promise.all([
+      pool.query(
+        'SELECT COUNT(*)::int AS active_devices, MAX(last_seen_at) AS last_seen FROM src_fcm_devices WHERE user_id = $1 AND is_active = TRUE',
+        [req.user.id]
+      ),
+      pool.query('SELECT COUNT(*)::int AS total_events, MAX(id)::int AS latest_event_id FROM src_business_events'),
+    ]);
+    const fcmReady = isFcmConfigured();
+    res.json({
+      fcmConfigured: fcmReady,
+      activeDevicesForUser: devRes.rows[0]?.active_devices || 0,
+      lastDeviceSeenAt: devRes.rows[0]?.last_seen || null,
+      totalEvents: evtRes.rows[0]?.total_events || 0,
+      latestEventId: evtRes.rows[0]?.latest_event_id || 0,
+      channelId: 'srk_alerts',
+      sound: 'chime',
+      setupHint: fcmReady
+        ? 'Firebase Push active for closed/background alerts.'
+        : 'Server FIREBASE_SERVICE_ACCOUNT_JSON is not set yet. Closed-app FCM alerts require FIREBASE_SERVICE_ACCOUNT_JSON on backend and google-services.json in APK.',
+    });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to inspect notification status' });
+  }
+};
+
+const getLatestMobileRelease = async (req, res) => {
+  const currentCode = parseInt(req.query.currentCode || '0', 10) || 0;
+  try {
+    const relRes = await pool.query(
+      `SELECT id, version_name, version_code, release_number, github_tag, apk_url, sha256_checksum, file_size_bytes, release_notes, is_mandatory, created_at
+       FROM src_mobile_app_releases
+       WHERE is_active = TRUE
+       ORDER BY version_code DESC, id DESC
+       LIMIT 1`
+    );
+    let release = relRes.rows[0] || null;
+
+    if (!release) {
+      // Fallback: check GitHub releases matching mobile-v*
+      try {
+        const axios = require('axios');
+        const gh = await axios.get(
+          'https://api.github.com/repos/shriramclothings-blip/shri-ram-clothing-2.0.1/releases?per_page=10',
+          { timeout: 6000, headers: { 'User-Agent': 'ShriRamClothings-Backend' } }
+        );
+        const mobileRel = (gh.data || []).find((r) => String(r.tag_name || '').startsWith('mobile-v'));
+        const apkAsset = mobileRel?.assets?.find((a) => String(a.name || '').endsWith('.apk'));
+        if (mobileRel && apkAsset) {
+          const codeMatch = String(mobileRel.tag_name).match(/(\d+)$/);
+          release = {
+            version_name: mobileRel.tag_name.replace(/^mobile-v/, ''),
+            version_code: codeMatch ? parseInt(codeMatch[1], 10) : 2,
+            release_number: mobileRel.tag_name,
+            github_tag: mobileRel.tag_name,
+            apk_url: apkAsset.browser_download_url,
+            file_size_bytes: apkAsset.size,
+            release_notes: mobileRel.body || 'Latest Shri Ram Clothing Admin release',
+            is_mandatory: false,
+            created_at: mobileRel.published_at,
+          };
+        }
+      } catch (_) {}
+    }
+
+    if (!release) {
+      return res.json({ updateAvailable: false, latest: null });
+    }
+
+    res.json({
+      updateAvailable: Number(release.version_code) > currentCode,
+      latest: {
+        versionName: release.version_name,
+        versionCode: Number(release.version_code),
+        releaseNumber: release.release_number,
+        tag: release.github_tag,
+        apkUrl: release.apk_url,
+        sha256: release.sha256_checksum || null,
+        fileSizeBytes: Number(release.file_size_bytes || 0),
+        releaseNotes: release.release_notes || '',
+        isMandatory: Boolean(release.is_mandatory),
+        publishedAt: release.created_at,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to check latest release' });
+  }
+};
+
+const getMobileReleaseHistory = async (_req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT id, version_name, version_code, release_number, github_tag, apk_url, file_size_bytes, release_notes, is_mandatory, created_at
+       FROM src_mobile_app_releases
+       WHERE is_active = TRUE
+       ORDER BY version_code DESC, id DESC
+       LIMIT 20`
+    );
+    res.json({ releases: r.rows });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to load release history' });
+  }
+};
+
+const ciPublishMobileRelease = async (req, res) => {
+  const providedSecret = String(req.headers['x-mobile-release-secret'] || req.headers['x-pos-release-secret'] || '').trim();
+  const allowedSecrets = [
+    process.env.MOBILE_RELEASE_WEBHOOK_SECRET,
+    process.env.POS_RELEASE_WEBHOOK_SECRET,
+    process.env.ADMIN_SECRET_KEY,
+  ].filter(Boolean);
+
+  if (!allowedSecrets.length || !allowedSecrets.includes(providedSecret)) {
+    return res.status(403).json({ message: 'Unauthorized release webhook' });
+  }
+
+  const {
+    version_name,
+    version_code,
+    release_number,
+    github_tag,
+    commit_sha,
+    apk_url,
+    sha256_checksum,
+    file_size_bytes,
+    release_notes,
+    is_mandatory,
+  } = req.body || {};
+
+  if (!version_name || !version_code || !apk_url) {
+    return res.status(400).json({ message: 'version_name, version_code, and apk_url are required' });
+  }
+
+  try {
+    const relNo = String(release_number || `SRC-MOB-${String(version_code).padStart(4, '0')}`);
+    const inserted = await pool.query(
+      `INSERT INTO src_mobile_app_releases
+         (version_name, version_code, release_number, github_tag, commit_sha, apk_url, sha256_checksum, file_size_bytes, release_notes, is_mandatory)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (release_number) DO UPDATE
+         SET version_name = EXCLUDED.version_name,
+             version_code = EXCLUDED.version_code,
+             apk_url = EXCLUDED.apk_url,
+             sha256_checksum = EXCLUDED.sha256_checksum,
+             file_size_bytes = EXCLUDED.file_size_bytes,
+             release_notes = EXCLUDED.release_notes,
+             is_active = TRUE
+       RETURNING *`,
+      [
+        String(version_name),
+        parseInt(version_code, 10),
+        relNo,
+        github_tag || null,
+        commit_sha || null,
+        String(apk_url),
+        sha256_checksum || null,
+        Number(file_size_bytes || 0),
+        release_notes || null,
+        Boolean(is_mandatory),
+      ]
+    );
+
+    await recordBusinessEvent({
+      idempotencyKey: `mobile.release:${relNo}`,
+      eventType: 'system.app_update',
+      source: 'system',
+      title: `App Update Available — v${version_name}`,
+      message: `New Shri Ram Clothing's Admin APK (${relNo}) is ready to install.`,
+      entityType: 'app_release',
+      entityId: relNo,
+      metadata: { versionName: version_name, versionCode: parseInt(version_code, 10), apkUrl: apk_url },
+    });
+
+    res.status(201).json({ release: inserted.rows[0] });
+  } catch (err) {
+    console.error('[MobileRelease] publish error:', err.message);
+    res.status(500).json({ message: 'Failed to publish mobile release' });
+  }
+};
+
+const getPortalsSummary = async (req, res) => {
+  try {
+    const [shipRes, suppRes, waRes, infRes, retRes, emailRes] = await Promise.all([
+      pool.query(`
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE fulfilment_stage IN ('pending','verified','picking','packing','packed') OR status IN ('pending','confirmed','processing'))::int AS pending_action,
+          COUNT(*) FILTER (WHERE fulfilment_stage = 'dispatched' OR status = 'shipped')::int AS in_transit
+        FROM src_orders WHERE COALESCE(sales_channel, source, 'WEBSITE') <> 'POS'
+      `).catch(() => ({ rows: [{ total: 0, pending_action: 0, in_transit: 0 }] })),
+      pool.query(`
+        SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status IN ('open','pending','in_progress'))::int AS open_tickets
+        FROM src_queries
+      `).catch(() => ({ rows: [{ total: 0, open_tickets: 0 }] })),
+      pool.query(`
+        SELECT
+          COUNT(*) FILTER (WHERE status = 'connected')::int AS connected_instances,
+          (SELECT COUNT(*)::int FROM wa_message_logs WHERE created_at >= NOW() - INTERVAL '24 hours') AS messages_24h
+        FROM wa_instances
+      `).catch(() => ({ rows: [{ connected_instances: 0, messages_24h: 0 }] })),
+      pool.query(`
+        SELECT
+          COUNT(*) FILTER (WHERE deleted_at IS NULL)::int AS total_influencers,
+          COALESCE(SUM(total_commission) FILTER (WHERE deleted_at IS NULL), 0) AS total_commission
+        FROM src_inf_profiles
+      `).catch(() => ({ rows: [{ total_influencers: 0, total_commission: 0 }] })),
+      pool.query(`SELECT COUNT(*)::int AS total_returns FROM src_erp_returns`).catch(() => ({ rows: [{ total_returns: 0 }] })),
+      pool.query(`SELECT COUNT(*)::int AS sent_24h FROM src_email_logs WHERE created_at >= NOW() - INTERVAL '24 hours'`).catch(() => ({ rows: [{ sent_24h: 0 }] })),
+    ]);
+
+    res.json({
+      shipments: shipRes.rows[0],
+      support: suppRes.rows[0],
+      whatsapp: waRes.rows[0],
+      influencers: infRes.rows[0],
+      returns: retRes.rows[0],
+      email: emailRes.rows[0],
+    });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to load portals summary' });
+  }
+};
+
+// POS Bridge Adapters (reuses canonical Desktop POS engine cleanly via JWT)
+const mobilePosCatalog = (req, res) => posDesktopCtrl.getCatalog(req, res);
+const mobilePosLookup = (req, res) => posDesktopCtrl.lookupByCode(req, res);
+const mobilePosCheckout = (req, res) => {
+  if (!hasAnyPerm(req.user, 'pos.sales_billing', 'erp.manage_pos', 'erp.manage_orders')) {
+    return res.status(403).json({ message: 'Permission denied for POS billing' });
+  }
+  return posDesktopCtrl.checkoutSale(req, res);
+};
+const mobilePosCreateCustomer = (req, res) => posDesktopCtrl.createCustomer(req, res);
+const mobilePosLookupReturn = (req, res) => posDesktopCtrl.lookupReturnOrder(req, res);
+const mobilePosCreateReturn = (req, res) => {
+  if (!hasAnyPerm(req.user, 'pos.refunds', 'erp.manage_orders', 'erp.manage_pos')) {
+    return res.status(403).json({ message: 'Permission denied for returns' });
+  }
+  return posDesktopCtrl.processReturn(req, res);
+};
+const mobilePosSendWhatsapp = (req, res) => posDesktopCtrl.sendInvoiceWhatsapp(req, res);
+const mobilePosSendEmail = (req, res) => posDesktopCtrl.sendInvoiceEmail(req, res);
+
+// Held bills (using src_erp_pos_holds directly via existing table)
+const mobilePosListHolds = async (req, res) => {
+  try {
+    const bizId = req.user?.business_id || 1;
+    const r = await pool.query(
+      `SELECT id, hold_code, customer_name, cart_payload, total, held_at
+       FROM src_erp_pos_holds
+       WHERE business_id = $1 AND resumed_at IS NULL
+       ORDER BY held_at DESC LIMIT 30`,
+      [bizId]
+    );
+    res.json({ holds: r.rows });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to load held bills' });
+  }
+};
+
+const mobilePosCreateHold = async (req, res) => {
+  const { customer_name = 'Walk-in Customer', items = [], total = 0 } = req.body || {};
+  if (!Array.isArray(items) || !items.length) {
+    return res.status(400).json({ message: 'Cannot hold an empty cart' });
+  }
+  try {
+    const bizId = req.user?.business_id || 1;
+    const holdCode = `HOLD-${Date.now().toString().slice(-6)}`;
+    const r = await pool.query(
+      `INSERT INTO src_erp_pos_holds (business_id, store_id, hold_code, customer_name, cart_payload, total, held_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING *`,
+      [bizId, req.user?.store_id || null, holdCode, String(customer_name).slice(0, 180), JSON.stringify(items), Number(total || 0), req.user.id]
+    );
+    res.status(201).json({ hold: r.rows[0] });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to hold bill' });
+  }
+};
+
+const mobilePosDeleteHold = async (req, res) => {
+  try {
+    await pool.query('UPDATE src_erp_pos_holds SET resumed_at = NOW() WHERE id = $1', [req.params.id]);
+    res.json({ removed: true });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to remove held bill' });
+  }
+};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 9. AUDIT LOGS (Owner Only)
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const getAuditLogs = async (req, res) => {
@@ -1588,6 +2235,22 @@ module.exports = {
   registerDevice,
   getEvents,
   sendTestNotification,
+  getNotificationStatus,
+  getLatestMobileRelease,
+  getMobileReleaseHistory,
+  ciPublishMobileRelease,
+  getPortalsSummary,
+  mobilePosCatalog,
+  mobilePosLookup,
+  mobilePosCheckout,
+  mobilePosCreateCustomer,
+  mobilePosLookupReturn,
+  mobilePosCreateReturn,
+  mobilePosSendWhatsapp,
+  mobilePosSendEmail,
+  mobilePosListHolds,
+  mobilePosCreateHold,
+  mobilePosDeleteHold,
   getStats,
   getOrders,
   updateOrderStatus,

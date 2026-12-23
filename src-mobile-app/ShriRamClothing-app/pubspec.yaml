@@ -16,6 +16,8 @@ dependencies:
   image_picker: ^1.1.2
   path_provider: ^2.1.5
   share_plus: ^10.1.4
+  crypto: ^3.0.5
+  package_info_plus: ^8.1.1
 
 dev_dependencies:
   flutter_test:
@@ -23,3 +25,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/logo-icon.png
+    - assets/logo-light.png
+    - assets/logo-dark.png

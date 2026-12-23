@@ -606,8 +606,16 @@ const executePosSaleTx = async (client, payload, actorUser) => {
     }
 
     const catalogUnit = resolveVariantPricing({ price: v.base_price, mrp: v.prod_mrp, discount_percent: v.discount_percent }, v).selling_price;
+    const rawOverride = it.custom_unit_price ?? it.override_price ?? it.unit_price ?? it.price;
+    const hasCustomPrice =
+      rawOverride !== undefined &&
+      rawOverride !== null &&
+      rawOverride !== '' &&
+      Number.isFinite(Number(rawOverride)) &&
+      Number(rawOverride) >= 0;
+    const finalUnit = hasCustomPrice ? Math.round(Number(rawOverride) * 100) / 100 : catalogUnit;
 
-    const lineGross = catalogUnit * qty;
+    const lineGross = finalUnit * qty;
     const lineDisc = Math.max(0, Math.min(lineGross, Number(it.discount_amount ?? it.discount ?? 0)));
     subtotal += lineGross;
     itemDiscounts += lineDisc;
@@ -623,8 +631,8 @@ const executePosSaleTx = async (client, payload, actorUser) => {
       barcode: v.barcode || null,
       image_url: v.image_url || null,
       quantity: qty,
-      price: catalogUnit,
-      unit_price: catalogUnit,
+      price: finalUnit,
+      unit_price: finalUnit,
       discount_amount: lineDisc,
       line_total: lineGross - lineDisc,
     });

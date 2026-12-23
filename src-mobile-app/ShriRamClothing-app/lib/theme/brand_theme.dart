@@ -13,6 +13,7 @@ class BrandTheme {
   static const creamPill = Color(0xFFF1E4D1);
   static const textPrimary = Color(0xFFF7F2EA);
   static const textSecondary = Color(0xFFACA296);
+  static const textMuted = Color(0xFF7D7469);
 
   static const emerald = Color(0xFF2EA043);
   static const emeraldSoft = Color(0x222EA043);
@@ -138,5 +139,16 @@ class BrandTheme {
     final s = (status ?? '').trim();
     if (s.isEmpty) return 'Unknown';
     return s.split('_').map((w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}').join(' ');
+  }
+
+  static String formatDateTime(String? iso) {
+    if (iso == null || iso.trim().isEmpty) return '-';
+    final dt = DateTime.tryParse(iso.trim())?.toLocal();
+    if (dt == null) return iso;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final hh = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final mm = dt.minute.toString().padLeft(2, '0');
+    final ap = dt.hour >= 12 ? 'PM' : 'AM';
+    return '${dt.day} ${months[dt.month - 1]} ${dt.year} · $hh:$mm $ap';
   }
 }

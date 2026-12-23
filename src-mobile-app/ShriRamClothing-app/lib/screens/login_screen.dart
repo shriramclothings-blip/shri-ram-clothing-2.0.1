@@ -68,37 +68,22 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const BrandMonogram(size: 54),
-                        const SizedBox(width: 14),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: const [
-                            Text(
-                              'Shri Ram\nClothings',
-                              style: TextStyle(
-                                color: BrandTheme.textPrimary,
-                                fontSize: 22,
-                                height: 1.1,
-                                fontWeight: FontWeight.w700,
-                                fontFamily: 'Georgia',
-                              ),
+                    Center(
+                      child: Column(
+                        children: const [
+                          BrandWordmark(height: 68),
+                          SizedBox(height: 8),
+                          Text(
+                            'ADMIN • POS • SHIPMENT OPERATIONS',
+                            style: TextStyle(
+                              color: BrandTheme.goldMuted,
+                              fontSize: 10.5,
+                              letterSpacing: 2.0,
+                              fontWeight: FontWeight.w600,
                             ),
-                            SizedBox(height: 3),
-                            Text(
-                              'ADMIN & OPERATIONS',
-                              style: TextStyle(
-                                color: BrandTheme.goldMuted,
-                                fontSize: 10.5,
-                                letterSpacing: 2.2,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 30),
                     Container(

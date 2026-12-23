@@ -145,7 +145,9 @@ export default function NewSalePage({
           unit_price: resolveItemUnitPrice(prod, v),
         }));
         const nextMax = freshVar ? Number(freshVar.stock || 0) : item.max_stock;
-        const nextPrice = freshVar ? resolveItemUnitPrice(prod, freshVar) : item.unit_price;
+        const nextPrice = item.is_price_overridden
+          ? item.unit_price
+          : (freshVar ? resolveItemUnitPrice(prod, freshVar) : item.unit_price);
         if (
           nextMax !== item.max_stock ||
           nextPrice !== item.unit_price ||
@@ -477,6 +479,24 @@ export default function NewSalePage({
     const disc = Math.max(0, Number(value || 0));
     setCart((prev) =>
       prev.map((c) => (c.variant_id === variantId ? { ...c, discount: Math.min(disc, c.unit_price * c.qty) } : c))
+    );
+  };
+
+  const updateCartUnitPrice = (variantId, value) => {
+    if (value === '' || value === null || value === undefined) return;
+    const parsed = Math.max(0, Number(value));
+    if (!Number.isFinite(parsed)) return;
+    setCart((prev) =>
+      prev.map((c) =>
+        c.variant_id === variantId
+          ? {
+              ...c,
+              unit_price: parsed,
+              is_price_overridden: true,
+              discount: Math.min(Number(c.discount || 0), parsed * c.qty),
+            }
+          : c
+      )
     );
   };
 
@@ -1366,7 +1386,18 @@ export default function NewSalePage({
                           </button>
                         </div>
                       </td>
-                      <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatINR(item.unit_price)}</td>
+                      <td style={{ textAlign: 'right' }}>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={item.unit_price}
+                          onChange={(e) => updateCartUnitPrice(item.variant_id, e.target.value)}
+                          className="input"
+                          title="Edit selling price for this bill (only final price prints on invoice)"
+                          style={{ width: 72, padding: '3px 6px', textAlign: 'right', fontSize: 12, fontWeight: 600, borderRadius: 7 }}
+                        />
+                      </td>
                       <td style={{ textAlign: 'right' }}>
                         <input
                           type="number"

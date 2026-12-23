@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
 import '../services/notification_service.dart';
+import '../services/update_service.dart';
 import '../theme/brand_theme.dart';
 import '../widgets/sales_chart.dart';
 import '../widgets/state_views.dart';
 
 class HomeScreen extends StatefulWidget {
   final void Function(int tabIndex) onNavigateTab;
+  final VoidCallback onOpenPosBilling;
+  final VoidCallback onOpenShipmentPortal;
+  final VoidCallback onOpenPortals;
   final VoidCallback onOpenInvoices;
   final VoidCallback onOpenCustomers;
   final VoidCallback onOpenLiveAlerts;
@@ -15,6 +19,9 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.onNavigateTab,
+    required this.onOpenPosBilling,
+    required this.onOpenShipmentPortal,
+    required this.onOpenPortals,
     required this.onOpenInvoices,
     required this.onOpenCustomers,
     required this.onOpenLiveAlerts,
@@ -68,6 +75,41 @@ class _HomeScreenState extends State<HomeScreen> {
         slivers: [
           SliverToBoxAdapter(child: _buildHeader(user)),
           const SliverToBoxAdapter(child: OfflineBanner()),
+          SliverToBoxAdapter(
+            child: ValueListenableBuilder<UpdateCheckResult?>(
+              valueListenable: UpdateService.latestCheck,
+              builder: (_, chk, __) {
+                if (chk == null || !chk.updateAvailable || chk.latest == null) {
+                  return const SizedBox.shrink();
+                }
+                return Container(
+                  margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: BrandTheme.gold.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: BrandTheme.gold.withValues(alpha: 0.5)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.system_update, color: BrandTheme.gold, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Update v${chk.latest!.versionName} available (${chk.latest!.releaseNumber})',
+                          style: const TextStyle(color: BrandTheme.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => widget.onNavigateTab(4),
+                        child: const Text('Update', style: TextStyle(color: BrandTheme.gold, fontWeight: FontWeight.w800)),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
           SliverToBoxAdapter(
             child: FutureBuilder<Map<String, dynamic>>(
               future: _statsFuture,
@@ -520,6 +562,21 @@ class _HomeScreenState extends State<HomeScreen> {
             crossAxisSpacing: 8,
             childAspectRatio: 1.55,
             children: [
+              _QuickActionTile(
+                icon: Icons.point_of_sale_outlined,
+                label: 'Billing\nPOS',
+                onTap: widget.onOpenPosBilling,
+              ),
+              _QuickActionTile(
+                icon: Icons.local_shipping_outlined,
+                label: 'Shipment\nPortal',
+                onTap: widget.onOpenShipmentPortal,
+              ),
+              _QuickActionTile(
+                icon: Icons.hub_outlined,
+                label: 'Email & WA\nPortals',
+                onTap: widget.onOpenPortals,
+              ),
               _QuickActionTile(
                 icon: Icons.assignment_outlined,
                 label: 'Manage\nOrders',

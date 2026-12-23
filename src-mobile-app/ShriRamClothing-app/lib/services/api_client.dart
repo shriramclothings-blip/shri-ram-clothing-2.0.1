@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -110,6 +109,12 @@ class ApiClient {
   static Uri buildUri(String routePath) {
     final normalizedPath = routePath.startsWith('/') ? routePath : '/$routePath';
     return Uri.parse('$serverUrl/api/mobile$normalizedPath');
+  }
+
+  static Uri buildPortalUri(String fullApiPath) {
+    final clean = fullApiPath.startsWith('/') ? fullApiPath : '/$fullApiPath';
+    final pathWithApi = clean.startsWith('/api/') ? clean : '/api$clean';
+    return Uri.parse('$serverUrl$pathWithApi');
   }
 
   static Future<void> restoreSession() async {
@@ -245,6 +250,18 @@ class ApiClient {
       _rawJsonRequest('PUT', path, body: body);
   static Future<dynamic> patch(String path, Map<String, dynamic> body) =>
       _rawJsonRequest('PATCH', path, body: body);
+  static Future<dynamic> delete(String path) => _rawJsonRequest('DELETE', path);
+
+  static Future<dynamic> portalGet(String fullApiPath) =>
+      _rawJsonUri('GET', buildPortalUri(fullApiPath));
+  static Future<dynamic> portalPost(String fullApiPath, Map<String, dynamic> body) =>
+      _rawJsonUri('POST', buildPortalUri(fullApiPath), body: body);
+  static Future<dynamic> portalPut(String fullApiPath, Map<String, dynamic> body) =>
+      _rawJsonUri('PUT', buildPortalUri(fullApiPath), body: body);
+  static Future<dynamic> portalPatch(String fullApiPath, Map<String, dynamic> body) =>
+      _rawJsonUri('PATCH', buildPortalUri(fullApiPath), body: body);
+  static Future<dynamic> portalDelete(String fullApiPath) =>
+      _rawJsonUri('DELETE', buildPortalUri(fullApiPath));
 
   static Future<dynamic> _rawJsonRequest(
     String method,
@@ -252,9 +269,24 @@ class ApiClient {
     Map<String, dynamic>? body,
     bool useAuth = true,
     bool allowRefresh = true,
+  }) =>
+      _rawJsonUri(
+        method,
+        buildUri(path),
+        body: body,
+        useAuth: useAuth,
+        allowRefresh: allowRefresh,
+      );
+
+  static Future<dynamic> _rawJsonUri(
+    String method,
+    Uri uri, {
+    Map<String, dynamic>? body,
+    bool useAuth = true,
+    bool allowRefresh = true,
   }) async {
     try {
-      final req = http.Request(method, buildUri(path))
+      final req = http.Request(method, uri)
         ..headers['Accept'] = 'application/json'
         ..headers['Content-Type'] = 'application/json';
       if (useAuth && accessToken.isNotEmpty) {
@@ -271,7 +303,7 @@ class ApiClient {
       if (res.statusCode == 401 && allowRefresh && useAuth) {
         final refreshed = await _tryRefresh();
         if (refreshed) {
-          return _rawJsonRequest(method, path, body: body, useAuth: true, allowRefresh: false);
+          return _rawJsonUri(method, uri, body: body, useAuth: true, allowRefresh: false);
         }
         throw const ApiException('Session expired. Please sign in again.', statusCode: 401, isAuthExpired: true);
       }
@@ -293,10 +325,16 @@ class ApiClient {
     }
   }
 
-  static Future<Uint8List> downloadPdfBytes(String path) async {
+  static Future<Uint8List> downloadPortalPdfBytes(String fullApiPath) =>
+      _downloadPdfUri(buildPortalUri(fullApiPath));
+
+  static Future<Uint8List> downloadPdfBytes(String path) =>
+      _downloadPdfUri(buildUri(path));
+
+  static Future<Uint8List> _downloadPdfUri(Uri uri) async {
     try {
       final res = await http.get(
-        buildUri(path),
+        uri,
         headers: {
           'Authorization': 'Bearer $accessToken',
           'Accept': 'application/pdf',
@@ -306,7 +344,7 @@ class ApiClient {
       isOffline.value = false;
       if (res.statusCode == 401) {
         final refreshed = await _tryRefresh();
-        if (refreshed) return downloadPdfBytes(path);
+        if (refreshed) return _downloadPdfUri(uri);
         throw const ApiException('Session expired. Please sign in again.', statusCode: 401, isAuthExpired: true);
       }
       if (res.statusCode >= 300) {
@@ -320,6 +358,49 @@ class ApiClient {
       throw const ApiException('No internet connection while downloading PDF.', isOffline: true);
     } on TimeoutException {
       throw const ApiException('PDF download timed out. Please try again.');
+    }
+  }
+
+  static Future<void> downloadToFile(
+    String url,
+    String savePath, {
+    void Function(int received, int? total)? onProgress,
+  }) async {
+    final uri = Uri.parse(url);
+    if (uri.scheme != 'https') {
+      throw const ApiException('Refusing non-HTTPS binary download.');
+    }
+    final client = http.Client();
+    IOSink? sink;
+    try {
+      final req = http.Request('GET', uri);
+      final streamed = await client.send(req).timeout(const Duration(seconds: 60));
+      if (streamed.statusCode >= 300) {
+        throw ApiException('Download failed (HTTP ${streamed.statusCode})', statusCode: streamed.statusCode);
+      }
+      final total = streamed.contentLength;
+      final outFile = File(savePath);
+      await outFile.parent.create(recursive: true);
+      sink = outFile.openWrite();
+      var received = 0;
+      await for (final chunk in streamed.stream.timeout(const Duration(seconds: 60))) {
+        sink.add(chunk);
+        received += chunk.length;
+        onProgress?.call(received, total);
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+    } on ApiException {
+      rethrow;
+    } on SocketException {
+      isOffline.value = true;
+      throw const ApiException('No internet connection during download.', isOffline: true);
+    } on TimeoutException {
+      throw const ApiException('Download timed out. Please check your connection and retry.');
+    } finally {
+      await sink?.close();
+      client.close();
     }
   }
 

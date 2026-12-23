@@ -10,9 +10,23 @@ rm -f test/widget_test.dart
 
 # AndroidManifest permissions + app name + HTTPS-only policy (usesCleartextTraffic=false)
 M="android/app/src/main/AndroidManifest.xml"
-grep -q POST_NOTIFICATIONS "$M" || sed -i '/<manifest/a <uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><uses-permission android:name="android.permission.CAMERA"/>' "$M"
+grep -q POST_NOTIFICATIONS "$M" || sed -i '/<manifest/a <uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/><uses-permission android:name="android.permission.WAKE_LOCK"/><uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>' "$M"
 sed -i "s/android:label=\"[^\"]*\"/android:label=\"Shri Ram Clothing's\"/" "$M"
 grep -q usesCleartextTraffic "$M" || sed -i 's/<application/<application android:usesCleartextTraffic="false"/' "$M"
+grep -q default_notification_channel_id "$M" || sed -i '/<\/application>/i \        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="srk_alerts" />\n        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@mipmap/ic_launcher" />' "$M"
+
+mkdir -p android/app/src/main/res/xml
+if [ ! -f "android/app/src/main/res/xml/provider_paths.xml" ]; then
+  cat > android/app/src/main/res/xml/provider_paths.xml <<'PX'
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="apk_cache" path="." />
+    <files-path name="apk_files" path="." />
+    <external-cache-path name="ext_cache" path="." />
+    <external-files-path name="ext_files" path="." />
+</paths>
+PX
+fi
 
 # Notification chime raw resource & ProGuard keep rule
 mkdir -p android/app/src/main/res/raw

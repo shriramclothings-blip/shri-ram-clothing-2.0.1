@@ -11,22 +11,46 @@ class BrandMonogram extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      alignment: Alignment.center,
+      padding: EdgeInsets.all(size * 0.08),
       decoration: BoxDecoration(
         color: BrandTheme.card,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: BrandTheme.borderStrong),
       ),
-      child: Text(
-        'SR',
-        style: TextStyle(
-          color: BrandTheme.gold,
-          fontSize: size * 0.44,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -0.6,
-          fontFamily: 'Georgia',
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(7),
+        child: Image.asset(
+          'assets/logo-icon.png',
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => Center(
+            child: Text(
+              'SR',
+              style: TextStyle(
+                color: BrandTheme.gold,
+                fontSize: size * 0.44,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.6,
+                fontFamily: 'Georgia',
+              ),
+            ),
+          ),
         ),
       ),
+    );
+  }
+}
+
+class BrandWordmark extends StatelessWidget {
+  final double height;
+  const BrandWordmark({super.key, this.height = 46});
+
+  @override
+  Widget build(BuildContext context) {
+    return Image.asset(
+      'assets/logo-light.png',
+      height: height,
+      fit: BoxFit.contain,
+      errorBuilder: (_, __, ___) => const BrandMonogram(size: 46),
     );
   }
 }

@@ -284,6 +284,82 @@ async function req(baseUrl, method, path, { token, body, headers = {}, expectJso
     assert.strictEqual(pdfRes.status, 200);
     assert(pdfRes.buffer.slice(0, 4).toString('utf8') === '%PDF', 'Response must be real PDF bytes');
 
+    await req(baseUrl, 'GET', '/scan?code=RLCHECK0', {
+      token: ownerAccess,
+      headers: { 'x-forwarded-for': `203.0.113.${(ts % 200) + 1}` },
+    });
+
+    console.log('5b. Testing discounted pricing, shipping label QR scanning, POS custom price override & portals...');
+    const discProdRes = await pool.query(
+      `INSERT INTO src_products (title, price, mrp, discount_percent, effective_price, seller_id, status, website_visible, product_code)
+       VALUES ($1, 1000, 1000, 50, 500, $2, 'approved', TRUE, $3) RETURNING id, product_code`,
+      [`Disc Shirt ${ts}`, ownerId, `D${String(ts).slice(-5)}`]
+    );
+    const discProdId = discProdRes.rows[0].id;
+    createdProductIds.push(discProdId);
+    const discVarRes = await pool.query(
+      `INSERT INTO src_product_variants (product_id, size, stock, sku, barcode, mrp, selling_price, is_available)
+       VALUES ($1, 'M', 5, $2, $3, 1000, 1000, TRUE) RETURNING id, barcode`,
+      [discProdId, `DSK-${ts}-M`, `DBAR${String(ts).slice(-6)}`]
+    );
+    const discVarId = discVarRes.rows[0].id;
+
+    const prodScanDisc = await req(baseUrl, 'GET', `/scan?code=${encodeURIComponent(discVarRes.rows[0].barcode)}`, { token: ownerAccess });
+    assert.strictEqual(prodScanDisc.status, 200);
+    assert.strictEqual(prodScanDisc.data.type, 'product');
+    assert.strictEqual(Number(prodScanDisc.data.data.sellingPrice), 500, 'Stale variant selling_price=1000 must resolve to discounted ₹500');
+    assert.strictEqual(Number(prodScanDisc.data.data.mrp), 1000);
+
+    // Seed package & shipping label for QR URL verification
+    const pkgRes = await pool.query(
+      `INSERT INTO src_shipment_packages (order_id, package_code, package_number, total_packages, weight_kg, status)
+       VALUES ($1, $2, 1, 1, 0.5, 'packed') RETURNING id`,
+      [ordGen.rows[0].id, `PKG-TST-${String(ts).slice(-6)}`]
+    );
+    const pkgTok = `PKGTST_${ts}`;
+    await pool.query(
+      `INSERT INTO src_shipping_labels (label_code, order_id, package_id, preset_code, width_mm, height_mm, status, secure_package_token, courier_name, awb_number)
+       VALUES ($1, $2, $3, 'standard_100x150', 100, 150, 'generated', $4, 'Delhivery', $5)`,
+      [`SL-TST-${String(ts).slice(-6)}`, ordGen.rows[0].id, pkgRes.rows[0].id, pkgTok, `AWB${String(ts).slice(-8)}`]
+    );
+    const scanShipUrl = await req(
+      baseUrl,
+      'GET',
+      `/scan?code=${encodeURIComponent(`https://shri-ram-clothing-2-0-1.onrender.com/api/shipping/scan/pkg/${pkgTok}`)}`,
+      { token: ownerAccess }
+    );
+    assert.strictEqual(scanShipUrl.status, 200);
+    assert.strictEqual(scanShipUrl.data.type, 'shipping_label');
+    assert.strictEqual(scanShipUrl.data.verificationStatus, 'genuine');
+    assert.strictEqual(scanShipUrl.data.data.awbNumber, `AWB${String(ts).slice(-8)}`);
+
+    // POS checkout with custom price override higher than catalog sellingPrice (₹500 -> ₹750)
+    const posSaleRes = await req(baseUrl, 'POST', '/pos/checkout', {
+      token: ownerAccess,
+      body: {
+        customer_name: 'Walk-in Override Test',
+        payment_method: 'cash',
+        items: [{ product_id: discProdId, variant_id: discVarId, title: `Disc Shirt ${ts}`, quantity: 1, custom_unit_price: 750 }],
+        idempotency_key: `mobtest_pos_${ts}`,
+      },
+    });
+    assert.strictEqual(posSaleRes.status, 201, `POS checkout failed: ${JSON.stringify(posSaleRes.data)}`);
+    createdOrderIds.push(posSaleRes.data.order.id);
+    assert.strictEqual(Number(posSaleRes.data.order.total), 750, 'Overridden unit price ₹750 must reflect on final bill');
+    assert.strictEqual(Number(posSaleRes.data.order.tax_amount), 0, 'POS GST must remain ₹0');
+    assert.strictEqual(Number(posSaleRes.data.order.discount_amount), 0, 'Price increase must not show discount');
+
+    const [notifStat, portalsSum, relLatest] = await Promise.all([
+      req(baseUrl, 'GET', '/notifications/status', { token: ownerAccess }),
+      req(baseUrl, 'GET', '/portals/summary', { token: ownerAccess }),
+      req(baseUrl, 'GET', '/releases/latest?currentCode=1', { token: ownerAccess }),
+    ]);
+    assert.strictEqual(notifStat.status, 200);
+    assert.strictEqual(notifStat.data.channelId, 'srk_alerts');
+    assert.strictEqual(portalsSum.status, 200);
+    assert(portalsSum.data.shipments && portalsSum.data.email && portalsSum.data.support);
+    assert.strictEqual(relLatest.status, 200);
+
     console.log('6. Testing FCM token registration, logout revocation, and scan rate limit...');
     const devReg = await req(baseUrl, 'POST', '/devices', {
       token: ownerAccess,
@@ -298,24 +374,23 @@ async function req(baseUrl, method, path, { token, body, headers = {}, expectJso
     });
     assert.strictEqual(outRes.status, 200);
 
-    // Rate limit check on /scan (using distinct forwarded IP header so normal localhost isn't polluted)
-    let hit429 = false;
-    for (let i = 0; i < 28; i++) {
-      const r = await req(baseUrl, 'GET', `/scan?code=RLCHECK${i}`, {
-        token: ownerAccess,
-        headers: { 'x-forwarded-for': `203.0.113.${(ts % 200) + 1}` },
-      });
-      if (r.status === 429) {
-        hit429 = true;
-        break;
-      }
-    }
+    // Rate limit check on /scan (max=30 per 60s window; send 32 burst requests concurrently so window doesn't expire over network RTT)
+    const burst = await Promise.all(
+      Array.from({ length: 32 }, (_, i) =>
+        req(baseUrl, 'GET', `/scan?code=RLCHECK${i}`, {
+          token: ownerAccess,
+          headers: { 'x-forwarded-for': `203.0.113.${(ts % 200) + 1}` },
+        })
+      )
+    );
+    const hit429 = burst.some((r) => r.status === 429);
     assert(hit429, 'Scan endpoint must enforce 429 rate limiting');
 
     console.log('✅ ALL MOBILE ADMIN & EVENT INTEGRATION TESTS PASSED!');
   } finally {
     console.log('Cleaning up synthetic test records...');
     if (createdOrderIds.length) {
+      await pool.query('DELETE FROM src_erp_sales WHERE order_id = ANY($1::int[])', [createdOrderIds]).catch(() => {});
       await pool.query('DELETE FROM src_orders WHERE id = ANY($1::int[])', [createdOrderIds]).catch(() => {});
     }
     if (createdProductIds.length) {

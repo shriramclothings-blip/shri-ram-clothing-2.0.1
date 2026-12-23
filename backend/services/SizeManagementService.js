@@ -93,13 +93,18 @@ function resolveVariantPricing(product = {}, variant = null) {
   const hasExplicitDisc = variant.discount_percent !== null && variant.discount_percent !== undefined;
 
   const mrp = hasExplicitMrp ? Number(variant.mrp) : prodMrp;
-  let selling = hasExplicitSell
+  const variantSellStaleAtMrp =
+    hasExplicitSell &&
+    !hasExplicitDisc &&
+    prodDisc > 0 &&
+    Math.abs(Number(variant.selling_price) - mrp) < 0.01;
+  let selling = (hasExplicitSell && !variantSellStaleAtMrp)
     ? Number(variant.selling_price)
     : ((hasExplicitDisc && Number(variant.discount_percent) > 0
         ? Math.round(mrp * (1 - Number(variant.discount_percent) / 100))
         : (prodDisc > 0 ? Math.round(mrp * (1 - prodDisc / 100)) : mrp)) + Math.round(Number(variant.extra_price || 0)));
 
-  if (!hasExplicitSell && !hasExplicitMrp && Number(variant.extra_price || 0) !== 0) {
+  if ((!hasExplicitSell || variantSellStaleAtMrp) && !hasExplicitMrp && Number(variant.extra_price || 0) !== 0) {
     selling = prodSelling + Math.round(Number(variant.extra_price || 0));
   }
 
