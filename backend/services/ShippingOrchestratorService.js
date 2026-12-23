@@ -422,6 +422,8 @@ async function resolveLabelBundleData(clientOrPool, labelRow) {
     height_mm: labelRow.height_mm,
     orientation: labelRow.orientation,
     template_type: template.template_type,
+    template_key: template.template_key,
+    is_qr_only: labelRow.four_codes_meta?.qr_payload_type === 'full_json',
   });
 
   return { order, shipment, pkg, items, template, settings, dims };
@@ -509,8 +511,10 @@ async function generateShippingLabel(client, {
     height_mm: heightMm,
     orientation,
     template_type: tpl.template_type,
+    template_key: tpl.template_key,
   });
 
+  const labelCode = `LBL-${String(order.order_id || order.id).replace(/[^A-Z0-9]/gi, '').slice(-8)}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   const overflowWarnings = LabelSvc.detectLabelOverflow({ dims, order, pkg: pkg || {}, items });
   const securePackageToken = LabelSvc.generateSecureToken('PKG');
   const secureInvoiceToken = LabelSvc.generateSecureToken('INV');
@@ -518,13 +522,16 @@ async function generateShippingLabel(client, {
     order,
     shipment,
     pkg,
+    items,
+    settings,
+    label: { label_code: labelCode, preset_code: dims.preset_code, template_key: tpl.template_key },
+    dims,
     securePackageToken,
     secureInvoiceToken,
     isMini: dims.is_mini,
+    isQrOnly: dims.is_qr_only,
     withPngBuffers: false,
   });
-
-  const labelCode = `LBL-${String(order.order_id || order.id).replace(/[^A-Z0-9]/gi, '').slice(-8)}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   const ins = await client.query(
     `INSERT INTO src_shipping_labels
        (label_code, order_id, invoice_number, shipment_id, package_id, template_id, template_version,

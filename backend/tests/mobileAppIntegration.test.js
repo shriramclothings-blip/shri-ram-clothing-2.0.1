@@ -42,11 +42,13 @@ async function req(baseUrl, method, path, { token, body, headers = {}, expectJso
   const app = express();
   app.use(express.json());
   app.use('/api/mobile', require('../routes/mobileApp'));
+  app.use('/api/shipping', require('../routes/shipping'));
 
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}/api/mobile`;
+  const shipBaseUrl = `http://127.0.0.1:${port}/api/shipping`;
 
   const createdUserIds = [];
   const createdProductIds = [];
@@ -359,6 +361,57 @@ async function req(baseUrl, method, path, { token, body, headers = {}, expectJso
     assert.strictEqual(portalsSum.status, 200);
     assert(portalsSum.data.shipments && portalsSum.data.email && portalsSum.data.support);
     assert.strictEqual(relLatest.status, 200);
+
+    console.log('5c. Testing QR-Only shipping labels across all sizes, remote POS print queue & full JSON QR scan...');
+    const [preRes, tplRes, detRes] = await Promise.all([
+      req(shipBaseUrl, 'GET', '/presets', { token: ownerAccess }),
+      req(shipBaseUrl, 'GET', '/templates', { token: ownerAccess }),
+      req(shipBaseUrl, 'GET', `/orders/${ordGen.rows[0].id}`, { token: ownerAccess }),
+    ]);
+    assert.strictEqual(preRes.status, 200);
+    assert(preRes.data.presets.some((p) => p.code === 'qr_square_75x75'));
+    assert(preRes.data.presets.some((p) => p.code === 'qr_square_50x50'));
+    assert(preRes.data.presets.some((p) => p.code === 'standard_100x150'));
+    assert(tplRes.data.templates.some((t) => t.template_key === 'qr_only'));
+    assert.strictEqual(detRes.status, 200);
+    assert.strictEqual(detRes.data.data.order.id, ordGen.rows[0].id);
+
+    const qrGenStd = await req(shipBaseUrl, 'POST', '/labels/generate', {
+      token: ownerAccess,
+      body: {
+        order_id: ordGen.rows[0].id,
+        package_id: pkgRes.rows[0].id,
+        template_key: 'qr_only',
+        preset_code: 'standard_100x150',
+        enqueue_print: true,
+        print_mode: 'manual',
+      },
+    });
+    assert.strictEqual(qrGenStd.status, 201, `QR-Only label generation failed: ${JSON.stringify(qrGenStd.data)}`);
+    assert.strictEqual(Number(qrGenStd.data.label.width_mm), 100, 'QR-Only must honor chosen standard_100x150 width');
+    assert.strictEqual(Number(qrGenStd.data.label.height_mm), 150, 'QR-Only must honor chosen standard_100x150 height');
+    assert.strictEqual(qrGenStd.data.label.four_codes_meta.qr_payload_type, 'full_json');
+    assert(qrGenStd.data.print_job && qrGenStd.data.print_job.job_code, 'Remote POS print job must enqueue cleanly');
+
+    const qrPayloadObj = JSON.parse(qrGenStd.data.label.four_codes_meta.qr_only_payload);
+    assert.strictEqual(qrPayloadObj.type, 'shipping_qr_full');
+    assert.strictEqual(qrPayloadObj.customer.name, 'Test Buyer');
+    assert.strictEqual(qrPayloadObj.order.orderId, `SRT-GEN-${ts}`);
+
+    const [qrRender, qrPdf, scanQrFull] = await Promise.all([
+      req(shipBaseUrl, 'GET', `/labels/${qrGenStd.data.label.id}/render`, { token: ownerAccess }),
+      req(shipBaseUrl, 'GET', `/labels/${qrGenStd.data.label.id}/pdf`, { token: ownerAccess, expectJson: false }),
+      req(baseUrl, 'GET', `/scan?code=${encodeURIComponent(qrGenStd.data.label.four_codes_meta.qr_only_payload)}`, { token: ownerAccess }),
+    ]);
+    assert.strictEqual(qrRender.status, 200);
+    assert.strictEqual(qrRender.data.dims.is_qr_only, true);
+    assert(qrRender.data.html.includes('width:100mm;height:150mm'), 'Rendered QR-Only HTML must preserve chosen dimensions');
+    assert.strictEqual(qrPdf.status, 200);
+    assert.strictEqual(qrPdf.buffer.slice(0, 4).toString('utf8'), '%PDF', 'QR-Only label PDF must be valid PDF bytes');
+    assert.strictEqual(scanQrFull.status, 200);
+    assert.strictEqual(scanQrFull.data.type, 'shipping_label');
+    assert.strictEqual(scanQrFull.data.verificationStatus, 'genuine');
+    assert.strictEqual(scanQrFull.data.data.customer, 'Test Buyer');
 
     console.log('6. Testing FCM token registration, logout revocation, and scan rate limit...');
     const devReg = await req(baseUrl, 'POST', '/devices', {

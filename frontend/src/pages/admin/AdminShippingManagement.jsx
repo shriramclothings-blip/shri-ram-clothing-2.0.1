@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Truck, Package, Printer, Eye, FileText, Layers, Settings, RefreshCw,
   CheckCircle2, AlertTriangle, Plus, Trash2, Copy, ShieldCheck, History,
-  BarChart3, Warehouse, ExternalLink, RotateCcw,
+  BarChart3, Warehouse, ExternalLink, RotateCcw, QrCode,
 } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
@@ -122,13 +122,15 @@ export default function AdminShippingManagement() {
     }
   };
 
-  const handleGenerateAndPrint = async (orderId, packageId = null, enqueue = false, mode = 'manual') => {
+  const handleGenerateAndPrint = async (orderId, packageId = null, enqueue = false, mode = 'manual', templateOverride = null, presetOverride = null) => {
+    const resolvedTpl = templateOverride || activeTemplate;
+    const resolvedPre = presetOverride || (resolvedTpl === 'qr_only' && activePreset === 'standard_100x150' ? 'qr_square_75x75' : activePreset);
     try {
       const res = await api.post('/shipping/labels/generate', {
         order_id: orderId,
         package_id: packageId,
-        preset_code: activePreset,
-        template_key: activeTemplate,
+        preset_code: resolvedPre,
+        template_key: resolvedTpl,
         enqueue_print: enqueue,
         printer_id: activePrinterId ? Number(activePrinterId) : null,
         print_mode: mode,
@@ -166,14 +168,16 @@ export default function AdminShippingManagement() {
     }
   };
 
-  const handleBulkPrint = async (sourceType) => {
+  const handleBulkPrint = async (sourceType, templateOverride = null) => {
     const ids = sourceType === 'labels' ? Array.from(selectedLabelIds) : Array.from(selectedOrderIds);
     if (!ids.length) return toast.error('Select at least one record first');
+    const resolvedTpl = templateOverride || activeTemplate;
+    const resolvedPre = resolvedTpl === 'qr_only' && activePreset === 'standard_100x150' ? 'qr_square_75x75' : activePreset;
     try {
       const res = await api.post('/shipping/print-jobs/bulk-enqueue', {
         [sourceType === 'labels' ? 'label_ids' : 'order_ids']: ids,
-        preset_code: activePreset,
-        template_key: activeTemplate,
+        preset_code: resolvedPre,
+        template_key: resolvedTpl,
         printer_id: activePrinterId ? Number(activePrinterId) : null,
         allow_reprint: allowReprint,
       });
@@ -359,6 +363,9 @@ export default function AdminShippingManagement() {
                 <button type="button" className="btn-orange" style={{ padding: '7px 14px', borderRadius: 8, fontSize: 12 }} onClick={() => handleBulkPrint('orders')}>
                   <Layers size={13} /> Print Selected ({selectedOrderIds.size})
                 </button>
+                <button type="button" style={{ padding: '7px 14px', borderRadius: 8, fontSize: 12, border: '1px solid #059669', background: '#ecfdf5', color: '#065f46', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }} onClick={() => handleBulkPrint('orders', 'qr_only')}>
+                  <QrCode size={13} /> QR-Only Print ({selectedOrderIds.size})
+                </button>
                 <button type="button" style={{ padding: '7px 14px', borderRadius: 8, fontSize: 12, border: '1px solid #d1d5db', background: '#fff', cursor: 'pointer' }} onClick={() => handleBulkPdf('orders')}>
                   <FileText size={13} /> Batch PDF ({selectedOrderIds.size})
                 </button>
@@ -420,6 +427,9 @@ export default function AdminShippingManagement() {
                         <button type="button" onClick={() => handleGenerateAndPrint(o.id, o.packages?.[0]?.id || null, true, o.latest_label?.status === 'printed' ? 'reprint' : 'manual')} style={{ padding: '4px 10px', fontSize: 11, fontWeight: 700, borderRadius: 6, border: 'none', background: '#111827', color: '#fff', cursor: 'pointer' }}>
                           Print POS
                         </button>
+                        <button type="button" onClick={() => handleGenerateAndPrint(o.id, o.packages?.[0]?.id || null, true, 'manual', 'qr_only')} title="Print Only QR Code (Full Customer & Shipping Data)" style={{ padding: '4px 9px', fontSize: 11, fontWeight: 700, borderRadius: 6, border: '1px solid #059669', background: '#ecfdf5', color: '#065f46', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <QrCode size={11} /> QR Only
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -455,6 +465,7 @@ export default function AdminShippingManagement() {
                   <td style={{ padding: '9px 10px', display: 'flex', gap: 6 }}>
                     <button type="button" onClick={() => handleGenerateAndPrint(p.order_id, p.id, false)} style={{ padding: '4px 8px', fontSize: 11, borderRadius: 6, border: '1px solid #d1d5db', background: '#fff', cursor: 'pointer' }}>Generate Label</button>
                     <button type="button" onClick={() => handleGenerateAndPrint(p.order_id, p.id, true)} style={{ padding: '4px 8px', fontSize: 11, fontWeight: 700, borderRadius: 6, border: 'none', background: '#111827', color: '#fff', cursor: 'pointer' }}>Print on POS</button>
+                    <button type="button" onClick={() => handleGenerateAndPrint(p.order_id, p.id, true, 'manual', 'qr_only')} style={{ padding: '4px 8px', fontSize: 11, fontWeight: 700, borderRadius: 6, border: '1px solid #059669', background: '#ecfdf5', color: '#065f46', cursor: 'pointer' }}>QR Only</button>
                   </td>
                 </tr>
               ))}

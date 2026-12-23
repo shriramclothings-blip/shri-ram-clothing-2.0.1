@@ -1369,7 +1369,7 @@ function extractCodeCandidates(rawCode) {
   const raw = String(rawCode || '').trim();
   if (!raw) return candidates;
 
-  // 1. JSON QR payload support
+  // 1. JSON QR payload support (including nested v2 full-detail QR-Only shipping payloads)
   if (raw.startsWith('{') && raw.endsWith('}')) {
     try {
       const obj = JSON.parse(raw);
@@ -1380,6 +1380,12 @@ function extractCodeCandidates(rawCode) {
       ]) {
         if (obj[k]) push(obj[k]);
       }
+      if (obj.label?.code) push(obj.label.code);
+      if (obj.order?.orderId) push(obj.order.orderId);
+      if (obj.order?.invoiceNumber) push(obj.order.invoiceNumber);
+      if (obj.shipping?.awb) push(obj.shipping.awb);
+      if (obj.shipping?.shipmentId) push(obj.shipping.shipmentId);
+      if (obj.package?.code) push(obj.package.code);
     } catch (_) {}
   }
 
@@ -1885,6 +1891,62 @@ const scanAndVerify = async (req, res) => {
           variants: allVariants,
         },
       });
+    }
+
+    // Fallback: if QR itself contains embedded v2 full shipping payload (e.g., offline / QR-only payload)
+    if (rawCode.startsWith('{') && rawCode.endsWith('}')) {
+      try {
+        const embedded = JSON.parse(rawCode);
+        if (embedded && embedded.type === 'shipping_qr_full' && embedded.order) {
+          return res.json({
+            valid: true,
+            verificationStatus: 'genuine',
+            type: 'shipping_label',
+            data: {
+              labelCode: embedded.label?.code || 'QR-ONLY',
+              orderNumber: embedded.order?.orderId,
+              invoiceNumber: embedded.order?.invoiceNumber,
+              awbNumber: embedded.shipping?.awb,
+              courierName: embedded.shipping?.courier || 'Pending',
+              packageCode: embedded.package?.code,
+              packageSlot: embedded.package?.slot,
+              weightKg: embedded.package?.weightKg,
+              dimensionsCm: embedded.package?.dimensionsCm,
+              warehouse: embedded.shipping?.warehouse,
+              labelStatus: 'qr_embedded',
+              shipmentStatus: embedded.order?.fulfilmentStage || embedded.order?.status || 'packed',
+              orderStatus: embedded.order?.status,
+              paymentStatus: embedded.payment?.status,
+              paymentMethod: embedded.payment?.method,
+              total: embedded.payment?.total,
+              subtotal: embedded.payment?.subtotal,
+              discount: embedded.payment?.discount,
+              deliveryCharge: embedded.payment?.deliveryCharge,
+              customer: embedded.customer?.name,
+              phone: embedded.customer?.mobile,
+              email: embedded.customer?.email,
+              shippingAddress: [
+                embedded.customer?.address,
+                embedded.customer?.landmark,
+                embedded.customer?.city,
+                embedded.customer?.state,
+                embedded.customer?.pincode,
+              ].filter(Boolean).join(', '),
+              items: (embedded.items || []).map((it) => ({
+                title: it.title,
+                sku: it.sku,
+                barcode: it.barcode,
+                color: it.color,
+                size: it.size,
+                quantity: it.qty || 1,
+                unitPrice: it.price || 0,
+                lineTotal: Number(it.price || 0) * Number(it.qty || 1),
+              })),
+              timeline: [],
+            },
+          });
+        }
+      } catch (_) {}
     }
 
     await writeMobileAudit(req.user.id, 'mobile_scan_not_found', 'scan', null, { code: primaryCode });

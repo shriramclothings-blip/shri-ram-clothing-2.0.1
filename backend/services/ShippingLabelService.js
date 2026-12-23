@@ -30,11 +30,13 @@ try {
 } catch { /* non-blocking */ }
 
 const LABEL_DIMENSION_PRESETS = [
-  { code: 'small_100x75',    label: 'Small (100 × 75 mm)',       width_mm: 100, height_mm: 75,  orientation: 'landscape', type: 'large', purpose: 'Small shipping labels' },
-  { code: 'standard_100x150',label: 'Standard (100 × 150 mm)',   width_mm: 100, height_mm: 150, orientation: 'portrait',  type: 'large', purpose: 'Regular shipments' },
-  { code: 'large_150x100',   label: 'Large (150 × 100 mm)',      width_mm: 150, height_mm: 100, orientation: 'landscape', type: 'large', purpose: 'Large shipments' },
-  { code: 'xl_150x200',      label: 'Extra Large (150 × 200 mm)',width_mm: 150, height_mm: 200, orientation: 'portrait',  type: 'large', purpose: 'Detailed fulfilment' },
-  { code: 'mini_50x25',      label: 'Mini (50 × 25 mm)',         width_mm: 50,  height_mm: 25,  orientation: 'landscape', type: 'mini',  purpose: 'QR identification' },
+  { code: 'small_100x75',    label: 'Small (100 × 75 mm)',        width_mm: 100, height_mm: 75,  orientation: 'landscape', type: 'large',   purpose: 'Small shipping labels' },
+  { code: 'standard_100x150',label: 'Standard (100 × 150 mm)',    width_mm: 100, height_mm: 150, orientation: 'portrait',  type: 'large',   purpose: 'Regular shipments' },
+  { code: 'large_150x100',   label: 'Large (150 × 100 mm)',       width_mm: 150, height_mm: 100, orientation: 'landscape', type: 'large',   purpose: 'Large shipments' },
+  { code: 'xl_150x200',      label: 'Extra Large (150 × 200 mm)', width_mm: 150, height_mm: 200, orientation: 'portrait',  type: 'large',   purpose: 'Detailed fulfilment' },
+  { code: 'mini_50x25',      label: 'Mini (50 × 25 mm)',          width_mm: 50,  height_mm: 25,  orientation: 'landscape', type: 'mini',    purpose: 'QR identification' },
+  { code: 'qr_square_75x75', label: 'QR Square (75 × 75 mm)',     width_mm: 75,  height_mm: 75,  orientation: 'portrait',  type: 'qr_only', purpose: 'Print Only QR Code (Full Data)' },
+  { code: 'qr_square_50x50', label: 'QR Compact (50 × 50 mm)',    width_mm: 50,  height_mm: 50,  orientation: 'portrait',  type: 'qr_only', purpose: 'Compact Only QR Code (Full Data)' },
 ];
 
 const esc = (v) =>
@@ -73,30 +75,51 @@ function generateSecureToken(prefix = 'PKG') {
 }
 
 function resolvePhysicalDimensions(template = {}, overrides = {}) {
-  const preset = LABEL_DIMENSION_PRESETS.find((p) => p.code === (overrides.preset_code || template.preset_code));
-  const rawW = Number(overrides.width_mm || template.width_mm || preset?.width_mm || 100);
-  const rawH = Number(overrides.height_mm || template.height_mm || preset?.height_mm || 150);
-  const orientation = String(overrides.orientation || template.orientation || preset?.orientation || (rawW > rawH ? 'landscape' : 'portrait')).toLowerCase();
+  const explicitPreset = overrides.preset_code
+    ? LABEL_DIMENSION_PRESETS.find((p) => p.code === overrides.preset_code)
+    : null;
+  const tplPreset = template.preset_code
+    ? LABEL_DIMENSION_PRESETS.find((p) => p.code === template.preset_code)
+    : null;
+  const preset = explicitPreset || tplPreset;
 
-  let w = Math.min(250, Math.max(30, rawW));
+  const hasExplicitPreset = Boolean(explicitPreset);
+  const rawW = Number(overrides.width_mm || (hasExplicitPreset ? explicitPreset.width_mm : null) || template.width_mm || preset?.width_mm || 100);
+  const rawH = Number(overrides.height_mm || (hasExplicitPreset ? explicitPreset.height_mm : null) || template.height_mm || preset?.height_mm || 150);
+  const orientation = String(
+    overrides.orientation || (hasExplicitPreset ? explicitPreset.orientation : null) || template.orientation || preset?.orientation || (rawW > rawH ? 'landscape' : 'portrait')
+  ).toLowerCase();
+
+  let w = Math.min(250, Math.max(25, rawW));
   let h = Math.min(300, Math.max(20, rawH));
 
-  // Enforce physical orientation consistency without distorting preset proportions
-  if (orientation === 'landscape' && h > w) [w, h] = [h, w];
-  if (orientation === 'portrait' && w > h) [w, h] = [h, w];
+  // Enforce physical orientation consistency without distorting square or preset proportions
+  if (w !== h) {
+    if (orientation === 'landscape' && h > w) [w, h] = [h, w];
+    if (orientation === 'portrait' && w > h) [w, h] = [h, w];
+  }
 
-  const isMini = (overrides.template_type || template.template_type) === 'mini' || (w <= 65 && h <= 40);
-  const margin_mm = Math.min(10, Math.max(1, Number(overrides.margin_mm ?? template.margin_mm ?? (isMini ? 1.5 : 2.5))));
+  const tplKey = String(overrides.template_key || template.template_key || '').toLowerCase();
+  const tplType = String(overrides.template_type || template.template_type || '').toLowerCase();
+  const isQrOnly = Boolean(
+    overrides.is_qr_only ||
+    tplKey === 'qr_only' ||
+    tplType === 'qr_only' ||
+    template.config?.qrOnly === true
+  );
+  const isMini = !isQrOnly && (tplType === 'mini' || (w <= 65 && h <= 40));
+  const margin_mm = Math.min(10, Math.max(1, Number(overrides.margin_mm ?? template.margin_mm ?? (isMini || isQrOnly ? 1.5 : 2.5))));
   const gap_mm = Math.min(10, Math.max(0.5, Number(overrides.gap_mm ?? template.gap_mm ?? 2)));
 
   return {
-    preset_code: overrides.preset_code || template.preset_code || preset?.code || (isMini ? 'mini_50x25' : 'standard_100x150'),
+    preset_code: overrides.preset_code || template.preset_code || preset?.code || (isQrOnly ? 'qr_square_75x75' : isMini ? 'mini_50x25' : 'standard_100x150'),
     width_mm: Number(w.toFixed(1)),
     height_mm: Number(h.toFixed(1)),
     orientation: w > h ? 'landscape' : 'portrait',
     margin_mm,
     gap_mm,
     is_mini: isMini,
+    is_qr_only: isQrOnly,
   };
 }
 
@@ -154,7 +177,7 @@ function detectLabelOverflow({ dims, order = {}, pkg = {}, items = [] }) {
   const warnings = [];
   const addrLen = [order.address, order.city, order.state, order.pincode].filter(Boolean).join(', ').length;
 
-  if (!dims.is_mini) {
+  if (!dims.is_mini && !dims.is_qr_only) {
     if (dims.width_mm < 90 || dims.height_mm < 65) {
       warnings.push('Physical label size is smaller than 90 × 65 mm; 4 independent barcodes/QRs may be tight. Recommended: Standard 100 × 150 mm.');
     }
@@ -171,15 +194,116 @@ function detectLabelOverflow({ dims, order = {}, pkg = {}, items = [] }) {
 }
 
 /**
+ * Builds complete structured shipping + customer + parcel + items payload
+ * embedded directly inside "Print Only QR Code" labels while preserving
+ * the server package verification token for authenticated audit/actions.
+ */
+function buildQrOnlyFullPayload({
+  label = {},
+  order = {},
+  shipment = null,
+  pkg = null,
+  items = [],
+  settings = {},
+  securePackageToken,
+  dims = {},
+}) {
+  const isCOD = String(order.payment_method || shipment?.payment_method || '').toLowerCase() === 'cod' &&
+    String(order.payment_status || '').toLowerCase() !== 'paid';
+  const codAmt = isCOD ? Number(shipment?.cod_amount ?? order.total ?? 0) : 0;
+
+  const basePayload = {
+    v: 2,
+    brand: settings.sender_name || 'SHRI RAM CLOTHINGS',
+    type: 'shipping_qr_full',
+    token: securePackageToken,
+    label: {
+      code: label.label_code || null,
+      preset: dims.preset_code || label.preset_code || 'qr_square_75x75',
+      sizeMm: `${dims.width_mm || 75}x${dims.height_mm || 75}`,
+    },
+    order: {
+      orderId: order.order_id || `#${order.id}`,
+      invoiceNumber: order.invoice_number || null,
+      date: order.created_at || null,
+      channel: order.sales_channel || order.source || 'WEBSITE',
+      status: order.status || null,
+      fulfilmentStage: order.fulfilment_stage || null,
+      notes: order.shipping_notes || order.notes || null,
+    },
+    payment: {
+      method: String(order.payment_method || 'PREPAID').toUpperCase(),
+      status: order.payment_status || 'pending',
+      subtotal: Number(order.subtotal || 0),
+      discount: Number(order.discount_amount || 0),
+      deliveryCharge: Number(order.delivery_charge || 0),
+      total: Number(order.total || 0),
+      codAmount: codAmt,
+    },
+    customer: {
+      name: order.full_name || 'Customer',
+      mobile: order.mobile || '',
+      email: order.email || null,
+      address: order.address || '',
+      landmark: order.landmark || null,
+      city: order.city || '',
+      state: order.state || '',
+      pincode: order.pincode || '',
+    },
+    shipping: {
+      shipmentId: shipment?.shipment_id || null,
+      awb: String(shipment?.tracking_number || order.tracking_id || '').trim() || null,
+      courier: shipment?.courier_name || order.courier_name || null,
+      service: shipment?.courier_service || null,
+      warehouse: settings.warehouse_address || null,
+      returnAddress: settings.return_address || settings.warehouse_address || null,
+      supportPhone: settings.support_phone || '7984626447',
+    },
+    package: {
+      code: pkg?.package_code || null,
+      slot: `${pkg?.package_number || 1}/${pkg?.total_packages || shipment?.number_of_packages || 1}`,
+      weightKg: pkg?.weight_kg ?? shipment?.weight ?? null,
+      dimensionsCm: [pkg?.length_cm ?? shipment?.length, pkg?.width_cm ?? shipment?.width, pkg?.height_cm ?? shipment?.height].every((x) => Number(x) > 0)
+        ? `${Number(pkg?.length_cm ?? shipment?.length)}x${Number(pkg?.width_cm ?? shipment?.width)}x${Number(pkg?.height_cm ?? shipment?.height)} cm`
+        : null,
+      boxType: pkg?.box_type || null,
+    },
+    items: (items || []).map((it) => ({
+      title: clip(it.title || 'Item', 48),
+      sku: it.sku || null,
+      barcode: it.barcode || null,
+      color: it.color || null,
+      size: it.size || null,
+      qty: Number(it.packed_qty ?? it.quantity ?? 1),
+      price: Number(it.unit_price ?? it.price ?? 0),
+    })),
+  };
+
+  // Ensure QR payload fits cleanly on 203 DPI thermal labels even on large multi-line orders
+  let jsonStr = JSON.stringify(basePayload);
+  while (jsonStr.length > 1800 && basePayload.items.length > 1) {
+    basePayload.items.pop();
+    basePayload.itemsTruncated = true;
+    jsonStr = JSON.stringify(basePayload);
+  }
+  return jsonStr;
+}
+
+/**
  * Generates independent scan codes without inventing fake AWBs or exposing PII in QRs.
  */
 async function buildFourCodesAssets({
   order = {},
   shipment = null,
   pkg = null,
+  items = [],
+  settings = {},
+  label = {},
+  dims = {},
   securePackageToken,
   secureInvoiceToken,
   isMini = false,
+  isQrOnly = false,
   withPngBuffers = false,
 }) {
   const backendPublic = getPublicBackendUrl();
@@ -232,22 +356,45 @@ async function buildFourCodesAssets({
     }
   };
 
-  const makeQrSvg = async (val) => {
+  const makeQrSvg = async (val, ecl = 'M') => {
     try {
-      return await QRCode.toString(String(val), { type: 'svg', errorCorrectionLevel: 'M', margin: 2 });
+      return await QRCode.toString(String(val), { type: 'svg', errorCorrectionLevel: ecl, margin: 2 });
     } catch {
       return null;
     }
   };
 
-  const makeQrPng = async (val) => {
+  const makeQrPng = async (val, { ecl = 'M', width = 220 } = {}) => {
     if (!withPngBuffers) return null;
     try {
-      return await QRCode.toBuffer(String(val), { type: 'png', errorCorrectionLevel: 'M', margin: 2, width: 220 });
+      return await QRCode.toBuffer(String(val), { type: 'png', errorCorrectionLevel: ecl, margin: 2, width });
     } catch {
       return null;
     }
   };
+
+  if (isQrOnly) {
+    const fullQrJson = buildQrOnlyFullPayload({ label, order, shipment, pkg, items, settings, securePackageToken, dims });
+    const ecl = fullQrJson.length > 900 ? 'L' : 'M';
+    const [qrOnlySvg, qrOnlyPng] = await Promise.all([
+      makeQrSvg(fullQrJson, ecl),
+      makeQrPng(fullQrJson, { ecl, width: 520 }),
+    ]);
+    return {
+      mode: 'qr_only_full_data',
+      meta: {
+        qr_payload_type: 'full_json',
+        qr_only_payload: fullQrJson,
+        qr_package_url: pkgQrPayload,
+        token: securePackageToken,
+        invoice_number: actualInvoice,
+        awb_number: actualAwb,
+        package_code: pkg?.package_code || null,
+      },
+      svg: { qrPackage: qrOnlySvg, qrOnly: qrOnlySvg },
+      png: { qrPackage: qrOnlyPng, qrOnly: qrOnlyPng },
+    };
+  }
 
   if (isMini) {
     const [qrPkgSvg, qrPkgPng] = await Promise.all([makeQrSvg(pkgQrPayload), makeQrPng(pkgQrPayload)]);
@@ -323,7 +470,7 @@ function renderSingleLabelBodyHtml({
   assets,
   dims,
 }) {
-  const { width_mm: w, height_mm: h, margin_mm: pad, is_mini } = dims;
+  const { width_mm: w, height_mm: h, margin_mm: pad, is_mini, is_qr_only } = dims;
   const tplKey = template.template_key || label.template_key || 'standard_ecommerce';
   const cfg = template.config || {};
   const senderName = settings.sender_name || 'SHRI RAM CLOTHINGS';
@@ -331,6 +478,19 @@ function renderSingleLabelBodyHtml({
   const returnAddr = settings.return_address || warehouseAddr;
   const supportPhone = settings.support_phone || '7984626447';
   const supportEmail = settings.support_email || 'support@shriramclothings.in';
+
+  // ── TEMPLATE F: PRINT ONLY QR CODE (FULL CUSTOMER & SHIPPING DATA EMBEDDED) ──
+  if (is_qr_only || tplKey === 'qr_only' || assets?.mode === 'qr_only_full_data') {
+    const qrSide = Number(Math.max(16, Math.min(w - pad * 2, h - pad * 2)).toFixed(1));
+    const qrSvg = assets?.svg?.qrOnly || assets?.svg?.qrPackage || '';
+    return `
+      <div class="src-label-box" style="width:${w}mm;height:${h}mm;padding:${pad}mm;box-sizing:border-box;background:#fff;color:#000;display:flex;align-items:center;justify-content:center;overflow:hidden;page-break-after:always;break-after:page;">
+        <div style="width:${qrSide}mm;height:${qrSide}mm;display:flex;align-items:center;justify-content:center;">
+          ${qrSvg ? qrSvg.replace(/<svg /i, '<svg style="width:100%;height:100%;display:block;" ') : ''}
+        </div>
+      </div>
+    `;
+  }
 
   const logoTag = OFFICIAL_LOGO_DATA_URI
     ? `<img src="${OFFICIAL_LOGO_DATA_URI}" alt="SHRI RAM CLOTHINGS" style="height:${is_mini ? 4.5 : 8}mm;max-width:${is_mini ? 14 : 26}mm;object-fit:contain;display:block;flex-shrink:0;" />`
@@ -583,6 +743,17 @@ async function generateShippingLabelPdfBuffer(entries = []) {
     const P = dims.margin_mm * MM_TO_PT;
     const INN = W - P * 2;
     doc.addPage({ size: [W, H], margin: 0 });
+
+    // QR-Only Full-Detail Shipping Sticker (clean centered QR code on any size)
+    if (dims.is_qr_only || template.template_key === 'qr_only' || assets?.mode === 'qr_only_full_data') {
+      const qrSide = Math.max(24, Math.min(W - P * 2, H - P * 2));
+      const qrPng = assets?.png?.qrOnly || assets?.png?.qrPackage;
+      if (qrPng) {
+        doc.image(qrPng, (W - qrSide) / 2, (H - qrSide) / 2, { width: qrSide, height: qrSide });
+      }
+      continue;
+    }
+
     doc.rect(P * 0.5, P * 0.5, W - P, H - P).lineWidth(0.9).stroke('#000000');
 
     // Mini 50 × 25 mm PDF layout (1 QR code only)

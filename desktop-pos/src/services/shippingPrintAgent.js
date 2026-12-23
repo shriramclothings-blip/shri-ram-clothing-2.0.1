@@ -86,7 +86,7 @@ export async function syncPosPrintersToBackend(deviceCode) {
       printer_name: p.name,
       profile_name: savedProfile.profile_name || `${p.name} Profile`,
       driver_name: p.description || p.displayName || 'Windows Spooler',
-      supported_presets: savedProfile.supported_presets || ['standard_100x150', 'small_100x75', 'large_150x100', 'xl_150x200', 'mini_50x25'],
+      supported_presets: savedProfile.supported_presets || ['standard_100x150', 'small_100x75', 'large_150x100', 'xl_150x200', 'mini_50x25', 'qr_square_75x75', 'qr_square_50x50'],
       default_for_presets: savedProfile.default_for_presets || [],
       orientation: savedProfile.orientation || 'portrait',
       margin_mm: savedProfile.margin_mm ?? 2,

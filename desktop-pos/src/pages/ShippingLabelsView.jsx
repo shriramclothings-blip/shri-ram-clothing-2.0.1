@@ -12,6 +12,7 @@ import {
   Settings2,
   Play,
   RotateCcw,
+  QrCode,
 } from 'lucide-react';
 import { api, formatINR } from '../services/api';
 import {
@@ -144,13 +145,13 @@ export default function ShippingLabelsView({ deviceInfo, notify }) {
     }
   };
 
-  const handleDirectPrintOrder = async (order, mode = 'manual') => {
+  const handleDirectPrintOrder = async (order, mode = 'manual', templateOverride = null, presetOverride = null) => {
     try {
       const res = await api.post('/shipping/labels/generate', {
         order_id: order.id,
         package_id: order.packages?.[0]?.id || null,
-        template_key: selectedTemplateKey,
-        preset_code: selectedPresetCode,
+        template_key: templateOverride || selectedTemplateKey,
+        preset_code: presetOverride || (templateOverride === 'qr_only' && selectedPresetCode === 'standard_100x150' ? 'qr_square_75x75' : selectedPresetCode),
         enqueue_print: true,
         device_code: deviceCode || undefined,
         print_mode: mode,
@@ -194,14 +195,14 @@ export default function ShippingLabelsView({ deviceInfo, notify }) {
     }
   };
 
-  const handleBulkPrintSelected = async () => {
+  const handleBulkPrintSelected = async (templateOverride = null) => {
     if (!selectedOrderIds.size) return notify?.('error', 'Select at least one order first');
     setBatchBusy(true);
     try {
       const bulkRes = await api.post('/shipping/print-jobs/bulk-enqueue', {
         order_ids: Array.from(selectedOrderIds),
-        preset_code: selectedPresetCode,
-        template_key: selectedTemplateKey,
+        preset_code: templateOverride === 'qr_only' && selectedPresetCode === 'standard_100x150' ? 'qr_square_75x75' : selectedPresetCode,
+        template_key: templateOverride || selectedTemplateKey,
         device_code: deviceCode || undefined,
         allow_reprint: allowReprint,
       });
@@ -395,8 +396,11 @@ export default function ShippingLabelsView({ deviceInfo, notify }) {
               </label>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" disabled={batchBusy || !selectedOrderIds.size} className="btn btn-navy" style={{ fontSize: 12 }} onClick={handleBulkPrintSelected}>
+              <button type="button" disabled={batchBusy || !selectedOrderIds.size} className="btn btn-navy" style={{ fontSize: 12 }} onClick={() => handleBulkPrintSelected()}>
                 <Layers size={13} /> {batchBusy ? 'Printing Batch...' : `Bulk Print Selected (${selectedOrderIds.size})`}
+              </button>
+              <button type="button" disabled={batchBusy || !selectedOrderIds.size} className="btn btn-outline" style={{ fontSize: 12, borderColor: '#059669', color: '#059669' }} onClick={() => handleBulkPrintSelected('qr_only')}>
+                <QrCode size={13} /> Bulk QR-Only ({selectedOrderIds.size})
               </button>
             </div>
           </div>
@@ -467,6 +471,9 @@ export default function ShippingLabelsView({ deviceInfo, notify }) {
                         </button>
                         <button type="button" className="btn btn-navy" style={{ padding: '4px 9px', fontSize: 11.5 }} onClick={() => handleDirectPrintOrder(o, o.latest_label?.status === 'printed' ? 'reprint' : 'manual')}>
                           <Printer size={12} /> {o.latest_label?.status === 'printed' ? 'Reprint' : 'Print'}
+                        </button>
+                        <button type="button" className="btn btn-outline" style={{ padding: '4px 8px', fontSize: 11.5, borderColor: '#059669', color: '#059669' }} title="Print Only QR Code (carries full shipping & customer details)" onClick={() => handleDirectPrintOrder(o, 'manual', 'qr_only')}>
+                          <QrCode size={12} /> QR Only
                         </button>
                       </div>
                     </td>

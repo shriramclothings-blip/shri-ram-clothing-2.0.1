@@ -118,6 +118,7 @@ async function autoMigrate() {
       'fix_src_users_role_check_and_inf_comm.sql',
       'add_mobile_admin_ecosystem.sql',
       'add_mobile_releases_and_pricing.sql',
+      'add_qr_only_shipping_labels.sql',
     ];
 
     for (const m of MIGRATIONS) {

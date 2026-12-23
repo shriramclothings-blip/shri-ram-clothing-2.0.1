@@ -203,7 +203,8 @@ const listShippingOrders = async (req, res) => {
               (SELECT json_agg(json_build_object('id', p.id, 'package_code', p.package_code, 'package_number', p.package_number, 'total_packages', p.total_packages, 'weight_kg', p.weight_kg, 'length_cm', p.length_cm, 'width_cm', p.width_cm, 'height_cm', p.height_cm, 'status', p.status, 'label_status', p.label_status) ORDER BY p.package_number ASC)
                FROM src_shipment_packages p WHERE p.order_id = o.id AND p.status != 'cancelled') AS packages,
               (SELECT row_to_json(lx) FROM (
-                SELECT l.id, l.label_code, l.preset_code, l.width_mm, l.height_mm, l.status, l.print_count, l.last_printed_at
+                SELECT l.id, l.label_code, l.preset_code, l.template_id, l.width_mm, l.height_mm, l.status, l.print_count, l.last_printed_at,
+                       l.four_codes_meta->>'qr_payload_type' AS qr_payload_type
                 FROM src_shipping_labels l WHERE l.order_id = o.id AND l.status != 'void' ORDER BY l.id DESC LIMIT 1
               ) lx) AS latest_label
        FROM src_orders o
@@ -955,9 +956,14 @@ const renderLabel = async (req, res) => {
       order: bundle.order,
       shipment: bundle.shipment,
       pkg: bundle.pkg,
+      items: bundle.items,
+      settings: bundle.settings,
+      label,
+      dims: bundle.dims,
       securePackageToken: label.secure_package_token,
       secureInvoiceToken: label.secure_invoice_token,
       isMini: bundle.dims.is_mini,
+      isQrOnly: bundle.dims.is_qr_only,
       withPngBuffers: false,
     });
 
@@ -997,9 +1003,14 @@ const downloadLabelPdf = async (req, res) => {
       order: bundle.order,
       shipment: bundle.shipment,
       pkg: bundle.pkg,
+      items: bundle.items,
+      settings: bundle.settings,
+      label,
+      dims: bundle.dims,
       securePackageToken: label.secure_package_token,
       secureInvoiceToken: label.secure_invoice_token,
       isMini: bundle.dims.is_mini,
+      isQrOnly: bundle.dims.is_qr_only,
       withPngBuffers: true,
     });
     const pdfBuf = await LabelSvc.generateShippingLabelPdfBuffer([{ label, ...bundle, assets }]);
@@ -1048,9 +1059,14 @@ const downloadBulkLabelPdf = async (req, res) => {
         order: bundle.order,
         shipment: bundle.shipment,
         pkg: bundle.pkg,
+        items: bundle.items,
+        settings: bundle.settings,
+        label,
+        dims: bundle.dims,
         securePackageToken: label.secure_package_token,
         secureInvoiceToken: label.secure_invoice_token,
         isMini: bundle.dims.is_mini,
+        isQrOnly: bundle.dims.is_qr_only,
         withPngBuffers: true,
       });
       entries.push({ label, ...bundle, assets });
@@ -1176,7 +1192,7 @@ const syncDevicePrinters = async (req, res) => {
       const profileName = String(p.profile_name || `${pName} Profile`).trim();
       const presets = Array.isArray(p.supported_presets) && p.supported_presets.length
         ? p.supported_presets
-        : ['standard_100x150', 'small_100x75', 'large_150x100', 'xl_150x200', 'mini_50x25'];
+        : ['standard_100x150', 'small_100x75', 'large_150x100', 'xl_150x200', 'mini_50x25', 'qr_square_75x75', 'qr_square_50x50'];
       const status = p.status || 'online';
 
       const ins = await client.query(
@@ -1361,9 +1377,14 @@ const pullPendingJobsForDevice = async (req, res) => {
         order: bundle.order,
         shipment: bundle.shipment,
         pkg: bundle.pkg,
+        items: bundle.items,
+        settings: bundle.settings,
+        label,
+        dims: bundle.dims,
         securePackageToken: label.secure_package_token,
         secureInvoiceToken: label.secure_invoice_token,
         isMini: bundle.dims.is_mini,
+        isQrOnly: bundle.dims.is_qr_only,
         withPngBuffers: false,
       });
       const bodyHtml = LabelSvc.renderSingleLabelBodyHtml({ label, ...bundle, assets });
@@ -1475,7 +1496,9 @@ const bulkEnqueuePrintJobs = async (req, res) => {
           labelId = gen.label.id;
         }
       } else if (t.type === 'order') {
-        const ex = await client.query(`SELECT id, status FROM src_shipping_labels WHERE order_id = $1 AND status != 'void' ORDER BY id DESC LIMIT 1`, [t.id]);
+        const ex = (!template_key && !preset_code)
+          ? await client.query(`SELECT id, status FROM src_shipping_labels WHERE order_id = $1 AND status != 'void' ORDER BY id DESC LIMIT 1`, [t.id])
+          : { rows: [] };
         if (ex.rows.length) {
           if (!allow_reprint && ['printed', 'submitted'].includes(ex.rows[0].status)) {
             throw new Error(`Label already printed for Order #${t.id} (enable Reprint to override)`);

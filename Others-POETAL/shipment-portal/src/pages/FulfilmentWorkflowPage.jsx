@@ -7,7 +7,7 @@ import { STORAGE_KEYS } from '../config/constants';
 import toast from 'react-hot-toast';
 import {
   Package, CheckCircle2, ScanBarcode, Printer, Eye, FileText,
-  Truck, AlertTriangle, RefreshCw, Layers, ShieldCheck, Box,
+  Truck, AlertTriangle, RefreshCw, Layers, ShieldCheck, Box, QrCode,
 } from 'lucide-react';
 
 const STAGE_TABS = [
@@ -177,12 +177,14 @@ export default function FulfilmentWorkflowPage() {
     loadList();
   };
 
-  const handleGenerateLabel = async ({ enqueuePrint = false, packageId = null, printMode = 'manual' } = {}) => {
+  const handleGenerateLabel = async ({ enqueuePrint = false, packageId = null, printMode = 'manual', templateOverride = null } = {}) => {
+    const tpl = templateOverride || chosenTemplate;
+    const pre = tpl === 'qr_only' && chosenPreset === 'standard_100x150' ? 'qr_square_75x75' : chosenPreset;
     const res = await shippingWorkflowService.generateLabel({
       order_id: selectedOrder.order.id,
       package_id: packageId || selectedOrder.packages?.[0]?.id || null,
-      preset_code: chosenPreset,
-      template_key: chosenTemplate,
+      preset_code: pre,
+      template_key: tpl,
       enqueue_print: enqueuePrint,
       printer_id: chosenPrinterId ? Number(chosenPrinterId) : null,
       print_mode: printMode,
@@ -226,12 +228,14 @@ export default function FulfilmentWorkflowPage() {
     loadList();
   };
 
-  const handleBulkPrint = async () => {
+  const handleBulkPrint = async (templateOverride = null) => {
     if (!selectedIds.size) return toast.error('Select at least one order');
+    const tpl = templateOverride || chosenTemplate;
+    const pre = tpl === 'qr_only' && chosenPreset === 'standard_100x150' ? 'qr_square_75x75' : chosenPreset;
     const res = await shippingWorkflowService.bulkEnqueuePrintJobs({
       order_ids: Array.from(selectedIds),
-      preset_code: chosenPreset,
-      template_key: chosenTemplate,
+      preset_code: pre,
+      template_key: tpl,
       printer_id: chosenPrinterId ? Number(chosenPrinterId) : null,
     });
     if (res.error) return toast.error(res.error.message || 'Bulk print failed');
@@ -323,9 +327,12 @@ export default function FulfilmentWorkflowPage() {
                 onChange={(e) => setSearch(e.target.value)}
               />
               {selectedIds.size > 0 && (
-                <div className="flex gap-1.5">
-                  <button type="button" className="btn btn-primary btn-sm" onClick={handleBulkPrint}>
+                <div className="flex gap-1.5 flex-wrap">
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => handleBulkPrint()}>
                     <Layers className="w-3.5 h-3.5" /> Print ({selectedIds.size})
+                  </button>
+                  <button type="button" className="btn btn-secondary btn-sm !text-emerald-700 !border-emerald-400" onClick={() => handleBulkPrint('qr_only')}>
+                    <QrCode className="w-3.5 h-3.5" /> QR-Only ({selectedIds.size})
                   </button>
                   <button type="button" className="btn btn-secondary btn-sm" onClick={handleBulkPdf}>
                     <FileText className="w-3.5 h-3.5" /> Batch PDF
@@ -559,9 +566,10 @@ export default function FulfilmentWorkflowPage() {
                     <div>
                       <div className="text-xs font-bold uppercase text-amber-700">Step 5–8 · 4-Code Shipping Labels, POS Print &amp; Dispatch</div>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex gap-2 flex-wrap">
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleGenerateLabel({ enqueuePrint: false })}>Generate Label</button>
                       <button type="button" className="btn btn-primary btn-sm" onClick={() => handleGenerateLabel({ enqueuePrint: true })}><Printer className="w-3.5 h-3.5" /> Send to POS Printer</button>
+                      <button type="button" className="btn btn-secondary btn-sm !text-emerald-700 !border-emerald-400" onClick={() => handleGenerateLabel({ enqueuePrint: true, templateOverride: 'qr_only' })}><QrCode className="w-3.5 h-3.5" /> Print Only QR on POS</button>
                     </div>
                   </div>
 
