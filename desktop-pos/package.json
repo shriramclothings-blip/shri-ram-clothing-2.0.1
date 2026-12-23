@@ -1,7 +1,7 @@
 {
   "name": "shri-ram-clothings-pos",
   "productName": "Shri Ram Clothings POS",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "description": "Enterprise Retail POS & Store Management Desktop Application for Shri Ram Clothings",
   "author": "Dinesh Global Enterprise Private Limited",
   "main": "electron/main.js",

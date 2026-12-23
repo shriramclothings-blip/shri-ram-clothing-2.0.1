@@ -41,9 +41,12 @@ jobs:
           $parts = $pkg.version.Split('.')
           $major = if ($parts.Count -ge 1) { $parts[0] } else { '1' }
           $minor = if ($parts.Count -ge 2) { $parts[1] } else { '0' }
+          $pkgPatch = if ($parts.Count -ge 3) { [int]$parts[2] } else { 13 }
           $runNum = [int]"${{ github.run_number }}"
-          $version = "$major.$minor.$runNum"
-          $relNum = "SRC-REL-$('{0:D4}' -f $runNum)"
+          # Existing POS releases reached 1.0.12 before this workflow (run #1 built 1.0.1), so offset run_number by +11 (run #2 -> 1.0.13, run #3 -> 1.0.14...)
+          $patchNum = [Math]::Max($pkgPatch, 11 + $runNum)
+          $version = "$major.$minor.$patchNum"
+          $relNum = "SRC-REL-$('{0:D4}' -f $patchNum)"
           $tag = "pos-v$version"
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
           "RELEASE_NUMBER=$relNum" | Out-File -FilePath $env:GITHUB_ENV -Append
