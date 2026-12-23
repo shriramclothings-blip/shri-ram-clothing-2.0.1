@@ -75,7 +75,8 @@
     overflow-x: hidden;
     line-height: 1.6;
   }
-  img { max-width: 100%; display: block; }
+  img { max-width: 100%; display: block; height: auto; }
+  img[width][height] { height: auto; }
   button { font-family: inherit; }
   a { text-decoration: none; color: inherit; }
   input, textarea, select { font-family: inherit; }
@@ -677,11 +678,3 @@ html, body {
 
 /* ── Smooth scroll behavior ── */
 html { scroll-behavior: smooth; }
-
-/* ── Image optimization: prevent layout shift ── */
-img {
-  height: auto;
-}
-img[width][height] {
-  height: auto;
-}
