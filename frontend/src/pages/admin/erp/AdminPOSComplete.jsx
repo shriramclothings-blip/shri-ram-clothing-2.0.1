@@ -14,10 +14,11 @@ import {
   Eye, AlertCircle, Tag, Percent, Monitor, TrendingUp, Download,
   Filter, Calendar, DollarSign, Wallet, X, User, Phone, Mail,
   MapPin, FileText, ShoppingBag, Truck, MoreVertical, Edit2,
-  Archive, RefreshCw, AlertTriangle, CheckCircle, Loader,
+  Archive, RefreshCw, AlertTriangle, CheckCircle, Loader, CreditCard as IdCardIcon,
 } from 'lucide-react';
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
+import PosEmployeeIdPanel from '../../../components/idcards/PosEmployeeIdPanel';
 
 // ============================================================================
 // SHARED STYLES & CONSTANTS
@@ -59,6 +60,7 @@ const TAB_GROUPS = [
   { key: 'inventory', label: 'Inventory', icon: 'Package' },
   { key: 'customers', label: 'Customers', icon: 'Users' },
   { key: 'suppliers', label: 'Suppliers', icon: 'Truck' },
+  { key: 'employee_id', label: 'EMPLOYEE & ID MANAGEMENT', icon: 'IdCardIcon' },
   { key: 'reports', label: 'Reports', icon: 'BarChart3' },
   { key: 'settings', label: 'Settings', icon: 'Settings' },
 ];
@@ -899,7 +901,7 @@ function DesktopPOSMonitorTab() {
 export default function AdminPOSComplete() {
   const [activeTab, setActiveTab] = useState('pos_monitor');
   const iconMap = {
-    Monitor, ShoppingCart, Package, Users, BarChart3, Settings, Truck,
+    Monitor, ShoppingCart, Package, Users, BarChart3, Settings, Truck, IdCardIcon,
   };
 
   const renderTab = () => {
@@ -914,6 +916,8 @@ export default function AdminPOSComplete() {
         return <CustomersTab />;
       case 'suppliers':
         return <SuppliersTab />;
+      case 'employee_id':
+        return <PosEmployeeIdPanel />;
       case 'reports':
         return <ReportsTab />;
       case 'settings':

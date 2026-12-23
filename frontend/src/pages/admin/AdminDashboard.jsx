@@ -9,7 +9,7 @@ import {
   MapPinned, Menu, MessageCircle, MessageSquare, Monitor, Package, Phone,
   ReceiptText, ScanLine, Settings, ShieldCheck, ShoppingCart, Sparkles,
   Star, Store, Tag, Truck, Undo2, UsersRound, Video, Wallet, Warehouse,
-  AlertTriangle, ChevronDown, RefreshCw, Link2, X, Megaphone, ShieldAlert, Ruler,
+  AlertTriangle, ChevronDown, RefreshCw, Link2, X, Megaphone, ShieldAlert, Ruler, CreditCard,
 } from 'lucide-react';
 import api from '../../utils/api';
 import AdminOverview from './AdminOverview';
@@ -51,6 +51,7 @@ const AdminPurchases           = lazy(() => import('./erp/AdminPurchases'));
 const AdminReturns             = lazy(() => import('./erp/AdminReturns'));
 const AdminReports             = lazy(() => import('./erp/AdminReports'));
 const AdminEmployees           = lazy(() => import('./erp/AdminEmployees'));
+const AdminIdCardManagement    = lazy(() => import('./AdminIdCardManagement'));
 const AdminAttendance          = lazy(() => import('./erp/AdminAttendance'));
 const AdminPayroll             = lazy(() => import('./erp/AdminPayroll'));
 const AdminExpenses            = lazy(() => import('./erp/AdminExpenses'));
@@ -95,7 +96,7 @@ const iconMap = {
   BriefcaseBusiness, CalendarClock, DollarSign, Wallet, Bell, Settings,
   Building2, Store, ShieldCheck, KeyRound, FileClock, Crown, Layout,
   MapPinned, MessageSquare, MessageCircle, Video, Phone, Star, Tag,
-  Cloud, Eye, Mail, Link2, Monitor, Sparkles, Megaphone, ShieldAlert, Ruler,
+  Cloud, Eye, Mail, Link2, Monitor, Sparkles, Megaphone, ShieldAlert, Ruler, CreditCard,
 };
 
 const MOBILE_TABS = [
@@ -159,6 +160,7 @@ function renderSection(section, user, navigate) {
     case 'returns':           return <AdminReturns />;
     case 'reports':           return <AdminReports />;
     case 'employees':         return <AdminEmployees />;
+    case 'id-cards':          return <AdminIdCardManagement />;
     case 'attendance':        return <AdminAttendance />;
     case 'payroll':           return <AdminPayroll />;
     case 'expenses':          return <AdminExpenses />;

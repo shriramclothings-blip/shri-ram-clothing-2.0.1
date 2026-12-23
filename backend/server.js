@@ -258,6 +258,10 @@ app.use('/api/whatsapp', require('./routes/whatsapp'));
 // ── Mobile Admin & Staff App API ──────────────────────────────────────────────
 app.use('/api/mobile', require('./routes/mobileApp'));
 
+// ── Centralized Employee Identity & ID Card System API (Website, Web POS & Android)
+app.use('/api/v1/employees', require('./routes/v1Employees'));
+app.use('/api/v1/id-cards',  require('./routes/idCards'));
+
 // ── Public Order Tracking (no auth — token-based) ────────────────────────────
 const { getPublicTracking } = require('./controllers/orderTrackingController');
 app.get('/api/track/:token', getPublicTracking);

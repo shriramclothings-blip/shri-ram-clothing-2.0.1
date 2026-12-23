@@ -5,6 +5,7 @@ import '../services/update_service.dart';
 import '../theme/brand_theme.dart';
 import '../widgets/state_views.dart';
 import 'customers_screen.dart';
+import 'id_card_scanner_screen.dart';
 import 'invoices_screen.dart';
 import 'portals_screen.dart';
 import 'pos_billing_screen.dart';
@@ -50,6 +51,13 @@ class MoreScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
+          _menuTile(
+            context,
+            icon: Icons.badge_outlined,
+            title: 'ID Card Scanner & History',
+            subtitle: 'Verify employee QR & barcodes, live status & logs',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const IdCardScannerScreen())),
+          ),
           _menuTile(
             context,
             icon: Icons.point_of_sale_outlined,

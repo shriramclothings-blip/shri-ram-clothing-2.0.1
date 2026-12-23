@@ -3,10 +3,11 @@ import {
   Search, X, ShoppingCart, Trash2, Plus, Minus,
   CreditCard, Wallet, Banknote, QrCode, CheckSquare,
   Gift, Building2, ScanLine, Printer, RotateCcw,
-  ChevronDown, ChevronUp, CheckCircle2, Clock, LogIn, LogOut, History,
+  ChevronDown, ChevronUp, CheckCircle2, Clock, LogIn, LogOut, History, Users,
 } from 'lucide-react';
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
+import PosEmployeeIdPanel from '../../../components/idcards/PosEmployeeIdPanel';
 
 /*  shared input style  */
 const inp = {
@@ -68,6 +69,7 @@ export default function AdminPos() {
   const [reconciliation, setReconciliation] = useState(null);
   const [showShiftHistory, setShowShiftHistory] = useState(false);
   const [shiftHistory, setShiftHistory]     = useState([]);
+  const [posSection, setPosSection]         = useState('billing'); // 'billing' | 'employee_id'
 
   const searchRef   = useRef(null);
   const debounceRef = useRef(null);
@@ -227,6 +229,20 @@ export default function AdminPos() {
   );
 
   /*  Shift Open Gate  shown when no active shift  */
+  if (posSection === 'employee_id') {
+    return (
+      <div style={{ fontFamily: 'inherit' }}>
+        <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <button onClick={() => setPosSection('billing')}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 10, border: '1.5px solid #e5e7eb', background: '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 700, color: '#112239' }}>
+            ← Back to POS Billing Counter
+          </button>
+        </div>
+        <PosEmployeeIdPanel />
+      </div>
+    );
+  }
+
   if (!activeShift) {
     return (
       <div style={{ maxWidth: 420, margin: '40px auto' }}>
@@ -527,6 +543,10 @@ export default function AdminPos() {
           {activeShift.running_total !== undefined && <span style={{ color: '#c9a96e', fontWeight: 700 }}>{Number(activeShift.running_total).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>}
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={() => setPosSection('employee_id')}
+            style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '5px 12px', borderRadius: 8, border: 'none', background: '#112239', cursor: 'pointer', fontSize: 12, fontWeight: 700, color: '#E6D5BE' }}>
+            <Users size={12} /> EMPLOYEE & ID MANAGEMENT
+          </button>
           <button onClick={() => { setShowShiftHistory(true); loadShiftHistory(); }}
             style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '5px 12px', borderRadius: 8, border: '1.5px solid #e5e7eb', background: '#fff', cursor: 'pointer', fontSize: 12, color: '#374151' }}>
             <History size={12} /> History

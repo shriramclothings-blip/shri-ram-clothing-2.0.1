@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'screens/customers_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/id_card_scanner_screen.dart';
 import 'screens/invoices_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/more_screen.dart';
@@ -87,6 +88,10 @@ class _MainShellState extends State<MainShell> {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EventsHistoryScreen()));
   }
 
+  void _openIdCardScanner() {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const IdCardScannerScreen()));
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ApiClient.currentUser;
@@ -154,6 +159,10 @@ class _MainShellState extends State<MainShell> {
                       Navigator.pop(context);
                       setState(() => _tabIndex = 2);
                     }),
+                    _drawerItem(Icons.badge_outlined, 'ID Card Scanner', () {
+                      Navigator.pop(context);
+                      _openIdCardScanner();
+                    }),
                     _drawerItem(Icons.checkroom_outlined, 'Products', () {
                       Navigator.pop(context);
                       setState(() => _tabIndex = 3);
@@ -197,6 +206,7 @@ class _MainShellState extends State<MainShell> {
               onOpenInvoices: _openInvoices,
               onOpenCustomers: _openCustomers,
               onOpenLiveAlerts: _openLiveAlerts,
+              onOpenIdCardScanner: _openIdCardScanner,
               onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
             ),
             const OrdersScreen(),

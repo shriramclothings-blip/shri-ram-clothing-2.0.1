@@ -32,6 +32,7 @@ const Contact       = lazy(() => import('./pages/Contact'));
 const TrackQuery    = lazy(() => import('./pages/TrackQuery'));
 const TrackOrder    = lazy(() => import('./pages/TrackOrder'));
 const PublicOrderTracking = lazy(() => import('./pages/PublicOrderTracking'));
+const PublicIdVerify      = lazy(() => import('./pages/PublicIdVerify'));
 const PrivacyPolicy     = lazy(() => import('./pages/legal/PrivacyPolicy'));
 const TermsConditions   = lazy(() => import('./pages/legal/TermsConditions'));
 const RefundPolicy      = lazy(() => import('./pages/legal/RefundPolicy'));
@@ -201,6 +202,9 @@ export default function App() {
             
             {/* Public invoice viewer — QR code access, no login required */}
             <Route path="/invoice/:token" element={<InvoiceViewer />} />
+
+            {/* Public / Staff ID card verification — QR scan access */}
+            <Route path="/verify/:token" element={<PublicIdVerify />} />
 
             {/* Public + user routes with layout */}
             <Route path="/*" element={

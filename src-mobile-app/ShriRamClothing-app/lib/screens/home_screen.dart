@@ -14,6 +14,7 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenInvoices;
   final VoidCallback onOpenCustomers;
   final VoidCallback onOpenLiveAlerts;
+  final VoidCallback onOpenIdCardScanner;
   final VoidCallback onOpenDrawer;
 
   const HomeScreen({
@@ -25,6 +26,7 @@ class HomeScreen extends StatefulWidget {
     required this.onOpenInvoices,
     required this.onOpenCustomers,
     required this.onOpenLiveAlerts,
+    required this.onOpenIdCardScanner,
     required this.onOpenDrawer,
   });
 
@@ -591,6 +593,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 icon: Icons.qr_code_scanner,
                 label: 'Scan &\nVerify',
                 onTap: () => widget.onNavigateTab(2),
+              ),
+              _QuickActionTile(
+                icon: Icons.badge_outlined,
+                label: 'ID Card\nScanner',
+                onTap: widget.onOpenIdCardScanner,
               ),
               _QuickActionTile(
                 icon: Icons.receipt_long_outlined,

@@ -60,6 +60,7 @@ const BROADCAST_MIGRATIONS = [
   'add_mobile_admin_ecosystem.sql',
   'add_mobile_releases_and_pricing.sql',
   'add_qr_only_shipping_labels.sql',
+  'add_centralized_id_card_system.sql',
 ];
 
 async function runSqlOnPool(sql, dbPool, label) {

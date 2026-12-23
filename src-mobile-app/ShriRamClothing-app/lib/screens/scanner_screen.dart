@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../services/api_client.dart';
 import '../theme/brand_theme.dart';
 import '../widgets/state_views.dart';
+import 'id_card_scanner_screen.dart';
 
 class ScannerScreen extends StatefulWidget {
   final bool isActive;
@@ -92,12 +93,34 @@ class _ScannerScreenState extends State<ScannerScreen> with WidgetsBindingObserv
       if (!mounted) return;
 
       _dialogOpen = true;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          fullscreenDialog: true,
-          builder: (_) => _DetailedScanResultScreen(rawCode: code, result: res),
-        ),
-      );
+      if ('${res['type']}' == 'id_card') {
+        final d = (res['data'] as Map?)?.cast<String, dynamic>() ?? {};
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => IdCardVerificationResultScreen(
+              scannedCode: code,
+              payload: {
+                'indicator_color': res['indicatorColor'] ?? 'RED',
+                'status_label': res['statusLabel'] ?? 'INVALID',
+                'message': d['message'] ?? '',
+                'verification_ref': d['verificationRef'] ?? '',
+                'verified_at': d['verifiedAt'] ?? '',
+                'sensitive_fields_included': d['employee']?['phone'] != null || d['employee']?['email'] != null,
+                'employee': d['employee'],
+                'card': d,
+              },
+            ),
+          ),
+        );
+      } else {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            fullscreenDialog: true,
+            builder: (_) => _DetailedScanResultScreen(rawCode: code, result: res),
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));

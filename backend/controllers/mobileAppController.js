@@ -1949,6 +1949,35 @@ const scanAndVerify = async (req, res) => {
       } catch (_) {}
     }
 
+    // ── E. Check Centralized Employee ID Card (QR verify token, URL, card_number, Code-128 barcode) ──
+    try {
+      const { performAuthoritativeVerification } = require('./idCardController');
+      const idOut = await performAuthoritativeVerification({
+        rawInput: rawCode,
+        scanMethod: rawCode.includes('/verify/') || rawCode.length > 20 ? 'qr' : 'barcode',
+        sourcePlatform: 'android_app',
+        req,
+      });
+      if (idOut?.payload?.found) {
+        return res.json({
+          valid: idOut.payload.valid,
+          verificationStatus: idOut.payload.verification_result,
+          indicatorColor: idOut.payload.indicator_color,
+          statusLabel: idOut.payload.status_label,
+          type: 'id_card',
+          data: {
+            ...idOut.payload.card,
+            employee: idOut.payload.employee,
+            verificationRef: idOut.payload.verification_ref,
+            verifiedAt: idOut.payload.verified_at,
+            message: idOut.payload.message,
+          },
+        });
+      }
+    } catch (idErr) {
+      console.warn('[MobileScan] ID card lookup warning:', idErr.message);
+    }
+
     await writeMobileAudit(req.user.id, 'mobile_scan_not_found', 'scan', null, { code: primaryCode });
     return res.json({
       valid: false,
