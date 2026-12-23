@@ -92,7 +92,7 @@ const NAV_ITEMS = [
   { id: 'cash_register', label: 'Cash Register', icon: Wallet, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier'] },
   { id: 'shifts', label: 'Shift Management', icon: Clock, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier'] },
   { id: 'reports', label: 'Sales Reports', icon: BarChart3, roles: ['all'] },
-  { id: 'employees', label: 'Employees', icon: UserCheck, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager'] },
+  { id: 'employees', label: 'Employees & IDs', icon: UserCheck, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager'] },
   { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'employee'] },
   { id: 'devices', label: 'Devices', icon: Monitor, roles: ['super_admin', 'admin', 'business_owner', 'store_admin'] },
   { id: 'sync', label: 'Synchronization', icon: RefreshCw, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager'] },
@@ -990,7 +990,7 @@ export default function App() {
           {activeNav === 'cash_register' && <CashRegisterView settings={settings} notify={notify} />}
           {activeNav === 'shifts' && <ShiftManagementView notify={notify} />}
           {activeNav === 'reports' && <SalesReportsView notify={notify} />}
-          {activeNav === 'employees' && <EmployeesView notify={notify} />}
+          {activeNav === 'employees' && <EmployeesView notify={notify} isOnline={isOnline} />}
           {activeNav === 'whatsapp' && <WhatsAppPosView deviceInfo={deviceInfo} notify={notify} />}
           {activeNav === 'devices' && <DevicesView appInfo={appInfo} notify={notify} />}
           {activeNav === 'sync' && (

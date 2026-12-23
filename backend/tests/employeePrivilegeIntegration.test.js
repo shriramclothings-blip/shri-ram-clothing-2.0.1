@@ -7,6 +7,7 @@ const benefitCtrl = require('../controllers/employeeBenefitController');
 const idCardCtrl = require('../controllers/idCardController');
 const orderCtrl = require('../controllers/orderController');
 const posCtrl = require('../controllers/posController');
+const posDesktopCtrl = require('../controllers/posDesktopController');
 const returnCtrl = require('../controllers/returnController');
 const { generateInvoicePDF } = require('../services/invoiceGenerator');
 const EmployeePrivilegeService = require('../services/EmployeePrivilegeService');
@@ -234,6 +235,63 @@ async function run() {
     assert.notStrictEqual(rRetDup.statusCode, 201, 'Excess duplicate return must be rejected');
     console.log('  ✅ 8. POS sale (₹2,000 -> ₹1,600), net-discounted partial return (₹800) & duplicate guard passed');
 
+    // 8b. Desktop POS (posDesktopController) Unified Checkout + Net-Discounted Partial Return
+    const deskVarRes = await pool.query(
+      `SELECT v.id, v.product_id, v.stock, v.size, p.title
+       FROM src_product_variants v
+       JOIN src_products p ON p.id = v.product_id
+       WHERE p.deleted_at IS NULL AND v.is_available = TRUE AND v.stock >= 3
+       LIMIT 1`
+    );
+    if (deskVarRes.rows.length) {
+      const dv = deskVarRes.rows[0];
+      const origDeskStock = Number(dv.stock);
+      try {
+        const rDeskSale = mockRes();
+        await posDesktopCtrl.checkoutSale(mkReq(cashierUser, {
+          idempotency_key: `DESK-TEST-${tag}`,
+          items: [{ product_id: dv.product_id, variant_id: dv.id, title: dv.title, size: dv.size, qty: 2, unit_price: 1000 }],
+          payment_method: 'cash',
+          cash_received: 1600,
+          customer: { name: employee.name, phone: employee.phone, email: employee.email },
+          employee_verification: { employee_id: employee.id, card_id: card.id, verification_method: 'qr', cashier_confirmed_identity: true },
+          send_email: false,
+          send_whatsapp: false,
+        }), rDeskSale);
+        const deskSale = rDeskSale.body?.sale;
+        const deskOrder = rDeskSale.body?.order;
+        if (deskSale?.id) createdIds.sales.push(deskSale.id);
+        if (deskOrder?.id) createdIds.orders.push(deskOrder.id);
+        assert.ok([200, 201].includes(rDeskSale.statusCode), `Desktop POS checkout failed: ${JSON.stringify(rDeskSale.body)}`);
+        assert.strictEqual(Number(deskSale.discount_amount), 400);
+        assert.strictEqual(Number(deskSale.total), 1600);
+        assert.strictEqual(deskSale.discount_type, 'employee_privilege');
+
+        const rDeskRet = mockRes();
+        await posDesktopCtrl.processReturn(mkReq(cashierUser, {
+          order_id: deskOrder.order_id,
+          return_type: 'refund',
+          items: [{ variant_id: dv.id, title: dv.title, qty: 1, unit_price: 1000, condition: 'saleable' }],
+        }), rDeskRet);
+        if (rDeskRet.body?.return?.id) createdIds.returns.push(rDeskRet.body.return.id);
+        assert.ok([200, 201].includes(rDeskRet.statusCode), `Desktop POS return failed: ${JSON.stringify(rDeskRet.body)}`);
+        assert.strictEqual(Number(rDeskRet.body.refund_amount), 800, 'Desktop POS refund MUST use discounted ₹800, not ₹1,000');
+
+        const rDeskDupRet = mockRes();
+        await posDesktopCtrl.processReturn(mkReq(cashierUser, {
+          order_id: deskOrder.order_id,
+          return_type: 'refund',
+          items: [{ variant_id: dv.id, title: dv.title, qty: 2, unit_price: 1000, condition: 'saleable' }],
+        }), rDeskDupRet);
+        assert.strictEqual(rDeskDupRet.statusCode, 409, 'Desktop POS excess return must be blocked with 409');
+        console.log('  ✅ 8b. Desktop POS checkout (₹2,000 -> ₹1,600), net-discounted partial return (₹800) & duplicate guard passed');
+      } finally {
+        await pool.query('UPDATE src_product_variants SET stock = $1 WHERE id = $2', [origDeskStock, dv.id]).catch(() => {});
+      }
+    } else {
+      console.log('  ⚠️ 8b skipped: no product variant with stock >= 3 in DB');
+    }
+
     // 9. Revoked ID card + Suspended Employee Privilege rejection
     await benefitCtrl.updateEmployeePrivilege(mkReq(adminUser, { employee_privilege_suspended: true }, { id: String(employee.id) }), mockRes());
     const rSuspChk = mockRes();
@@ -259,7 +317,10 @@ async function run() {
     if (createdIds.sales.length) {
       await pool.query('DELETE FROM src_employee_benefit_transactions WHERE pos_sale_id = ANY($1::int[])', [createdIds.sales]).catch(() => {});
       await pool.query('DELETE FROM src_erp_sale_items WHERE sale_id = ANY($1::int[])', [createdIds.sales]).catch(() => {});
+      await pool.query('DELETE FROM src_variant_inventory_history WHERE reference_id LIKE $1', ['POS-%']).catch(() => {});
+      await pool.query('DELETE FROM src_pos_audit_events WHERE detail LIKE $1', ['%EMPT-%']).catch(() => {});
       await pool.query('DELETE FROM src_erp_sales WHERE id = ANY($1::int[])', [createdIds.sales]).catch(() => {});
+      await pool.query('DELETE FROM src_erp_customers WHERE phone = $1 OR email = $2', [`99${String(Date.now()).slice(-8)}`, `emp.${tag}@shriramclothings.in`]).catch(() => {});
     }
     if (createdIds.orders.length) {
       await pool.query('DELETE FROM src_employee_benefit_transactions WHERE order_id = ANY($1::int[])', [createdIds.orders]).catch(() => {});

@@ -60,6 +60,12 @@ export function buildThermalReceiptHtml({ sale, order, items, settings, cashierN
   }, 0);
   const receiptSubtotal = Number(order?.subtotal ?? sale?.subtotal ?? itemsSum);
   const receiptDiscount = Number(sale?.discount_amount ?? order?.discount_amount ?? sale?.discount ?? order?.discount ?? 0);
+  const empDiscType = sale?.discount_type || order?.discount_type;
+  const empCode = sale?.employee_benefit_code || order?.employee_benefit_code;
+  const empPct = Number(sale?.employee_discount_percent ?? order?.employee_discount_percent ?? 0);
+  const discountLabel = empDiscType === 'employee_privilege'
+    ? `Employee Privilege (${empPct || 20}%)${empCode ? ` [${escapeHtml(empCode)}]` : ''}`
+    : 'Discount';
   const receiptTotal = Number(order?.total ?? sale?.total ?? Math.max(0, receiptSubtotal - receiptDiscount));
 
   return `<!doctype html>
@@ -109,7 +115,7 @@ export function buildThermalReceiptHtml({ sale, order, items, settings, cashierN
   <div class="divider"></div>
   <table class="tot-row">
     <tr><td>Subtotal</td><td style="text-align:right;">₹${receiptSubtotal.toFixed(2)}</td></tr>
-    ${receiptDiscount > 0 ? `<tr><td>Discount</td><td style="text-align:right;">-₹${receiptDiscount.toFixed(2)}</td></tr>` : ''}
+    ${receiptDiscount > 0 ? `<tr><td>${discountLabel}</td><td style="text-align:right;">-₹${receiptDiscount.toFixed(2)}</td></tr>` : ''}
     <tr><td>GST (0%)</td><td style="text-align:right;">₹0.00</td></tr>
     <tr style="font-size:13px;font-weight:800;border-top:1px solid #333;">
       <td style="padding-top:4px;">TOTAL PAYABLE</td>

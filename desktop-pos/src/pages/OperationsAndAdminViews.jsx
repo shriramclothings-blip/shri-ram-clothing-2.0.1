@@ -33,6 +33,7 @@ import {
   clearSyncedFromQueue,
 } from '../services/syncEngine';
 import { buildThermalReceiptHtml } from '../services/receiptPrinter';
+import DesktopEmployeeIdPortal from './DesktopEmployeeIdPortal';
 
 export function PaymentsView({ notify }) {
   const [range, setRange] = useState('today');
@@ -438,55 +439,58 @@ export function SalesReportsView({ notify }) {
   );
 }
 
-export function EmployeesView({ notify }) {
-  const [employees, setEmployees] = useState([]);
+export function EmployeesView({ notify, isOnline = true }) {
+  const [tab, setTab] = useState('portal'); // portal | logs
   const [logs, setLogs] = useState([]);
 
   useEffect(() => {
-    Promise.all([
-      api.get('/erp/employees').catch(() => ({ data: [] })),
-      api.get('/pos/activity-logs').catch(() => ({ data: { logs: [] } })),
-    ]).then(([eRes, lRes]) => {
-      setEmployees(Array.isArray(eRes.data) ? eRes.data : eRes.data?.employees || []);
-      setLogs(lRes.data?.logs || []);
-    });
+    api.get('/pos/activity-logs')
+      .then((lRes) => setLogs(lRes.data?.logs || []))
+      .catch(() => setLogs([]));
   }, []);
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-      <div className="card" style={{ padding: 14 }}>
-        <h2 style={{ fontSize: 16, fontWeight: 800, marginBottom: 10 }}>Employees & Cashiers</h2>
-        <table className="pos-table">
-          <thead><tr><th>Name</th><th>Role</th><th>Email / Phone</th><th>Status</th></tr></thead>
-          <tbody>
-            {employees.map((e) => (
-              <tr key={e.id}>
-                <td><strong>{e.name}</strong></td>
-                <td><span className="badge badge-blue">{e.role}</span></td>
-                <td style={{ fontSize: 12 }}>{e.email || e.phone || '-'}</td>
-                <td><span className={`badge ${e.is_active !== false ? 'badge-green' : 'badge-red'}`}>{e.is_active !== false ? 'Active' : 'Disabled'}</span></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="card" style={{ padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <h2 style={{ fontSize: 17, fontWeight: 800 }}>Employee & ID Card Management</h2>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            Centralized Shri Ram Clothings Staff Registry, CR80 ID Card Studio & Privilege Verification
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" className={tab === 'portal' ? 'btn btn-navy' : 'btn btn-outline'} onClick={() => setTab('portal')}>
+            Employees & ID Cards
+          </button>
+          <button type="button" className={tab === 'logs' ? 'btn btn-navy' : 'btn btn-outline'} onClick={() => setTab('logs')}>
+            Activity Audit Log
+          </button>
+        </div>
       </div>
 
-      <div className="card" style={{ padding: 14 }}>
-        <h2 style={{ fontSize: 16, fontWeight: 800, marginBottom: 10 }}>Employee Activity Audit Log</h2>
-        <table className="pos-table">
-          <thead><tr><th>Actor</th><th>Action</th><th>Channel</th><th>Time</th></tr></thead>
-          <tbody>
-            {logs.slice(0, 30).map((l) => (
-              <tr key={l.id}>
-                <td>{l.actor_name || `User #${l.actor_id || '-'}`}</td>
-                <td><strong>{l.action}</strong></td>
-                <td>{l.channel || 'pos'}</td>
-                <td style={{ fontSize: 11.5 }}>{new Date(l.created_at).toLocaleString('en-IN')}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {tab === 'portal' ? (
+        <DesktopEmployeeIdPortal notify={notify} isOnline={isOnline} />
+      ) : (
+        <div className="card" style={{ padding: 14 }}>
+          <h3 style={{ fontSize: 15, fontWeight: 800, marginBottom: 10 }}>Employee Activity Audit Log</h3>
+          <table className="pos-table">
+            <thead><tr><th>Actor</th><th>Action</th><th>Channel</th><th>Time</th></tr></thead>
+            <tbody>
+              {logs.slice(0, 50).map((l) => (
+                <tr key={l.id}>
+                  <td>{l.actor_name || `User #${l.actor_id || '-'}`}</td>
+                  <td><strong>{l.action}</strong></td>
+                  <td>{l.channel || 'pos'}</td>
+                  <td style={{ fontSize: 11.5 }}>{new Date(l.created_at).toLocaleString('en-IN')}</td>
+                </tr>
+              ))}
+              {!logs.length && (
+                <tr><td colSpan={4} style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>No activity logs recorded yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

@@ -10,8 +10,16 @@ const { sendMail } = require('../services/mailService');
 const { orderInvoiceEmail } = require('../services/emailTemplates');
 const whatsappService = require('../services/whatsappService');
 const realtime = require('../realtime');
+const EmployeePrivilegeService = require('../services/EmployeePrivilegeService');
 let invalidateCache = null;
 try { invalidateCache = require('../services/cacheService').invalidate; } catch {}
+
+const hasPerm = (user, perm) => {
+  if (!user) return false;
+  if (['super_admin', 'admin'].includes(user.role)) return true;
+  if (user.role === 'business_owner' && String(perm).startsWith('erp.')) return true;
+  return Array.isArray(user.permissions) && user.permissions.includes(perm);
+};
 
 const getBusinessId = (req) => req.tenant?.business_id || req.user?.business_id || 1;
 const getStoreId = (req) => req.tenant?.store_id || req.user?.store_id || null;
@@ -531,6 +539,7 @@ const executePosSaleTx = async (client, payload, actorUser) => {
     gst_rate = payload.tax_rate ?? 5,
     tax_included = true,
     notes = '',
+    employee_verification = null,
   } = payload;
 
   if (!Array.isArray(items) || !items.length) {
@@ -639,8 +648,67 @@ const executePosSaleTx = async (client, payload, actorUser) => {
   }
 
   const invoiceDiscount = Math.max(0, Number(discount_amount || 0));
-  const totalDiscount = Math.min(subtotal, itemDiscounts + invoiceDiscount);
-  const netPayableBeforeTax = Math.max(0, subtotal - totalDiscount);
+  let totalDiscount = Math.min(subtotal, itemDiscounts + invoiceDiscount);
+  let netPayableBeforeTax = Math.max(0, subtotal - totalDiscount);
+
+  let empElig = null;
+  let empCalc = null;
+  let empBenefitUserId = null;
+  let empBenefitCardId = null;
+  let empBenefitCode = null;
+  let empDiscountPct = 0;
+  let empDiscountAmt = 0;
+  let discountType = totalDiscount > 0 ? 'manual' : null;
+
+  if (employee_verification && employee_verification.employee_id) {
+    if (!hasPerm(actorUser, 'employee_benefits.verify_pos') && !hasPerm(actorUser, 'erp.manage_pos') && !hasPerm(actorUser, 'erp.manage_users')) {
+      throw Object.assign(new Error('Cashier lacks permission to apply Employee Privilege Discount'), { status: 403 });
+    }
+    empElig = await EmployeePrivilegeService.evaluateEmployeeEligibility(client, parseInt(employee_verification.employee_id, 10), {
+      cardId: employee_verification.card_id ? parseInt(employee_verification.card_id, 10) : null,
+      channel: 'website_pos',
+    });
+    if (!empElig.eligible) {
+      await EmployeePrivilegeService.writePrivilegeAudit(pool, {
+        actorId: actorUser?.id || null,
+        actorName: actorUser?.name || null,
+        employeeId: parseInt(employee_verification.employee_id, 10),
+        action: 'pos_checkout_ineligible_rejected',
+        severity: empElig.securityAlert ? 'security_alert' : 'warning',
+        channel: 'website_pos',
+        details: { reason: empElig.reason, desktop_pos: true },
+      });
+      throw Object.assign(new Error(empElig.reason), { status: 403 });
+    }
+    if (empElig.settings.require_cashier_identity_confirmation && !employee_verification.cashier_confirmed_identity) {
+      throw Object.assign(new Error('Cashier must confirm cardholder identity match before completing sale'), { status: 400 });
+    }
+
+    empCalc = await EmployeePrivilegeService.calculateDiscountForItems(
+      client,
+      empElig,
+      resolvedItems.map((ri) => ({ product_id: ri.product_id, price: ri.unit_price, quantity: ri.quantity }))
+    );
+    if (empCalc.applied && empCalc.discount_amount > 0) {
+      empBenefitUserId = empElig.employee.id;
+      empBenefitCardId = empElig.card?.id || null;
+      empBenefitCode = empElig.employee.employee_code || `EMP-${String(empElig.employee.id).padStart(5, '0')}`;
+      empDiscountPct = empCalc.discount_percent;
+      empDiscountAmt = empCalc.discount_amount;
+      totalDiscount = empDiscountAmt;
+      netPayableBeforeTax = empCalc.final_payable_amount;
+      discountType = 'employee_privilege';
+
+      for (let i = 0; i < resolvedItems.length; i++) {
+        const lineInfo = empCalc.items_breakdown?.[i];
+        if (lineInfo) {
+          resolvedItems[i].discount_amount = lineInfo.discount_amount;
+          resolvedItems[i].line_total = lineInfo.net_amount;
+        }
+      }
+    }
+  }
+
   // Non-GST POS rule: GST & tax_amount are always strictly 0
   const gstPct = 0;
   const taxAmount = 0;
@@ -764,15 +832,19 @@ const executePosSaleTx = async (client, payload, actorUser) => {
         counter_name, billing_counter_address,
         bill_no, invoice_number, channel, source, payment_method, split_payment,
         discount_amount, tax_amount, round_off, total, cash_received, change_returned,
-        payment_reference, notes, status, payment_status, sync_status, idempotency_key, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pos','pos',$13,$14::jsonb,$15,$16,0,$17,$18,$19,$20,$21,'completed','paid','synced',$22,COALESCE($23::timestamptz, NOW()))
+        payment_reference, notes, status, payment_status, sync_status, idempotency_key,
+        employee_benefit_user_id, employee_benefit_card_id, employee_benefit_code,
+        employee_discount_percent, employee_discount_amount, discount_type, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pos','pos',$13,$14::jsonb,$15,$16,0,$17,$18,$19,$20,$21,'completed','paid','synced',$22,$23,$24,$25,$26,$27,$28,COALESCE($29::timestamptz, NOW()))
      RETURNING *`,
     [
       businessId, resolvedStoreId, resolvedCustomerId, cashierId, session_id || null, device_id || null, counter_id || null, pos_device_code || null,
       resolvedCounterName, resolvedBillingCounterAddress,
       bill_no, invoice_number, pmLower, JSON.stringify(Array.isArray(split_payment) ? split_payment : []),
       totalDiscount, taxAmount, grandTotal, cashRecNum, changeReturned,
-      payment_reference || null, notes || null, idempotency_key || null, payload.created_at || null,
+      payment_reference || null, notes || null, idempotency_key || null,
+      empBenefitUserId, empBenefitCardId, empBenefitCode, empDiscountPct, empDiscountAmt, discountType,
+      payload.created_at || null,
     ]
   );
   const sale = saleRes.rows[0];
@@ -792,8 +864,11 @@ const executePosSaleTx = async (client, payload, actorUser) => {
         sales_channel, source, cashier_id, pos_device_id, counter_id, pos_device_code, pos_sale_id,
         store_name, counter_name, billing_counter_address,
         split_payment, payment_reference, cash_received, change_returned,
-        invoice_number, invoice_generated_at, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,TRUE,0,$9,'paid','delivered',$10,$11,$12,$13,$14,$15,$16,$17,'POS','POS',$18,$19,$20,$21,$22,$23,$24,$25,$26::jsonb,$27,$28,$29,$30,NOW(),COALESCE($31::timestamp, NOW()),NOW())
+        invoice_number, invoice_generated_at,
+        employee_benefit_user_id, employee_benefit_card_id, employee_benefit_code,
+        employee_discount_percent, employee_discount_amount, discount_type,
+        created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,TRUE,0,$9,'paid','delivered',$10,$11,$12,$13,$14,$15,$16,$17,'POS','POS',$18,$19,$20,$21,$22,$23,$24,$25,$26::jsonb,$27,$28,$29,$30,NOW(),$31,$32,$33,$34,$35,$36,COALESCE($37::timestamp, NOW()),NOW())
      RETURNING *`,
     [
       order_id, linkedUserId, businessId, resolvedStoreId, subtotal, totalDiscount, taxAmount, grandTotal,
@@ -801,12 +876,39 @@ const executePosSaleTx = async (client, payload, actorUser) => {
       cashierId, device_id || null, counter_id || null, pos_device_code || null, sale.id,
       resolvedStoreName, resolvedCounterName, resolvedBillingCounterAddress,
       JSON.stringify(Array.isArray(split_payment) ? split_payment : []), payment_reference || null, cashRecNum, changeReturned,
-      invoice_number, payload.created_at || null,
+      invoice_number,
+      empBenefitUserId, empBenefitCardId, empBenefitCode, empDiscountPct, empDiscountAmt, discountType,
+      payload.created_at || null,
     ]
   );
   const order = orderRes.rows[0];
 
   await client.query('UPDATE src_erp_sales SET order_id=$1 WHERE id=$2', [order.id, sale.id]);
+
+  if (empBenefitUserId && empCalc?.applied) {
+    await EmployeePrivilegeService.recordPrivilegeTransaction(client, {
+      employee: empElig.employee,
+      card: empElig.card,
+      orderId: order.id,
+      posSaleId: sale.id,
+      orderRef: order.order_id,
+      purchaseChannel: 'website_pos',
+      calculation: { ...empCalc, final_payable_amount: grandTotal },
+      verificationMethod: ['qr', 'barcode', 'manual'].includes(employee_verification?.verification_method)
+        ? employee_verification.verification_method
+        : 'manual',
+      cashierUser: actorUser,
+      paymentStatus: 'paid',
+      metadata: {
+        bill_no,
+        invoice_number,
+        pos_device_code,
+        counter_name: resolvedCounterName,
+        self_purchase_flagged: Boolean(actorUser?.id && Number(actorUser.id) === Number(empBenefitUserId)),
+        desktop_pos: true,
+      },
+    });
+  }
 
   // Insert line items + atomically deduct variant stock via SizeManagementService
   const affectedVariantIds = [];
@@ -1347,13 +1449,88 @@ const processReturn = async (req, res) => {
   try {
     await client.query('BEGIN');
     const oRes = await client.query(
-      'SELECT * FROM src_orders WHERE id::text=$1 OR UPPER(order_id)=UPPER($1) LIMIT 1',
+      'SELECT * FROM src_orders WHERE id::text=$1 OR UPPER(order_id)=UPPER($1) LIMIT 1 FOR UPDATE',
       [String(order_id).trim()]
     );
     if (!oRes.rows.length) throw Object.assign(new Error('Original order not found'), { status: 404 });
     const orig = oRes.rows[0];
+    if (orig.status === 'refunded') {
+      throw Object.assign(new Error('Order has already been fully refunded'), { status: 409 });
+    }
 
-    const refundTotal = items.reduce((s, it) => s + Number(it.quantity ?? it.qty ?? 1) * Number(it.unit_price || 0), 0);
+    const orderItemsRes = await client.query(
+      'SELECT id, variant_id, title, price, quantity, discount_amount FROM src_order_items WHERE order_id = $1',
+      [orig.id]
+    );
+    const orderItemByVariant = new Map();
+    for (const oi of orderItemsRes.rows) {
+      if (oi.variant_id) orderItemByVariant.set(Number(oi.variant_id), oi);
+    }
+
+    const prevRetRes = await client.query(
+      `SELECT ri.variant_id, COALESCE(SUM(ri.quantity), 0)::numeric AS returned_qty
+       FROM src_erp_return_items ri
+       JOIN src_erp_returns r ON r.id = ri.return_id
+       WHERE r.order_id = $1 AND r.status = 'completed'
+       GROUP BY ri.variant_id`,
+      [orig.id]
+    );
+    const prevRetMap = new Map(prevRetRes.rows.map((r) => [Number(r.variant_id), Number(r.returned_qty)]));
+
+    const grossOrderSubtotal = orderItemsRes.rows.reduce(
+      (s, oi) => s + Number(oi.price || 0) * Number(oi.quantity || 1),
+      0
+    ) || Number(orig.subtotal || 0);
+    const orderNetRatio = grossOrderSubtotal > 0 && Number(orig.total || 0) >= 0
+      ? Math.min(1, Number(orig.total) / grossOrderSubtotal)
+      : 1;
+
+    let refundTotalPaise = 0;
+    let reversedDiscountPaise = 0;
+    const resolvedItems = [];
+    for (const it of items) {
+      const qty = Math.max(1, parseInt(it.quantity ?? it.qty, 10) || 1);
+      const vId = it.variant_id ? Number(it.variant_id) : null;
+      const matched = vId ? orderItemByVariant.get(vId) : null;
+      if (matched) {
+        const soldQty = Number(matched.quantity || 1);
+        const alreadyReturned = prevRetMap.get(vId) || 0;
+        if (alreadyReturned + qty > soldQty) {
+          throw Object.assign(
+            new Error(`Duplicate or excess return for "${matched.title || it.title}": already returned ${alreadyReturned} of ${soldQty}`),
+            { status: 409 }
+          );
+        }
+        prevRetMap.set(vId, alreadyReturned + qty);
+        const grossUnit = Number(matched.price || 0);
+        const lineDisc = Number(matched.discount_amount || 0);
+        const netUnit = lineDisc > 0
+          ? Math.max(0, grossUnit - lineDisc / soldQty)
+          : grossUnit * orderNetRatio;
+        const linePaise = Math.round(netUnit * qty * 100);
+        const grossPaise = Math.round(grossUnit * qty * 100);
+        refundTotalPaise += linePaise;
+        reversedDiscountPaise += Math.max(0, grossPaise - linePaise);
+        resolvedItems.push({
+          ...it,
+          qty,
+          unit_price: Math.round(netUnit * 100) / 100,
+          line_total: linePaise / 100,
+        });
+      } else {
+        const netUnit = Number(it.unit_price || 0) * orderNetRatio;
+        const linePaise = Math.round(netUnit * qty * 100);
+        refundTotalPaise += linePaise;
+        resolvedItems.push({
+          ...it,
+          qty,
+          unit_price: Math.round(netUnit * 100) / 100,
+          line_total: linePaise / 100,
+        });
+      }
+    }
+
+    const refundTotal = refundTotalPaise / 100;
     const return_no = `RET-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Math.floor(1000 + Math.random() * 9000))}`;
 
     const retRes = await client.query(
@@ -1364,14 +1541,14 @@ const processReturn = async (req, res) => {
     const ret = retRes.rows[0];
     const touchedVariants = [];
 
-    for (const it of items) {
-      const qty = Math.max(1, parseInt(it.quantity ?? it.qty, 10) || 1);
+    for (const it of resolvedItems) {
+      const qty = it.qty;
       const condition = it.condition === 'damaged' ? 'damaged' : 'saleable';
       const restocked = condition === 'saleable';
       await client.query(
         `INSERT INTO src_erp_return_items (return_id, variant_id, title, quantity, unit_price, line_total, condition, restocked)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [ret.id, it.variant_id || null, it.title || null, qty, Number(it.unit_price || 0), qty * Number(it.unit_price || 0), condition, restocked]
+        [ret.id, it.variant_id || null, it.title || null, qty, it.unit_price, it.line_total, condition, restocked]
       );
       if (it.variant_id && restocked) {
         await adjustVariantStock(client, {
@@ -1407,8 +1584,28 @@ const processReturn = async (req, res) => {
       }
     }
 
-    if (return_type === 'refund' && refundTotal >= Number(orig.total || 0)) {
+    const allOrderItemsReturned = orderItemsRes.rows.length > 0 && orderItemsRes.rows.every((oi) => {
+      const retQty = prevRetMap.get(Number(oi.variant_id)) || 0;
+      return retQty >= Number(oi.quantity || 1);
+    });
+
+    if (return_type === 'refund' && (refundTotal >= Number(orig.total || 0) || allOrderItemsReturned)) {
       await client.query(`UPDATE src_orders SET status='refunded', payment_status='refunded', updated_at=NOW() WHERE id=$1`, [orig.id]);
+      if (orig.pos_sale_id) {
+        await client.query(`UPDATE src_erp_sales SET status='returned', updated_at=NOW() WHERE id=$1`, [orig.pos_sale_id]).catch(() => {});
+      }
+    }
+
+    if (orig.employee_benefit_user_id && refundTotal > 0) {
+      await client.query(
+        `UPDATE src_employee_benefit_transactions SET
+           refunded_amount = LEAST(final_payable_amount, refunded_amount + $1),
+           refunded_discount_reversed = LEAST(discount_amount, refunded_discount_reversed + $2),
+           status = CASE WHEN $3 THEN 'refunded' ELSE 'partially_refunded' END,
+           updated_at = NOW()
+         WHERE (order_id = $4 OR ($5::int IS NOT NULL AND pos_sale_id = $5)) AND status <> 'cancelled'`,
+        [refundTotal, reversedDiscountPaise / 100, allOrderItemsReturned || refundTotal >= Number(orig.total || 0), orig.id, orig.pos_sale_id || null]
+      ).catch(() => {});
     }
 
     if (session_id && refund_mode === 'cash' && refundTotal > 0 && return_type === 'refund') {

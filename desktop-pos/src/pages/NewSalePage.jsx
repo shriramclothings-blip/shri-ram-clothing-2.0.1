@@ -28,11 +28,13 @@ import {
   Heart,
   ArrowRight,
   TrendingUp,
+  Award,
 } from 'lucide-react';
 import { api, resolveImageUrl, formatINR } from '../services/api';
 import { generateUuid, enqueueOfflineTransaction } from '../services/syncEngine';
 import { buildThermalReceiptHtml, buildA4FallbackHtml } from '../services/receiptPrinter';
 import { sendUnifiedInvoiceWhatsapp, hasLocalDeviceWhatsapp } from '../services/posWhatsappBridge';
+import DesktopEmployeeVerifyModal from '../components/DesktopEmployeeVerifyModal';
 
 function resolveItemUnitPrice(product, variant = null) {
   if (variant && variant.variant_price != null && Number(variant.variant_price) > 0) {
@@ -61,7 +63,42 @@ export default function NewSalePage({
   const [selectedSizeFilter, setSelectedSizeFilter] = useState('');
   const [cart, setCart] = useState([]);
   const [invoiceDiscount, setInvoiceDiscount] = useState(0);
+  const [empVerifyModalOpen, setEmpVerifyModalOpen] = useState(false);
+  const [empPrivilege, setEmpPrivilege] = useState(null);
+  const [empPrivilegeCalc, setEmpPrivilegeCalc] = useState(null);
   const gstRate = 0;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!empPrivilege || !cart.length || !isOnline) {
+      setEmpPrivilegeCalc(null);
+      if (empPrivilege && !cart.length) setInvoiceDiscount(0);
+      return;
+    }
+    api.post('/v1/employee-benefits/calculate', {
+      channel: 'website_pos',
+      employee_id: empPrivilege.employee.id,
+      card_id: empPrivilege.card?.id || undefined,
+      items: cart.map((c) => ({
+        product_id: c.product_id,
+        price: c.unit_price,
+        quantity: c.qty,
+      })),
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setEmpPrivilegeCalc(res.data || null);
+        if (res.data?.applied) {
+          setInvoiceDiscount(Number(res.data.discount_amount || 0));
+        } else {
+          setInvoiceDiscount(0);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setEmpPrivilegeCalc(null);
+      });
+    return () => { cancelled = true; };
+  }, [cart, empPrivilege, isOnline]);
 
   const billingCounterMeta = useMemo(() => {
     const dev = deviceInfo || settings?.current_device || {};
@@ -227,8 +264,14 @@ export default function NewSalePage({
       rawSubtotal += gross;
       lineDiscountTotal += Number(item.discount || 0);
     }
-    const invDisc = Math.max(0, Number(invoiceDiscount || 0));
-    const totalDiscount = Math.min(rawSubtotal, lineDiscountTotal + invDisc);
+    const invDisc = empPrivilege
+      ? (empPrivilegeCalc
+          ? Number(empPrivilegeCalc.discount_amount || 0)
+          : Number((rawSubtotal * (Number(empPrivilege.discount_percent || 20) / 100)).toFixed(2)))
+      : Math.max(0, Number(invoiceDiscount || 0));
+    const totalDiscount = empPrivilege
+      ? Math.min(rawSubtotal, invDisc)
+      : Math.min(rawSubtotal, lineDiscountTotal + invDisc);
     const netPayable = Math.max(0, Number((rawSubtotal - totalDiscount).toFixed(2)));
     // Non-GST POS: GST is always strictly 0
     const gstIncluded = 0;
@@ -238,7 +281,7 @@ export default function NewSalePage({
       gstIncluded,
       netPayable,
     };
-  }, [cart, invoiceDiscount]);
+  }, [cart, invoiceDiscount, empPrivilege, empPrivilegeCalc]);
 
   // Keyboard-wedge barcode scanner listener + shortcuts
   useEffect(() => {
@@ -347,6 +390,16 @@ export default function NewSalePage({
           return;
         }
       } catch (_) {}
+      if (
+        clean.toUpperCase().startsWith('SRC-ID-') ||
+        clean.toUpperCase().startsWith('SRCL-') ||
+        clean.toLowerCase().includes('/verify/') ||
+        /^[a-f0-9]{20,}$/i.test(clean)
+      ) {
+        notify('info', `ID Card code "${clean}" detected — opening Employee Privilege Verification.`);
+        setEmpVerifyModalOpen(true);
+        return;
+      }
     }
     notify('error', `No product or variant found for code "${clean}"`);
   };
@@ -672,6 +725,9 @@ export default function NewSalePage({
   const handleCompleteSale = async (opts = {}) => {
     if (submitting) return;
     if (!cart.length) return notify('error', 'Add at least one item to the cart.');
+    if (empPrivilege && !isOnline) {
+      return notify('error', 'Employee Privilege verification requires a live internet connection.');
+    }
     const payCheck = validatePayment();
     if (!payCheck.ok) return notify('error', payCheck.message);
 
@@ -709,6 +765,15 @@ export default function NewSalePage({
       counter_name: billingCounterMeta.counterLabel,
       counter_billing_address: billingCounterMeta.address,
       device_fingerprint: deviceFingerprint,
+      employee_verification: empPrivilege
+        ? {
+            employee_id: empPrivilege.employee.id,
+            card_id: empPrivilege.card?.id || null,
+            verification_method: empPrivilege.verification_method,
+            verification_ref: empPrivilege.verification_ref,
+            cashier_confirmed_identity: Boolean(empPrivilege.cashier_confirmed_identity),
+          }
+        : undefined,
       send_email: opts.send_email ?? Boolean(customer.email && settings?.auto_email_invoice !== false),
       send_whatsapp: opts.send_whatsapp ?? Boolean(customer.phone && (deviceInfo?.wa_auto_send_invoice || settings?.auto_whatsapp_invoice === true)),
       whatsapp_mode: waSendMode,
@@ -727,6 +792,8 @@ export default function NewSalePage({
       const queued = await enqueueOfflineTransaction(payload);
       setCart([]);
       setInvoiceDiscount(0);
+      setEmpPrivilege(null);
+      setEmpPrivilegeCalc(null);
       setCashReceived('');
       setUpiRef('');
       setUpiConfirmed(false);
@@ -785,6 +852,8 @@ export default function NewSalePage({
 
       setCart([]);
       setInvoiceDiscount(0);
+      setEmpPrivilege(null);
+      setEmpPrivilegeCalc(null);
       setCashReceived('');
       setUpiRef('');
       setUpiConfirmed(false);
@@ -823,6 +892,9 @@ export default function NewSalePage({
             billing_counter_address: billingCounterMeta.address,
             subtotal: totals.rawSubtotal,
             discount_amount: totals.totalDiscount,
+            discount_type: empPrivilege ? 'employee_privilege' : null,
+            employee_benefit_code: empPrivilege?.employee?.employee_code || null,
+            employee_discount_percent: empPrivilege?.discount_percent || null,
             tax_amount: totals.gstIncluded,
             total: totals.netPayable,
             payment_method: paymentMethod,
@@ -1437,24 +1509,86 @@ export default function NewSalePage({
 
           {/* Totals Card matching Luxury Reference UI (GST strictly 0%) */}
           <div style={{ padding: '10px 12px 12px', borderTop: '1px solid var(--border-color)', background: 'var(--bg-subtle)' }}>
+            {/* Employee Privilege Verification Trigger / Active Badge */}
+            <div style={{ marginBottom: 8 }}>
+              {empPrivilege ? (
+                <div
+                  style={{
+                    background: '#ECFDF5',
+                    border: '1px solid #6EE7B7',
+                    borderRadius: 10,
+                    padding: '7px 10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    fontSize: 12,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, color: '#065F46', display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <Award size={14} /> Employee Privilege ({empPrivilegeCalc?.discount_percent ?? empPrivilege.discount_percent ?? 20}% OFF)
+                    </div>
+                    <div style={{ fontSize: 11, color: '#047857', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {empPrivilege.employee?.name} ({empPrivilege.employee?.employee_code || `EMP-${empPrivilege.employee?.id}`})
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ padding: '3px 8px', fontSize: 11, borderColor: '#6EE7B7', color: '#065F46' }}
+                    onClick={() => {
+                      setEmpPrivilege(null);
+                      setEmpPrivilegeCalc(null);
+                      setInvoiceDiscount(0);
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setEmpVerifyModalOpen(true)}
+                  style={{
+                    width: '100%',
+                    padding: '7px 10px',
+                    fontSize: 12,
+                    borderColor: '#D9B061',
+                    background: 'linear-gradient(135deg, rgba(246,226,186,0.22) 0%, rgba(228,187,113,0.16) 100%)',
+                    color: 'var(--text-primary)',
+                    fontWeight: 700,
+                  }}
+                >
+                  <Award size={14} color="#B45309" /> EMPLOYEE DISCOUNT / VERIFY EMPLOYEE (20% OFF)
+                </button>
+              )}
+            </div>
+
             <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, marginBottom: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>Subtotal</span>
                 <span style={{ fontWeight: 700 }}>{formatINR(totals.rawSubtotal)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>Discount (₹)</span>
+                <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>
+                  {empPrivilege ? `Employee Discount (${empPrivilegeCalc?.discount_percent ?? empPrivilege.discount_percent ?? 20}%)` : 'Discount (₹)'}
+                </span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <input
                     type="number"
                     min="0"
-                    value={invoiceDiscount || ''}
+                    disabled={Boolean(empPrivilege)}
+                    value={empPrivilege ? totals.totalDiscount : (invoiceDiscount || '')}
                     placeholder="0"
                     onChange={(e) => setInvoiceDiscount(e.target.value)}
                     className="input"
                     style={{ width: 72, padding: '2px 7px', textAlign: 'right', fontSize: 12, borderRadius: 6 }}
                   />
-                  <span style={{ fontWeight: 700, minWidth: 58, textAlign: 'right' }}>{formatINR(totals.totalDiscount)}</span>
+                  <span style={{ fontWeight: 700, minWidth: 58, textAlign: 'right', color: empPrivilege ? '#059669' : undefined }}>
+                    {formatINR(totals.totalDiscount)}
+                  </span>
                 </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -2217,6 +2351,25 @@ export default function NewSalePage({
           </div>
         </div>
       )}
+      {/* Employee Privilege Verification Modal */}
+      <DesktopEmployeeVerifyModal
+        open={empVerifyModalOpen}
+        onClose={() => setEmpVerifyModalOpen(false)}
+        isOnline={isOnline}
+        notify={notify}
+        onVerified={(verifiedPayload) => {
+          setEmpPrivilege(verifiedPayload);
+          if (customer.is_walkin && !customer.phone && !customer.email && verifiedPayload.employee) {
+            setCustomer({
+              name: verifiedPayload.employee.name || 'Employee',
+              phone: verifiedPayload.employee.phone || '',
+              email: verifiedPayload.employee.email || '',
+              id: null,
+              is_walkin: false,
+            });
+          }
+        }}
+      />
     </div>
   );
 }
