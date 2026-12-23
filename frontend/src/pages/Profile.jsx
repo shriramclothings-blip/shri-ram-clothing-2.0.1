@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect } from 'react';
-import { User, MapPin, Lock, Bell, Plus, Pencil, Trash2, Check, Camera, BellOff, BellRing, LayoutDashboard, ExternalLink, BadgePercent } from 'lucide-react';
+import { User, MapPin, Lock, Bell, Plus, Pencil, Trash2, Check, Camera, BellOff, BellRing, LayoutDashboard, ExternalLink, BadgePercent, Upload, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { useNavigate } from 'react-router-dom';
@@ -57,8 +57,8 @@ function PushToggleCard() {
           <div>
             <p style={{ fontSize: 14, fontWeight: 700, color: '#111827', marginBottom: 2 }}>Push Notifications</p>
             <p style={{ fontSize: 12, color: '#6b7280' }}>
-              {subscribed ? ' Enabled  you will receive alerts for orders, sales and cart reminders.'
-                : permission === 'denied' ? ' Blocked by browser. Click the  icon in address bar  Allow Notifications.'
+              {subscribed ? 'Enabled — you will receive alerts for orders, sales and cart reminders.'
+                : permission === 'denied' ? 'Blocked by browser. Click the lock icon in your browser address bar and allow Notifications.'
                 : 'Get notified about new arrivals, flash sales and order updates.'}
             </p>
             {error && <p style={{ fontSize: 12, color: '#ef4444', marginTop: 4 }}>{error}</p>}
@@ -167,53 +167,127 @@ export default function Profile() {
   };
 
   const handleAvatarChange = (e) => {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Photo must be under 5 MB');
+      return;
+    }
     setAvatar(file);
     setAvatarPreview(URL.createObjectURL(file));
   };
 
+  const uploadPhotoDirect = async (fileToUpload = avatar) => {
+    if (!fileToUpload) return;
+    setSaving(true);
+    try {
+      const fd = new FormData();
+      fd.append('avatar', fileToUpload);
+      if (form.name) fd.append('name', form.name);
+      const res = await api.put('/auth/profile', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      login(localStorage.getItem('noren_token'), res.data);
+      if (employeePrivilege?.is_employee) fetchEmployeePrivilege(res.data?.role);
+      toast.success('Profile & Employee ID photo updated!');
+      setAvatar(null);
+      setAvatarPreview('');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to upload photo');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removePhoto = async () => {
+    setSaving(true);
+    try {
+      const res = await api.put('/auth/profile', { remove_avatar: true });
+      login(localStorage.getItem('noren_token'), res.data);
+      if (employeePrivilege?.is_employee) fetchEmployeePrivilege(res.data?.role);
+      toast.success('Profile photo removed');
+      setAvatar(null);
+      setAvatarPreview('');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to remove photo');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const blankAddr = { full_name: '', mobile: '', address: '', city: '', state: '', pincode: '', landmark: '', is_default: false };
 
-  const avatarSrc = avatarPreview || user?.avatar_url ||
-    `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || 'U')}&background=f97316&color=fff&size=80`;
+  const currentPhotoUrl = avatarPreview || user?.id_photo_url || user?.avatar_url;
+  const avatarSrc = currentPhotoUrl ||
+    `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || 'U')}&background=112239&color=E6D5BE&size=120`;
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f9fafb', paddingTop: 'clamp(16px, 3vw, 32px)', paddingBottom: 'clamp(40px, 6vw, 64px)' }}>
-      <div className="wrap" style={{ maxWidth: 860 }}>
+    <div style={{ minHeight: '100vh', background: '#FAF9F6', paddingTop: 'clamp(16px, 3vw, 32px)', paddingBottom: 'clamp(40px, 6vw, 64px)' }}>
+      <div className="wrap" style={{ maxWidth: 920 }}>
 
         {/*  Profile Header Card  */}
-        <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #f3f4f6', padding: '24px', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
+        <div style={{ background: 'linear-gradient(135deg, #112239 0%, #1B2E4B 100%)', borderRadius: 18, border: '1px solid rgba(201,169,110,0.35)', padding: '24px', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', color: '#fff', boxShadow: '0 10px 30px rgba(17,34,57,0.14)' }}>
           {/* Avatar */}
           <div style={{ position: 'relative', flexShrink: 0 }}>
             <img
               src={avatarSrc}
               alt={user?.name}
-              style={{ width: 72, height: 72, borderRadius: 16, objectFit: 'cover', display: 'block', border: '3px solid #fff7ed' }}
+              style={{ width: 82, height: 82, borderRadius: 16, objectFit: 'cover', display: 'block', border: '2.5px solid #E6D5BE', background: '#0f172a' }}
             />
-            <label style={{ position: 'absolute', bottom: -4, right: -4, width: 26, height: 26, background: '#c9a96e', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', border: '2px solid #fff', boxShadow: '0 2px 6px rgba(0,0,0,0.15)' }}>
-              <Camera size={12} color="#fff" />
-              <input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleAvatarChange} />
+            <label title="Choose profile photo" style={{ position: 'absolute', bottom: -6, right: -6, width: 30, height: 30, background: '#C9A96E', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', border: '2px solid #112239', boxShadow: '0 2px 8px rgba(0,0,0,0.25)' }}>
+              <Camera size={14} color="#112239" />
+              <input type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleAvatarChange} />
             </label>
           </div>
 
           {/* User info */}
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <h1 className="font-display" style={{ fontSize: 20, fontWeight: 900, color: '#111827', marginBottom: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <h1 className="font-display" style={{ fontSize: 22, fontWeight: 900, color: '#fff', marginBottom: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {user?.name}
             </h1>
-            <p style={{ fontSize: 13, color: '#9ca3af', marginBottom: 6 }}>{user?.email}</p>
-            <span style={{ fontSize: 11, fontWeight: 700, color: '#c9a96e', background: '#fff7ed', padding: '3px 10px', borderRadius: 100, textTransform: 'capitalize' }}>
-              {user?.role}
-            </span>
+            <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.72)', marginBottom: 8 }}>{user?.email}</p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: '#112239', background: '#E6D5BE', padding: '3px 10px', borderRadius: 100, textTransform: 'capitalize' }}>
+                {String(user?.role || 'customer').replace(/_/g, ' ')}
+              </span>
+              {employeePrivilege?.is_employee && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, color: '#86EFAC', background: 'rgba(34,197,94,0.16)', border: '1px solid rgba(134,239,172,0.4)', padding: '3px 10px', borderRadius: 100 }}>
+                  <ShieldCheck size={12} /> Employee Photo Synced
+                </span>
+              )}
+            </div>
           </div>
 
-          {/* Avatar change hint */}
-          {avatar && (
-            <div style={{ fontSize: 12, color: '#c9a96e', background: '#fff7ed', padding: '6px 12px', borderRadius: 8, flexShrink: 0 }}>
-               New photo selected  save to apply
-            </div>
-          )}
+          {/* Instant Avatar Actions */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
+            {avatar ? (
+              <>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => uploadPhotoDirect(avatar)}
+                  style={{ padding: '9px 16px', borderRadius: 10, border: 'none', background: '#C9A96E', color: '#112239', fontSize: 12, fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                >
+                  <Upload size={13} /> {saving ? 'Uploading…' : 'Save New Photo'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setAvatar(null); setAvatarPreview(''); }}
+                  style={{ padding: '9px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.25)', background: 'transparent', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              employeePrivilege?.is_employee && (
+                <button
+                  type="button"
+                  onClick={() => setTab('Employee Privileges')}
+                  style={{ padding: '9px 14px', borderRadius: 10, border: '1px solid rgba(230,213,190,0.45)', background: 'rgba(255,255,255,0.08)', color: '#E6D5BE', fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                >
+                  <BadgePercent size={14} /> My ID &amp; 20% Privilege
+                </button>
+              )
+            )}
+          </div>
         </div>
 
         {/*  Tabs  */}
@@ -249,52 +323,99 @@ export default function Profile() {
 
         {/*  Profile Tab  */}
         {tab === 'Profile' && (
-          <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #f3f4f6', padding: '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
-              <User size={17} color="#c9a96e" />
-              <h2 style={{ fontSize: 15, fontWeight: 700, color: '#111827' }}>Personal Information</h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {/* Dedicated Photo Management Card */}
+            <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', padding: '22px 24px', display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
+              <img
+                src={avatarSrc}
+                alt={user?.name}
+                style={{ width: 84, height: 84, borderRadius: 16, objectFit: 'cover', border: '2px solid #e5e7eb', flexShrink: 0, background: '#f8fafc' }}
+              />
+              <div style={{ flex: 1, minWidth: 220 }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: '#112239' }}>
+                  {employeePrivilege?.is_employee ? 'Profile & Employee ID Card Photograph' : 'Profile Photograph'}
+                </div>
+                <p style={{ fontSize: 12, color: '#6b7280', marginTop: 4, lineHeight: 1.5 }}>
+                  {employeePrivilege?.is_employee
+                    ? 'Upload a crisp front-facing portrait. Updating your photo here automatically syncs with your official CR80 Employee ID Card and POS verification.'
+                    : 'Upload a JPG, PNG or WebP image (max 5 MB) for your Shri Ram Clothings account.'}
+                </p>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                  <label style={{ padding: '8px 14px', borderRadius: 10, background: '#112239', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Camera size={14} color="#E6D5BE" /> {currentPhotoUrl ? 'Change Photo' : 'Upload Photo'}
+                    <input type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleAvatarChange} />
+                  </label>
+                  {avatar && (
+                    <button type="button" disabled={saving} onClick={() => uploadPhotoDirect(avatar)} style={{ padding: '8px 14px', borderRadius: 10, border: 'none', background: '#C9A96E', color: '#112239', fontSize: 12, fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <Upload size={13} /> {saving ? 'Uploading…' : 'Confirm Upload'}
+                    </button>
+                  )}
+                  {(user?.avatar_url || user?.id_photo_url) && !avatar && (
+                    <button type="button" disabled={saving} onClick={removePhoto} style={{ padding: '8px 14px', borderRadius: 10, border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <Trash2 size={13} /> Remove Photo
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
 
-            <form onSubmit={saveProfile} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div className="form-grid-2">
-                <div>
-                  <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Full Name</label>
-                  <input
-                    value={form.name}
-                    onChange={e => setForm(p => ({ ...p, name: e.target.value }))}
-                    placeholder="Your full name"
-                    style={inp}
-                    onFocus={focusInp} onBlur={blurInp}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Phone Number</label>
-                  <input
-                    value={form.phone}
-                    onChange={e => setForm(p => ({ ...p, phone: e.target.value }))}
-                    placeholder="+91 98765 43210"
-                    style={inp}
-                    onFocus={focusInp} onBlur={blurInp}
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Email Address</label>
-                  <input
-                    value={user?.email}
-                    disabled
-                    style={{ ...inp, background: '#f9fafb', color: '#9ca3af', cursor: 'not-allowed', border: '1.5px solid #f3f4f6' }}
-                  />
-                  <p style={{ fontSize: 11, color: '#9ca3af', marginTop: 4 }}>Email cannot be changed</p>
-                </div>
+            {/* Personal Details Form */}
+            <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', padding: '24px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
+                <User size={17} color="#c9a96e" />
+                <h2 style={{ fontSize: 15, fontWeight: 700, color: '#111827' }}>Personal Information</h2>
               </div>
 
-              <div>
-                <button type="submit" disabled={saving} className="btn-primary"
-                  style={{ padding: '11px 28px', borderRadius: 10, fontSize: 14 }}>
-                  {saving ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
+              <form onSubmit={saveProfile} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                <div className="form-grid-2">
+                  <div>
+                    <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Full Name</label>
+                    <input
+                      value={form.name}
+                      onChange={e => setForm(p => ({ ...p, name: e.target.value }))}
+                      placeholder="Your full name"
+                      style={inp}
+                      onFocus={focusInp} onBlur={blurInp}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Phone Number</label>
+                    <input
+                      value={form.phone}
+                      onChange={e => setForm(p => ({ ...p, phone: e.target.value }))}
+                      placeholder="+91 98765 43210"
+                      style={inp}
+                      onFocus={focusInp} onBlur={blurInp}
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>Email Address</label>
+                    <input
+                      value={user?.email}
+                      disabled
+                      style={{ ...inp, background: '#f9fafb', color: '#9ca3af', cursor: 'not-allowed', border: '1.5px solid #f3f4f6' }}
+                    />
+                    <p style={{ fontSize: 11, color: '#9ca3af', marginTop: 4 }}>Email cannot be changed</p>
+                  </div>
+                </div>
+
+                {employeePrivilege?.is_employee && employeePrivilege.employee && (
+                  <div style={{ padding: '14px 16px', borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, fontSize: 12 }}>
+                    <div><span style={{ color: '#64748b', display: 'block', fontSize: 11 }}>Employee Code</span><strong style={{ color: '#112239', fontFamily: 'monospace' }}>{employeePrivilege.employee.employee_code || `EMP-${employeePrivilege.employee.id}`}</strong></div>
+                    <div><span style={{ color: '#64748b', display: 'block', fontSize: 11 }}>Designation</span><strong style={{ color: '#111827' }}>{employeePrivilege.employee.designation || employeePrivilege.employee.role}</strong></div>
+                    <div><span style={{ color: '#64748b', display: 'block', fontSize: 11 }}>Department</span><strong style={{ color: '#111827' }}>{employeePrivilege.employee.department || 'General'}</strong></div>
+                    <div><span style={{ color: '#64748b', display: 'block', fontSize: 11 }}>Branch</span><strong style={{ color: '#111827' }}>{employeePrivilege.employee.branch_name || 'Main Branch'}</strong></div>
+                  </div>
+                )}
+
+                <div>
+                  <button type="submit" disabled={saving} className="btn-primary"
+                    style={{ padding: '11px 28px', borderRadius: 10, fontSize: 14 }}>
+                    {saving ? 'Saving...' : 'Save Changes'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         )}
 
@@ -369,10 +490,10 @@ export default function Profile() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <p style={{ fontSize: 14, fontWeight: 600, color: '#111827', marginBottom: 4 }}>
                     {addr.full_name}
-                    <span style={{ color: '#9ca3af', fontWeight: 400, marginLeft: 8 }}>?? {addr.mobile}</span>
+                    <span style={{ color: '#9ca3af', fontWeight: 400, marginLeft: 8 }}>• {addr.mobile}</span>
                   </p>
                   <p style={{ fontSize: 13, color: '#6b7280', lineHeight: 1.5 }}>
-                    {addr.address}, {addr.city}, {addr.state}  {addr.pincode}
+                    {addr.address}, {addr.city}, {addr.state} - {addr.pincode}
                   </p>
                   {addr.landmark && <p style={{ fontSize: 12, color: '#9ca3af', marginTop: 2 }}>Near: {addr.landmark}</p>}
                   {addr.is_default && (
@@ -424,7 +545,7 @@ export default function Profile() {
                     type="password"
                     value={pwForm[field]}
                     onChange={e => setPwForm(p => ({ ...p, [field]: e.target.value }))}
-                    placeholder=""
+                    placeholder="Enter password"
                     style={inp}
                     onFocus={focusInp} onBlur={blurInp}
                   />

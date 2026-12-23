@@ -580,8 +580,8 @@ const updateEmployee = async (req, res) => {
         emergency_contact = COALESCE($17, emergency_contact),
         store_id = COALESCE($18, store_id),
         warehouse_id = COALESCE($19, warehouse_id),
-        id_photo_url = COALESCE($20, id_photo_url),
-        avatar_url = COALESCE($20, avatar_url),
+        id_photo_url = CASE WHEN $23::boolean THEN NULL ELSE COALESCE($20, id_photo_url) END,
+        avatar_url = CASE WHEN $23::boolean THEN NULL ELSE COALESCE($20, avatar_url) END,
         is_banned = $21
       WHERE id = $22`,
       [
@@ -607,6 +607,7 @@ const updateEmployee = async (req, res) => {
         photoUrl || null,
         isBanned,
         id,
+        Boolean(b.remove_photo),
       ]
     );
 
@@ -644,30 +645,31 @@ const uploadEmployeePhoto = async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!id) return res.status(400).json({ message: 'Invalid employee ID' });
+    const removeFlag = req.body?.remove_photo === true || req.body?.remove_photo === 'true';
     let photoUrl = req.body?.photo_url || null;
 
     if (req.file) {
       photoUrl = req.file.path || req.file.secure_url || `/uploads/${req.file.filename}`;
     }
-    if (!photoUrl) return res.status(400).json({ message: 'No photograph uploaded' });
+    if (!photoUrl && !removeFlag) return res.status(400).json({ message: 'No photograph uploaded' });
 
     const upd = await pool.query(
       `UPDATE src_users SET id_photo_url = $1, avatar_url = $1 WHERE id = $2 RETURNING id, name, id_photo_url, avatar_url`,
-      [photoUrl, id]
+      [removeFlag ? null : photoUrl, id]
     );
     if (!upd.rows.length) return res.status(404).json({ message: 'Employee not found' });
 
     await writeIdCardAudit(pool, {
       entityType: 'employee',
       entityId: id,
-      action: 'upload_employee_photo',
+      action: removeFlag ? 'remove_employee_photo' : 'upload_employee_photo',
       actorId: req.user?.id || null,
       actorName: getActorName(req),
       sourcePlatform: req.body?.source_platform || 'website_admin',
-      details: { photoUrl },
+      details: { photoUrl: removeFlag ? null : photoUrl },
     });
 
-    return res.json({ photo_url: photoUrl, employee: upd.rows[0] });
+    return res.json({ photo_url: removeFlag ? null : photoUrl, employee: upd.rows[0] });
   } catch (err) {
     return res.status(500).json({ message: err.message });
   }

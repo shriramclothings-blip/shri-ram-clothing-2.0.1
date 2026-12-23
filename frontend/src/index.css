@@ -1,4 +1,5 @@
 ﻿@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,600&family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,700;0,800;0,900;1,400;1,700&display=swap');
+@import "tailwindcss";
 
 /*  SHRI RAM CLOTHINGS Brand Variables  */
 :root {
@@ -62,21 +63,23 @@
   --transition-slow:   all 0.4s ease;
 }
 
-/*  Reset  */
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-body {
-  font-family: var(--font-body);
-  background: var(--noren-white);
-  color: var(--noren-black);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
-  line-height: 1.6;
+/*  Base Reset wrapped in @layer base so Tailwind utilities work cleanly  */
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-body);
+    background: var(--noren-white);
+    color: var(--noren-black);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+    line-height: 1.6;
+  }
+  img { max-width: 100%; display: block; }
+  button { font-family: inherit; }
+  a { text-decoration: none; color: inherit; }
+  input, textarea, select { font-family: inherit; }
 }
-img { max-width: 100%; display: block; }
-button { font-family: inherit; }
-a { text-decoration: none; color: inherit; }
-input, textarea, select { font-family: inherit; }
 
 /*  Typography  */
 .font-display { font-family: var(--font-display); }

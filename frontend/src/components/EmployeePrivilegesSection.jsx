@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, QrCode, CreditCard, BadgePercent, Clock, CheckCircle2, AlertTriangle, Copy, ExternalLink } from 'lucide-react';
+import { ShieldCheck, QrCode, CreditCard, BadgePercent, Clock, CheckCircle2, AlertTriangle, Copy, ExternalLink, Camera, Download } from 'lucide-react';
 import api from '../utils/api';
+import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 
 export default function EmployeePrivilegesSection({ privilege, onRefresh }) {
+  const { login } = useAuth();
   const [cardPngUrl, setCardPngUrl] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [pngVersion, setPngVersion] = useState(0);
 
   const card = privilege?.active_card;
   const emp = privilege?.employee || {};
@@ -19,7 +23,7 @@ export default function EmployeePrivilegesSection({ privilege, onRefresh }) {
     }
     let active = true;
     let url = '';
-    api.get(`/v1/id-cards/${card.id}/png?side=both`, { responseType: 'blob' })
+    api.get(`/v1/id-cards/${card.id}/png?side=both&v=${pngVersion}`, { responseType: 'blob' })
       .then((res) => {
         if (!active) return;
         url = URL.createObjectURL(res.data);
@@ -30,7 +34,44 @@ export default function EmployeePrivilegesSection({ privilege, onRefresh }) {
       active = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [card?.id]);
+  }, [card?.id, pngVersion]);
+
+  const handleEmpPhotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) return toast.error('Photo must be under 5 MB');
+    setUploadingPhoto(true);
+    try {
+      const fd = new FormData();
+      fd.append('avatar', file);
+      const res = await api.put('/auth/profile', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      login(localStorage.getItem('noren_token'), res.data);
+      toast.success('Employee ID & Profile photo updated!');
+      setPngVersion((v) => v + 1);
+      onRefresh?.();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to upload photo');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const downloadMyCardPdf = async () => {
+    if (!card?.id) return;
+    try {
+      const res = await api.get(`/v1/id-cards/${card.id}/pdf`, { responseType: 'blob' });
+      const blobUrl = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = `${card.card_number || 'shri-ram-id'}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
+    } catch {
+      toast.error('Failed to download ID card PDF');
+    }
+  };
 
   if (!privilege?.is_employee) return null;
 
@@ -88,15 +129,34 @@ export default function EmployeePrivilegesSection({ privilege, onRefresh }) {
       </div>
 
       {/* Employee Details + Savings Summary */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-        <div style={{ background: '#fff', borderRadius: 14, border: '1px solid #e5e7eb', padding: 16 }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase' }}>Employee Identity</div>
-          <div style={{ fontSize: 16, fontWeight: 800, color: '#111827', marginTop: 6 }}>{emp.name}</div>
-          <div style={{ fontSize: 12, color: '#4b5563', marginTop: 2 }}>
-            Employee ID: <strong style={{ fontFamily: 'monospace', color: '#112239' }}>{emp.employee_code || `EMP-${emp.id}`}</strong>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
+        <div style={{ background: '#fff', borderRadius: 14, border: '1px solid #e5e7eb', padding: 16, display: 'flex', gap: 12, alignItems: 'center' }}>
+          <div style={{ position: 'relative', flexShrink: 0 }}>
+            {emp.photo_url || emp.id_photo_url || emp.avatar_url ? (
+              <img
+                src={emp.photo_url || emp.id_photo_url || emp.avatar_url}
+                alt={emp.name}
+                style={{ width: 62, height: 62, borderRadius: 12, objectFit: 'cover', border: '2px solid #C9A96E' }}
+              />
+            ) : (
+              <div style={{ width: 62, height: 62, borderRadius: 12, background: '#112239', color: '#E6D5BE', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 20 }}>
+                {String(emp.name || 'E').charAt(0).toUpperCase()}
+              </div>
+            )}
+            <label title="Update ID Card Portrait Photo" style={{ position: 'absolute', bottom: -5, right: -5, width: 24, height: 24, borderRadius: '50%', background: '#112239', color: '#E6D5BE', border: '2px solid #fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+              <Camera size={11} />
+              <input type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleEmpPhotoUpload} disabled={uploadingPhoto} />
+            </label>
           </div>
-          <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>
-            {emp.designation || emp.role} · {emp.department || 'Staff'} · {emp.branch_name || 'Main Branch'}
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase' }}>Employee Identity</div>
+            <div style={{ fontSize: 16, fontWeight: 800, color: '#111827', marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{emp.name}</div>
+            <div style={{ fontSize: 12, color: '#4b5563', marginTop: 2 }}>
+              ID: <strong style={{ fontFamily: 'monospace', color: '#112239' }}>{emp.employee_code || `EMP-${emp.id}`}</strong>
+            </div>
+            <div style={{ fontSize: 11.5, color: '#6b7280', marginTop: 2 }}>
+              {emp.designation || emp.role} · {emp.department || 'Staff'} · {emp.branch_name || 'Main Branch'}
+            </div>
           </div>
         </div>
 
@@ -134,7 +194,14 @@ export default function EmployeePrivilegesSection({ privilege, onRefresh }) {
             <h3 style={{ fontSize: 15, fontWeight: 700, color: '#111827', margin: 0 }}>Official Employee ID Card & In-Store Verification</h3>
           </div>
           {card && (
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={downloadMyCardPdf}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 10px', borderRadius: 8, border: '1px solid #C9A96E', background: '#fffbeb', color: '#92400e', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+              >
+                <Download size={13} /> Download PDF
+              </button>
               <button
                 type="button"
                 onClick={() => { navigator.clipboard?.writeText(card.qr_url); toast.success('QR verification link copied'); }}

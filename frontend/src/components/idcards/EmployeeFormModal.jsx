@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Upload, AlertTriangle, CheckCircle2, UserPlus, Loader2 } from 'lucide-react';
+import { X, Upload, AlertTriangle, CheckCircle2, UserPlus, Loader2, Trash2 } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
 
@@ -131,7 +131,7 @@ export default function EmployeeFormModal({
     e.preventDefault();
     setSaving(true);
     try {
-      const payload = { ...form, source_platform: sourcePlatform };
+      const payload = { ...form, source_platform: sourcePlatform, remove_photo: !form.id_photo_url };
       if (!payload.reporting_manager_id) payload.reporting_manager_id = null;
       if (!payload.store_id) payload.store_id = null;
 
@@ -200,9 +200,19 @@ export default function EmployeeFormModal({
               </div>
               <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#112239] text-white text-xs font-semibold hover:bg-[#1d3557]">
                 {uploadingPhoto ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                <span>{uploadingPhoto ? 'Uploading…' : 'Upload Photo'}</span>
-                <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
+                <span>{uploadingPhoto ? 'Uploading…' : form.id_photo_url ? 'Change Photo' : 'Upload Photo'}</span>
+                <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handlePhotoUpload} />
               </label>
+              {form.id_photo_url && (
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, id_photo_url: '' }))}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold hover:bg-rose-100"
+                >
+                  <Trash2 className="w-3 h-3" /> Remove
+                </button>
+              )}
+              <span className="text-[10px] text-slate-400 text-center">JPG, PNG, WebP</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 w-full">

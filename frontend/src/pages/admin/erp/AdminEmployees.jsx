@@ -1,19 +1,16 @@
-﻿import { useState, useEffect, useCallback, useRef } from 'react';
+﻿import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Search, Plus, X, Pencil, ChevronLeft, ChevronRight,
-  User, ShieldCheck, Store, Hash, Ban, CheckCircle, Trash2, Building2,
+  Search, Plus, X, Pencil, ChevronLeft, ChevronRight, Camera,
+  User, ShieldCheck, Store, Hash, Ban, CheckCircle, Trash2,
+  Building2, CreditCard, BadgePercent, Users, Upload, Loader2, Eye,
 } from 'lucide-react';
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../../context/AuthContext';
+import CardPreviewModal from '../../../components/idcards/CardPreviewModal';
 
-const inp = {
-  width: '100%', padding: '9px 12px', fontSize: 13,
-  border: '1.5px solid #e5e7eb', borderRadius: 8, outline: 'none',
-  fontFamily: 'inherit', color: '#111827', background: '#fff',
-  boxSizing: 'border-box',
-};
-const lbl = { fontSize: 11, fontWeight: 600, color: '#6b7280', display: 'block', marginBottom: 4 };
+const AdminIdCardManagement = lazy(() => import('../AdminIdCardManagement'));
+const AdminEmployeePrivileges = lazy(() => import('../AdminEmployeePrivileges'));
 
 const ROLE_OPTIONS = [
   'cashier', 'store_manager', 'warehouse_manager',
@@ -21,30 +18,56 @@ const ROLE_OPTIONS = [
 ];
 
 const ROLE_BADGE = {
-  cashier:           { bg: '#dcfce7', color: '#166534' },
-  store_manager:     { bg: '#dbeafe', color: '#1e40af' },
-  warehouse_manager: { bg: '#ede9fe', color: '#6d28d9' },
-  accountant:        { bg: '#fff7ed', color: '#c2410c' },
-  employee:          { bg: '#f3f4f6', color: '#6b7280' },
-  store_admin:       { bg: '#e0e7ff', color: '#3730a3' },
-  business_owner:    { bg: '#fce7f3', color: '#9d174d' },
+  cashier:           'bg-emerald-50 text-emerald-700 border-emerald-200',
+  store_manager:     'bg-blue-50 text-blue-700 border-blue-200',
+  warehouse_manager: 'bg-violet-50 text-violet-700 border-violet-200',
+  accountant:        'bg-amber-50 text-amber-800 border-amber-200',
+  employee:          'bg-slate-100 text-slate-700 border-slate-200',
+  store_admin:       'bg-indigo-50 text-indigo-700 border-indigo-200',
+  business_owner:    'bg-rose-50 text-rose-700 border-rose-200',
 };
 
 const roleLabel = (r) =>
   r ? r.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : '';
 
 const BLANK_FORM = {
-  name: '', email: '', phone: '', role: 'employee',
-  business_id: '', store_id: '', warehouse_id: '',
-  employee_code: '', password: '',
+  name: '',
+  email: '',
+  phone: '',
+  role: 'employee',
+  business_id: '',
+  store_id: '',
+  warehouse_id: '',
+  employee_code: '',
+  password: '',
+  department: '',
+  designation: '',
+  branch_name: 'Main Branch',
+  employee_category: 'Employee ID',
+  joining_date: '',
+  date_of_birth: '',
+  gender: '',
+  blood_group: '',
+  residential_address: '',
+  emergency_contact: '',
+  employment_status: 'active',
+  id_photo_url: '',
 };
 
-//  Component 
+const SuiteLoader = () => (
+  <div className="space-y-3 py-4">
+    <div className="h-24 rounded-2xl bg-slate-200/70 animate-pulse" />
+    <div className="h-64 rounded-2xl bg-slate-100 animate-pulse" />
+  </div>
+);
+
 export default function AdminEmployees() {
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'admin';
 
-  //  List state 
+  const [sectionTab, setSectionTab] = useState('directory'); // directory | id-cards | privileges
+
+  // List state
   const [employees, setEmployees] = useState([]);
   const [total, setTotal]         = useState(0);
   const [loading, setLoading]     = useState(true);
@@ -53,29 +76,32 @@ export default function AdminEmployees() {
   const [search, setSearch]       = useState('');
   const debounceRef               = useRef(null);
 
-  //  Panel state 
+  // Panel / Drawer state
   const [showPanel, setShowPanel]   = useState(false);
   const [editTarget, setEditTarget] = useState(null);
   const [form, setForm]             = useState(BLANK_FORM);
   const [saving, setSaving]         = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [rowUploadingId, setRowUploadingId] = useState(null);
 
-  //  Data for selects 
-  const [businesses, setBusinesses]         = useState([]);
-  const [stores, setStores]                 = useState([]);
-  const [warehouses, setWarehouses]         = useState([]);
-  const [filteredStores, setFilteredStores] = useState([]);
+  // Preview active ID card modal
+  const [previewCard, setPreviewCard] = useState(null);
+
+  // Data for selects
+  const [businesses, setBusinesses]                 = useState([]);
+  const [stores, setStores]                         = useState([]);
+  const [warehouses, setWarehouses]                 = useState([]);
+  const [filteredStores, setFilteredStores]         = useState([]);
   const [filteredWarehouses, setFilteredWarehouses] = useState([]);
 
-  //  Load businesses (super_admin/admin), stores + warehouses once 
   useEffect(() => {
     if (isSuperAdmin) {
-      api.get('/erp/businesses').then(r => setBusinesses(r.data.businesses || [])).catch(() => {});
+      api.get('/erp/businesses').then((r) => setBusinesses(r.data.businesses || [])).catch(() => {});
     }
-    api.get('/erp/stores').then(r => setStores(r.data.stores || [])).catch(() => {});
-    api.get('/erp/warehouses').then(r => setWarehouses(r.data.warehouses || [])).catch(() => {});
+    api.get('/erp/stores').then((r) => setStores(r.data.stores || [])).catch(() => {});
+    api.get('/erp/warehouses').then((r) => setWarehouses(r.data.warehouses || [])).catch(() => {});
   }, [isSuperAdmin]);
 
-  // Filter stores+warehouses when business_id changes (super_admin only)
   useEffect(() => {
     if (!isSuperAdmin) {
       setFilteredStores(stores);
@@ -83,17 +109,15 @@ export default function AdminEmployees() {
       return;
     }
     if (!form.business_id) {
-      setFilteredStores([]);
-      setFilteredWarehouses([]);
+      setFilteredStores(stores);
+      setFilteredWarehouses(warehouses);
     } else {
-      const bid = parseInt(form.business_id);
-      setFilteredStores(stores.filter(s => s.business_id === bid));
-      setFilteredWarehouses(warehouses.filter(w => w.business_id === bid));
+      const bid = parseInt(form.business_id, 10);
+      setFilteredStores(stores.filter((s) => s.business_id === bid));
+      setFilteredWarehouses(warehouses.filter((w) => w.business_id === bid));
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.business_id, stores, warehouses, isSuperAdmin]);
 
-  //  Fetch employees 
   const fetchEmployees = useCallback(async () => {
     setLoading(true);
     try {
@@ -109,23 +133,25 @@ export default function AdminEmployees() {
     }
   }, [page, limit, search]);
 
-  useEffect(() => { fetchEmployees(); }, [fetchEmployees]);
+  useEffect(() => {
+    if (sectionTab === 'directory') {
+      fetchEmployees();
+    }
+  }, [fetchEmployees, sectionTab]);
 
-  //  Debounced search 
   const handleSearch = (val) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       setSearch(val);
       setPage(1);
-    }, 300);
+    }, 280);
   };
 
-  //  Panel helpers 
   const openAdd = () => {
     setEditTarget(null);
     setForm({
       ...BLANK_FORM,
-      business_id: !isSuperAdmin && user?.business_id ? String(user.business_id) : '',
+      business_id: !isSuperAdmin && user?.business_id ? String(user.business_id) : (businesses[0]?.id ? String(businesses[0].id) : ''),
     });
     setShowPanel(true);
   };
@@ -133,15 +159,27 @@ export default function AdminEmployees() {
   const openEdit = (emp) => {
     setEditTarget(emp);
     setForm({
-      name:          emp.name          || '',
-      email:         emp.email         || '',
-      phone:         emp.phone         || '',
-      role:          emp.role          || 'employee',
-      business_id:   emp.business_id   ? String(emp.business_id)   : '',
-      store_id:      emp.store_id      ? String(emp.store_id)      : '',
-      warehouse_id:  emp.warehouse_id  ? String(emp.warehouse_id)  : '',
-      employee_code: emp.employee_code || '',
-      password:      '',
+      name:                emp.name          || '',
+      email:               emp.email         || '',
+      phone:               emp.phone         || '',
+      role:                emp.role          || 'employee',
+      business_id:         emp.business_id   ? String(emp.business_id)   : '',
+      store_id:            emp.store_id      ? String(emp.store_id)      : '',
+      warehouse_id:        emp.warehouse_id  ? String(emp.warehouse_id)  : '',
+      employee_code:       emp.employee_code || '',
+      password:            '',
+      department:          emp.department || '',
+      designation:         emp.designation || '',
+      branch_name:         emp.branch_name || emp.store_name || 'Main Branch',
+      employee_category:   emp.employee_category || 'Employee ID',
+      joining_date:        emp.joining_date ? String(emp.joining_date).slice(0, 10) : '',
+      date_of_birth:       emp.date_of_birth ? String(emp.date_of_birth).slice(0, 10) : '',
+      gender:              emp.gender || '',
+      blood_group:         emp.blood_group || '',
+      residential_address: emp.residential_address || '',
+      emergency_contact:   emp.emergency_contact || '',
+      employment_status:   emp.employment_status || (emp.is_banned ? 'suspended' : 'active'),
+      id_photo_url:        emp.photo_url || emp.id_photo_url || emp.avatar_url || '',
     });
     setShowPanel(true);
   };
@@ -153,7 +191,68 @@ export default function AdminEmployees() {
 
   const f = (v) => setForm((p) => ({ ...p, ...v }));
 
-  //  Submit 
+  const handleDrawerPhotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) return toast.error('Photo must be under 5 MB');
+    setUploadingPhoto(true);
+    try {
+      if (editTarget?.id) {
+        const fd = new FormData();
+        fd.append('photo', file);
+        const res = await api.post(`/v1/employees/${editTarget.id}/photo`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+        f({ id_photo_url: res.data.photo_url });
+        toast.success('Employee & ID Card photo updated!');
+        fetchEmployees();
+      } else {
+        const fd = new FormData();
+        fd.append('file', file);
+        const res = await api.post('/v1/id-cards/upload-asset', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+        f({ id_photo_url: res.data.url });
+        toast.success('Employee photo uploaded & ready');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Photo upload failed');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleDrawerPhotoRemove = async () => {
+    if (editTarget?.id) {
+      setUploadingPhoto(true);
+      try {
+        await api.post(`/v1/employees/${editTarget.id}/photo`, { remove_photo: true });
+        f({ id_photo_url: '' });
+        toast.success('Employee photo removed');
+        fetchEmployees();
+      } catch (err) {
+        toast.error(err.response?.data?.message || 'Failed to remove photo');
+      } finally {
+        setUploadingPhoto(false);
+      }
+    } else {
+      f({ id_photo_url: '' });
+    }
+  };
+
+  const handleRowPhotoUpload = async (emp, file) => {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) return toast.error('Photo must be under 5 MB');
+    setRowUploadingId(emp.id);
+    try {
+      const fd = new FormData();
+      fd.append('photo', file);
+      await api.post(`/v1/employees/${emp.id}/photo`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      toast.success(`Updated portrait photo for ${emp.name}`);
+      fetchEmployees();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Photo upload failed');
+    } finally {
+      setRowUploadingId(null);
+    }
+  };
+
   const handleDelete = async (emp) => {
     if (!window.confirm(`Delete employee "${emp.name}"? This cannot be undone.`)) return;
     try {
@@ -176,27 +275,40 @@ export default function AdminEmployees() {
     setSaving(true);
     try {
       const payload = {
-        name:          form.name.trim(),
-        email:         form.email.trim(),
-        phone:         form.phone.trim()  || undefined,
-        role:          form.role,
-        store_id:      form.store_id      ? parseInt(form.store_id)      : undefined,
-        warehouse_id:  form.warehouse_id  ? parseInt(form.warehouse_id)  : undefined,
-        employee_code: form.employee_code.trim() || undefined,
+        name:                form.name.trim(),
+        email:               form.email.trim(),
+        phone:               form.phone.trim() || undefined,
+        role:                form.role,
+        store_id:            form.store_id ? parseInt(form.store_id, 10) : undefined,
+        warehouse_id:        form.warehouse_id ? parseInt(form.warehouse_id, 10) : undefined,
+        employee_code:       form.employee_code.trim() || undefined,
+        department:          form.department.trim() || undefined,
+        designation:         form.designation.trim() || undefined,
+        branch_name:         form.branch_name.trim() || undefined,
+        employee_category:   form.employee_category || undefined,
+        joining_date:        form.joining_date || undefined,
+        date_of_birth:       form.date_of_birth || undefined,
+        gender:              form.gender || undefined,
+        blood_group:         form.blood_group || undefined,
+        residential_address: form.residential_address.trim() || undefined,
+        emergency_contact:   form.emergency_contact.trim() || undefined,
+        employment_status:   form.employment_status || 'active',
+        is_banned:           form.employment_status === 'suspended' || form.employment_status === 'terminated',
+        id_photo_url:        form.id_photo_url || '',
+        avatar_url:          form.id_photo_url || '',
       };
 
-      // super_admin must pass business_id explicitly
       if (isSuperAdmin && form.business_id) {
-        payload.business_id = parseInt(form.business_id);
+        payload.business_id = parseInt(form.business_id, 10);
       }
 
       if (editTarget) {
         await api.put(`/erp/employees/${editTarget.id}`, payload);
-        toast.success('Employee updated');
+        toast.success('Employee profile updated across Website & POS');
       } else {
         if (form.password.trim()) payload.password = form.password.trim();
         await api.post('/erp/employees', payload);
-        toast.success('Employee created');
+        toast.success('Employee onboarded & welcome email sent');
       }
       closePanel();
       fetchEmployees();
@@ -207,346 +319,549 @@ export default function AdminEmployees() {
     }
   };
 
+  const openCardModalForEmployee = async (emp) => {
+    if (!emp.active_card_id) {
+      setSectionTab('id-cards');
+      return;
+    }
+    try {
+      const res = await api.get(`/v1/id-cards/${emp.active_card_id}`);
+      if (res.data?.card) setPreviewCard(res.data.card);
+      else setSectionTab('id-cards');
+    } catch {
+      setSectionTab('id-cards');
+    }
+  };
+
   const totalPages = Math.ceil(total / limit);
 
-  //  Render 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-
-      {/*  Toolbar  */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-        <div style={{ position: 'relative' }}>
-          <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
-          <input
-            defaultValue=""
-            onChange={(e) => handleSearch(e.target.value)}
-            placeholder="Search name, email, code"
-            style={{ ...inp, paddingLeft: 32, width: 240 }}
-          />
+    <div className="space-y-5">
+      {/* Luxury Workforce Suite Header */}
+      <div className="bg-gradient-to-r from-[#112239] via-[#1B2F4D] to-[#112239] rounded-2xl p-5 text-white shadow-lg border border-[#C9A96E]/35 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="text-[11px] font-bold uppercase tracking-widest text-[#E6D5BE]">
+            Shri Ram Clothings • Workforce, Identity &amp; Privilege Suite
+          </div>
+          <h1 className="text-xl font-extrabold mt-0.5 flex items-center gap-2">
+            <Users className="w-5 h-5 text-[#E6D5BE]" /> Employee Operations Hub
+          </h1>
+          <p className="text-xs text-slate-300 mt-1">
+            Manage staff profiles, portrait &amp; ID photos, official CR80 ID cards, and Flat 20% Employee Privileges from one unified console.
+          </p>
         </div>
-        <button
-          onClick={openAdd}
-          className="btn-orange"
-          style={{ padding: '9px 18px', borderRadius: 10, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}
-        >
-          <Plus size={15} /> Add Employee
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSectionTab('id-cards')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+              sectionTab === 'id-cards' ? 'bg-[#C9A96E] text-[#112239]' : 'bg-white/10 hover:bg-white/20 text-white'
+            }`}
+          >
+            <CreditCard className="w-3.5 h-3.5" /> ID Card Studio
+          </button>
+          <button
+            type="button"
+            onClick={() => setSectionTab('privileges')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+              sectionTab === 'privileges' ? 'bg-[#C9A96E] text-[#112239]' : 'bg-white/10 hover:bg-white/20 text-white'
+            }`}
+          >
+            <BadgePercent className="w-3.5 h-3.5" /> Employee Privileges
+          </button>
+          <button
+            type="button"
+            onClick={() => { setSectionTab('directory'); openAdd(); }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C9A96E] hover:bg-[#E6D5BE] text-[#112239] text-xs font-extrabold shadow"
+          >
+            <Plus className="w-4 h-4" /> Add Employee
+          </button>
+        </div>
       </div>
 
-      {/*  Main layout: table + optional slide-in panel  */}
-      <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+      {/* Primary Section Tabs */}
+      <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
+        {[
+          { key: 'directory',  label: `Employees & Photos (${total})`, icon: Users },
+          { key: 'id-cards',   label: 'ID Card Management',            icon: CreditCard },
+          { key: 'privileges', label: 'Employee Privilege (20% OFF)',  icon: BadgePercent },
+        ].map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setSectionTab(key)}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition ${
+              sectionTab === key
+                ? 'bg-[#112239] text-white shadow'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Icon className={`w-4 h-4 ${sectionTab === key ? 'text-[#E6D5BE]' : 'text-slate-400'}`} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
 
-        {/*  Employee table  */}
-        <div style={{ flex: 1, minWidth: 0, background: '#fff', borderRadius: 14, border: '1px solid #f3f4f6', overflow: 'hidden' }}>
-          <div style={{ padding: '10px 16px', borderBottom: '1px solid #f3f4f6' }}>
-            <span style={{ fontSize: 12, color: '#6b7280' }}>{total} employee{total !== 1 ? 's' : ''}</span>
+      {/* TAB 1: EMPLOYEES & PHOTO PROFILES */}
+      {sectionTab === 'directory' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+            <div className="relative flex-1 min-w-[240px] max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+              <input
+                defaultValue=""
+                onChange={(e) => handleSearch(e.target.value)}
+                placeholder="Search by name, email, mobile, code, department…"
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-[#112239]"
+              />
+            </div>
+            <div className="text-xs text-slate-500">
+              Showing <strong className="text-slate-800">{employees.length}</strong> of <strong className="text-slate-800">{total}</strong> employees
+            </div>
           </div>
 
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ background: '#f9fafb' }}>
-                  {['Name', 'Email', 'Phone', 'Role', 'Store', 'Employee Code', 'Status', 'Actions'].map((h) => (
-                    <th key={h} style={{ textAlign: 'left', padding: '10px 12px', fontSize: 11, fontWeight: 700, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap' }}>
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  Array.from({ length: 7 }).map((_, i) => (
-                    <tr key={i}>
-                      <td colSpan={8} style={{ padding: '10px 12px' }}>
-                        <div className="skeleton" style={{ height: 28, borderRadius: 8 }} />
-                      </td>
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+            {/* Employee Table */}
+            <div className={`${showPanel ? 'xl:col-span-7' : 'xl:col-span-12'} bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden`}>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10.5px]">
+                      <th className="p-3.5">Employee &amp; Photo</th>
+                      <th className="p-3.5">Role &amp; Branch</th>
+                      <th className="p-3.5">Dept &amp; Designation</th>
+                      <th className="p-3.5">Code &amp; ID Card</th>
+                      <th className="p-3.5">Privilege &amp; Status</th>
+                      <th className="p-3.5 text-right">Actions</th>
                     </tr>
-                  ))
-                ) : employees.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} style={{ padding: '48px', textAlign: 'center', color: '#9ca3af', fontSize: 13 }}>
-                      No employees found. Click "Add Employee" to get started.
-                    </td>
-                  </tr>
-                ) : employees.map((emp) => {
-                  const badge = ROLE_BADGE[emp.role] || ROLE_BADGE.employee;
-                  return (
-                    <tr
-                      key={emp.id}
-                      style={{ borderTop: '1px solid #f9fafb', transition: 'background 0.12s' }}
-                      onMouseEnter={(e) => { e.currentTarget.style.background = '#fafafa'; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
-                    >
-                      <td style={{ padding: '10px 12px', fontWeight: 600, color: '#111827', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                          <div style={{ width: 28, height: 28, borderRadius: '50%', background: '#f3f4f6', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                            <User size={13} color="#9ca3af" />
-                          </div>
-                          {emp.name}
-                        </div>
-                      </td>
-                      <td style={{ padding: '10px 12px', color: '#6b7280', whiteSpace: 'nowrap', fontSize: 12 }}>{emp.email}</td>
-                      <td style={{ padding: '10px 12px', color: '#6b7280', whiteSpace: 'nowrap' }}>{emp.phone || ''}</td>
-                      <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
-                        <span style={{ ...badge, fontSize: 11, fontWeight: 700, padding: '2px 9px', borderRadius: 100, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <ShieldCheck size={10} />
-                          {roleLabel(emp.role)}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 12px', color: '#6b7280', whiteSpace: 'nowrap', fontSize: 12 }}>
-                        {emp.store_name ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            <Store size={11} color="#9ca3af" /> {emp.store_name}
-                          </span>
-                        ) : emp.warehouse_name ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#7c3aed' }}>
-                            <Store size={11} /> {emp.warehouse_name}
-                          </span>
-                        ) : ''}
-                      </td>
-                      <td style={{ padding: '10px 12px', color: '#6b7280', fontFamily: 'monospace', fontSize: 12, whiteSpace: 'nowrap' }}>
-                        {emp.employee_code ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                            <Hash size={11} color="#9ca3af" />{emp.employee_code}
-                          </span>
-                        ) : ''}
-                      </td>
-                      <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
-                        {emp.is_banned ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: '#fee2e2', color: '#991b1b', fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 100 }}>
-                            <Ban size={10} /> Banned
-                          </span>
-                        ) : (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: '#dcfce7', color: '#166534', fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 100 }}>
-                            <CheckCircle size={10} /> Active
-                          </span>
-                        )}
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button
-                            onClick={() => openEdit(emp)}
-                            title="Edit"
-                            style={{ width: 30, height: 30, borderRadius: 8, border: 'none', cursor: 'pointer', background: '#fff7ed', color: '#c9a96e', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                          >
-                            <Pencil size={13} />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(emp)}
-                            title="Delete"
-                            style={{ width: 30, height: 30, borderRadius: 8, border: 'none', cursor: 'pointer', background: '#fef2f2', color: '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody>
+                    {loading ? (
+                      Array.from({ length: 6 }).map((_, i) => (
+                        <tr key={i}>
+                          <td colSpan={6} className="p-3">
+                            <div className="h-9 rounded-xl bg-slate-100 animate-pulse" />
+                          </td>
+                        </tr>
+                      ))
+                    ) : employees.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="p-12 text-center text-slate-400">
+                          No employees found. Click <strong>Add Employee</strong> to create a staff profile.
+                        </td>
+                      </tr>
+                    ) : employees.map((emp) => {
+                      const badgeCls = ROLE_BADGE[emp.role] || ROLE_BADGE.employee;
+                      const photo = emp.photo_url || emp.id_photo_url || emp.avatar_url;
+                      return (
+                        <tr key={emp.id} className="border-b border-slate-100 hover:bg-slate-50/80 transition">
+                          <td className="p-3.5">
+                            <div className="flex items-center gap-3">
+                              <div className="relative shrink-0">
+                                {photo ? (
+                                  <img
+                                    src={photo}
+                                    alt={emp.name}
+                                    className="w-10 h-10 rounded-xl object-cover border border-slate-200 bg-slate-100"
+                                  />
+                                ) : (
+                                  <div className="w-10 h-10 rounded-xl bg-[#112239] text-[#E6D5BE] font-extrabold text-xs flex items-center justify-center border border-[#C9A96E]/40">
+                                    {String(emp.name || 'E').slice(0, 2).toUpperCase()}
+                                  </div>
+                                )}
+                                <label
+                                  title="Upload / Update Portrait & ID Photo"
+                                  className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#C9A96E] text-[#112239] flex items-center justify-center cursor-pointer shadow border border-white hover:bg-[#E6D5BE]"
+                                >
+                                  {rowUploadingId === emp.id ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Camera className="w-2.5 h-2.5" />}
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    className="hidden"
+                                    onChange={(e) => handleRowPhotoUpload(emp, e.target.files?.[0])}
+                                  />
+                                </label>
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-900 truncate">{emp.name}</div>
+                                <div className="text-[11px] text-slate-500 truncate">{emp.email}</div>
+                                <div className="text-[11px] text-slate-400">{emp.phone || '—'}</div>
+                              </div>
+                            </div>
+                          </td>
 
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div style={{ padding: '12px 16px', borderTop: '1px solid #f3f4f6', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
-              <span style={{ color: '#9ca3af' }}>Page {page} of {totalPages}</span>
-              <div style={{ display: 'flex', gap: 4 }}>
-                <button
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={page === 1}
-                  style={{ width: 30, height: 30, borderRadius: 8, border: '1.5px solid #e5e7eb', background: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: page === 1 ? 0.4 : 1 }}
-                >
-                  <ChevronLeft size={14} />
-                </button>
-                {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                  let p;
-                  if (totalPages <= 5)          p = i + 1;
-                  else if (page <= 3)            p = i + 1;
-                  else if (page >= totalPages - 2) p = totalPages - 4 + i;
-                  else                           p = page - 2 + i;
-                  return (
+                          <td className="p-3.5 whitespace-nowrap">
+                            <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${badgeCls}`}>
+                              <ShieldCheck className="w-3 h-3" /> {roleLabel(emp.role)}
+                            </span>
+                            <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
+                              <Store className="w-3 h-3 text-slate-400" />
+                              {emp.store_name || emp.warehouse_name || emp.branch_name || 'Main Branch'}
+                            </div>
+                          </td>
+
+                          <td className="p-3.5">
+                            <div className="font-semibold text-slate-800">{emp.designation || roleLabel(emp.role)}</div>
+                            <div className="text-[11px] text-slate-500">{emp.department || 'General'}</div>
+                          </td>
+
+                          <td className="p-3.5 whitespace-nowrap">
+                            <div className="font-mono font-bold text-[#112239] flex items-center gap-1">
+                              <Hash className="w-3 h-3 text-slate-400" /> {emp.employee_code || `EMP-${emp.id}`}
+                            </div>
+                            <div className="mt-1">
+                              {emp.active_card_number ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openCardModalForEmployee(emp)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-[#112239] hover:text-white text-[10.5px] font-mono font-bold text-slate-700 transition"
+                                >
+                                  <CreditCard className="w-3 h-3" /> {emp.active_card_number}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setSectionTab('id-cards')}
+                                  className="text-[11px] text-[#8c6d46] font-semibold hover:underline"
+                                >
+                                  + Issue ID Card
+                                </button>
+                              )}
+                            </div>
+                          </td>
+
+                          <td className="p-3.5 whitespace-nowrap">
+                            <div className="flex flex-col gap-1 items-start">
+                              {emp.is_banned ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10.5px] font-bold">
+                                  <Ban className="w-3 h-3" /> Suspended
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-bold">
+                                  <CheckCircle className="w-3 h-3" /> Active
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setSectionTab('privileges')}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  emp.employee_privilege_suspended
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-[#112239]/10 text-[#112239]'
+                                }`}
+                              >
+                                <BadgePercent className="w-3 h-3" />
+                                {emp.employee_privilege_suspended
+                                  ? 'Privilege Paused'
+                                  : `Flat ${emp.employee_privilege_discount_override ?? 20}% OFF`}
+                              </button>
+                            </div>
+                          </td>
+
+                          <td className="p-3.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <label
+                                title="Upload / Update Photo"
+                                className="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 inline-flex items-center justify-center cursor-pointer"
+                              >
+                                <Camera className="w-3.5 h-3.5" />
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  className="hidden"
+                                  onChange={(e) => handleRowPhotoUpload(emp, e.target.files?.[0])}
+                                />
+                              </label>
+                              {emp.active_card_id && (
+                                <button
+                                  type="button"
+                                  onClick={() => openCardModalForEmployee(emp)}
+                                  title="Preview CR80 ID Card"
+                                  className="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-[#112239] hover:text-white text-slate-700 inline-flex items-center justify-center transition"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openEdit(emp)}
+                                title="Edit Employee Profile"
+                                className="w-8 h-8 rounded-lg bg-amber-50 hover:bg-amber-100 text-[#8c6d46] inline-flex items-center justify-center"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(emp)}
+                                title="Delete Employee"
+                                className="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 inline-flex items-center justify-center"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {totalPages > 1 && (
+                <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                  <span className="text-slate-500">Page {page} of {totalPages}</span>
+                  <div className="flex items-center gap-1">
                     <button
-                      key={p}
-                      onClick={() => setPage(p)}
-                      style={{ width: 30, height: 30, borderRadius: 8, border: '1.5px solid', cursor: 'pointer', fontWeight: page === p ? 700 : 400, borderColor: page === p ? '#c9a96e' : '#e5e7eb', background: page === p ? '#fff7ed' : '#fff', color: page === p ? '#c9a96e' : '#374151', fontSize: 13 }}
+                      type="button"
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      disabled={page === 1}
+                      className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center disabled:opacity-40"
                     >
-                      {p}
+                      <ChevronLeft className="w-4 h-4" />
                     </button>
-                  );
-                })}
-                <button
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={page === totalPages}
-                  style={{ width: 30, height: 30, borderRadius: 8, border: '1.5px solid #e5e7eb', background: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: page === totalPages ? 0.4 : 1 }}
-                >
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/*  Add / Edit slide-in panel  */}
-        {showPanel && (
-          <div style={{ width: 400, flexShrink: 0, background: '#fff', borderRadius: 14, border: '1.5px solid #fed7aa', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-            {/* Panel header */}
-            <div style={{ padding: '14px 16px', borderBottom: '1px solid #f3f4f6', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#fff7ed' }}>
-              <span style={{ fontSize: 14, fontWeight: 700, color: '#111827' }}>
-                {editTarget ? 'Edit Employee' : 'Add Employee'}
-              </span>
-              <button onClick={closePanel} style={{ width: 28, height: 28, borderRadius: 7, border: 'none', cursor: 'pointer', background: '#f3f4f6', color: '#6b7280', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <X size={14} />
-              </button>
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleSubmit} style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 13, overflowY: 'auto', maxHeight: 700 }}>
-
-              {/* ── Business — super_admin / admin only ── */}
-              {isSuperAdmin && (
-                <div>
-                  <label style={{ ...lbl, color: '#c9a96e', display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <Building2 size={11} /> Business *
-                  </label>
-                  <select
-                    required={!editTarget}
-                    value={form.business_id}
-                    onChange={(e) => f({ business_id: e.target.value, store_id: '', warehouse_id: '' })}
-                    style={{ ...inp, cursor: 'pointer', borderColor: !form.business_id && !editTarget ? '#f59e0b' : '#e5e7eb' }}
-                  >
-                    <option value="">— Select Business —</option>
-                    {businesses.map((b) => (
-                      <option key={b.id} value={b.id}>{b.name}</option>
-                    ))}
-                  </select>
-                  {!form.business_id && !editTarget && businesses.length === 0 && (
-                    <p style={{ fontSize: 11, color: '#ef4444', marginTop: 3 }}>
-                      No businesses found. Create one in Super Admin → Businesses first.
-                    </p>
-                  )}
-                  {!form.business_id && !editTarget && businesses.length > 0 && (
-                    <p style={{ fontSize: 11, color: '#f59e0b', marginTop: 3 }}>
-                      Select a business — Stores &amp; Warehouses will update accordingly
-                    </p>
-                  )}
+                    {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                      let p;
+                      if (totalPages <= 5) p = i + 1;
+                      else if (page <= 3) p = i + 1;
+                      else if (page >= totalPages - 2) p = totalPages - 4 + i;
+                      else p = page - 2 + i;
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setPage(p)}
+                          className={`w-8 h-8 rounded-lg border text-xs font-bold ${
+                            page === p ? 'bg-[#112239] text-white border-[#112239]' : 'border-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      disabled={page === totalPages}
+                      className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center disabled:opacity-40"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               )}
+            </div>
 
-              {/* Name */}
-              <div>
-                <label style={lbl}>Employee Name *</label>
-                <input required value={form.name} onChange={(e) => f({ name: e.target.value })} placeholder="Full name" style={inp} />
-              </div>
-
-              {/* Email */}
-              <div>
-                <label style={lbl}>Email *</label>
-                <input
-                  required type="email" value={form.email}
-                  onChange={(e) => f({ email: e.target.value })}
-                  placeholder="employee@example.com"
-                  disabled={!!editTarget}
-                  style={{ ...inp, background: editTarget ? '#f9fafb' : '#fff', color: editTarget ? '#9ca3af' : '#111827' }}
-                />
-                {editTarget && <p style={{ fontSize: 11, color: '#9ca3af', marginTop: 3 }}>Email cannot be changed after creation</p>}
-              </div>
-
-              {/* Phone */}
-              <div>
-                <label style={lbl}>Phone *</label>
-                <input type="tel" value={form.phone} onChange={(e) => f({ phone: e.target.value })} placeholder="Mobile number" style={inp} />
-              </div>
-
-              {/* Role */}
-              <div>
-                <label style={lbl}>Role *</label>
-                <select required value={form.role} onChange={(e) => f({ role: e.target.value })} style={{ ...inp, cursor: 'pointer' }}>
-                  {ROLE_OPTIONS.map((r) => (
-                    <option key={r} value={r}>{roleLabel(r)}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Location section divider */}
-              <div style={{ borderTop: '1px solid #f3f4f6', paddingTop: 4 }}>
-                <p style={{ fontSize: 10, fontWeight: 700, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 10px 0' }}>
-                  Location Assignment
-                </p>
-
-                {/* Store */}
-                <div style={{ marginBottom: 13 }}>
-                  <label style={lbl}>Store</label>
-                  <select
-                    value={form.store_id}
-                    onChange={(e) => f({ store_id: e.target.value, warehouse_id: '' })}
-                    disabled={isSuperAdmin && !form.business_id}
-                    style={{ ...inp, cursor: isSuperAdmin && !form.business_id ? 'not-allowed' : 'pointer', opacity: isSuperAdmin && !form.business_id ? 0.5 : 1 }}
+            {/* Slide-In Add / Edit Employee Drawer */}
+            {showPanel && (
+              <div className="xl:col-span-5 bg-white rounded-2xl border border-[#C9A96E]/50 shadow-lg overflow-hidden">
+                <div className="px-5 py-4 bg-[#112239] text-white flex items-center justify-between">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-[#E6D5BE]">
+                      {editTarget ? 'Edit Staff Record' : 'Onboard Staff Member'}
+                    </div>
+                    <h3 className="text-sm font-extrabold">
+                      {editTarget ? `Update ${editTarget.name}` : 'New Employee Profile'}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={closePanel}
+                    className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center"
                   >
-                    <option value="">No Store</option>
-                    {(isSuperAdmin ? filteredStores : stores).map((s) => (
-                      <option key={s.id} value={s.id}>{s.name}{s.store_code ? ` (${s.store_code})` : ''}</option>
-                    ))}
-                  </select>
-                  {isSuperAdmin && !form.business_id && (
-                    <p style={{ fontSize: 11, color: '#9ca3af', marginTop: 3 }}>Select a business first</p>
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs max-h-[760px] overflow-y-auto">
+                  {/* Profile & ID Card Photograph Box */}
+                  <div className="flex items-center gap-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className="w-20 h-24 rounded-xl bg-white border-2 border-[#112239]/25 overflow-hidden flex items-center justify-center shrink-0">
+                      {form.id_photo_url ? (
+                        <img src={form.id_photo_url} alt="Employee Portrait" className="w-full h-full object-cover" />
+                      ) : (
+                        <User className="w-7 h-7 text-slate-300" />
+                      )}
+                    </div>
+                    <div className="flex-1 space-y-2">
+                      <div className="font-bold text-slate-800">Profile &amp; Employee ID Photo</div>
+                      <p className="text-[11px] text-slate-500">Syncs automatically to staff profile, CR80 ID cards &amp; POS verification.</p>
+                      <div className="flex flex-wrap gap-2">
+                        <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#112239] text-white font-bold hover:bg-[#1d3557]">
+                          {uploadingPhoto ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5 text-[#E6D5BE]" />}
+                          <span>{uploadingPhoto ? 'Uploading…' : form.id_photo_url ? 'Update Photo' : 'Upload Photo'}</span>
+                          <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleDrawerPhotoUpload} />
+                        </label>
+                        {form.id_photo_url && (
+                          <button
+                            type="button"
+                            disabled={uploadingPhoto}
+                            onClick={handleDrawerPhotoRemove}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-semibold hover:bg-rose-100"
+                          >
+                            <Trash2 className="w-3 h-3" /> Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {isSuperAdmin && (
+                    <div>
+                      <label className="font-bold text-[#8c6d46] flex items-center gap-1 mb-1">
+                        <Building2 className="w-3.5 h-3.5" /> Business *
+                      </label>
+                      <select
+                        required={!editTarget}
+                        value={form.business_id}
+                        onChange={(e) => f({ business_id: e.target.value, store_id: '', warehouse_id: '' })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white outline-none"
+                      >
+                        <option value="">— Select Business —</option>
+                        {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                      </select>
+                    </div>
                   )}
-                </div>
 
-                {/* Warehouse */}
-                <div>
-                  <label style={lbl}>Warehouse</label>
-                  <select
-                    value={form.warehouse_id}
-                    onChange={(e) => f({ warehouse_id: e.target.value, store_id: '' })}
-                    disabled={isSuperAdmin && !form.business_id}
-                    style={{ ...inp, cursor: isSuperAdmin && !form.business_id ? 'not-allowed' : 'pointer', opacity: isSuperAdmin && !form.business_id ? 0.5 : 1 }}
-                  >
-                    <option value="">No Warehouse</option>
-                    {(isSuperAdmin ? filteredWarehouses : warehouses).map((w) => (
-                      <option key={w.id} value={w.id}>{w.name}</option>
-                    ))}
-                  </select>
-                </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Full Name *</label>
+                      <input required value={form.name} onChange={(e) => f({ name: e.target.value })} placeholder="Full Name" className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none" />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Employee Code</label>
+                      <input value={form.employee_code} onChange={(e) => f({ employee_code: e.target.value.toUpperCase() })} placeholder="EMP-00001" className="w-full px-3 py-2 rounded-xl border border-slate-300 uppercase outline-none" />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Email *</label>
+                      <input
+                        required
+                        type="email"
+                        value={form.email}
+                        onChange={(e) => f({ email: e.target.value })}
+                        disabled={Boolean(editTarget)}
+                        placeholder="staff@shriramclothings.in"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 disabled:bg-slate-100 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Mobile *</label>
+                      <input type="tel" value={form.phone} onChange={(e) => f({ phone: e.target.value })} placeholder="+91 98765 43210" className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none" />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Role *</label>
+                      <select required value={form.role} onChange={(e) => f({ role: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white outline-none">
+                        {ROLE_OPTIONS.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Employment Status</label>
+                      <select value={form.employment_status} onChange={(e) => f({ employment_status: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white outline-none">
+                        <option value="active">Active</option>
+                        <option value="suspended">Suspended / Restricted</option>
+                        <option value="terminated">Terminated</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Department</label>
+                      <input value={form.department} onChange={(e) => f({ department: e.target.value })} placeholder="Retail Sales, Warehouse…" className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none" />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Designation</label>
+                      <input value={form.designation} onChange={(e) => f({ designation: e.target.value })} placeholder="Sales Executive, Cashier…" className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none" />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Branch Name</label>
+                      <input value={form.branch_name} onChange={(e) => f({ branch_name: e.target.value })} placeholder="Main Branch" className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none" />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Store Assignment</label>
+                      <select value={form.store_id} onChange={(e) => f({ store_id: e.target.value, warehouse_id: '' })} className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white outline-none">
+                        <option value="">No Store</option>
+                        {(isSuperAdmin ? filteredStores : stores).map((s) => (
+                          <option key={s.id} value={s.id}>{s.name}{s.store_code ? ` (${s.store_code})` : ''}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Warehouse Assignment</label>
+                      <select value={form.warehouse_id} onChange={(e) => f({ warehouse_id: e.target.value, store_id: '' })} className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white outline-none">
+                        <option value="">No Warehouse</option>
+                        {(isSuperAdmin ? filteredWarehouses : warehouses).map((w) => (
+                          <option key={w.id} value={w.id}>{w.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Blood Group</label>
+                      <input value={form.blood_group} onChange={(e) => f({ blood_group: e.target.value.toUpperCase() })} placeholder="e.g. O+" className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none" />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Joining Date</label>
+                      <input type="date" value={form.joining_date} onChange={(e) => f({ joining_date: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none" />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Date of Birth</label>
+                      <input type="date" value={form.date_of_birth} onChange={(e) => f({ date_of_birth: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="font-semibold text-slate-600 block mb-1">Residential Address</label>
+                    <input value={form.residential_address} onChange={(e) => f({ residential_address: e.target.value })} placeholder="City, State" className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none" />
+                  </div>
+
+                  {!editTarget && (
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">
+                        Password <span className="font-normal text-slate-400">(leave blank to auto-generate &amp; email)</span>
+                      </label>
+                      <input type="password" value={form.password} onChange={(e) => f({ password: e.target.value })} placeholder="Min 6 characters" autoComplete="new-password" className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none" />
+                    </div>
+                  )}
+
+                  <div className="flex gap-2.5 pt-2 border-t border-slate-100">
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="flex-1 py-2.5 rounded-xl bg-[#112239] hover:bg-[#1d3557] text-white font-extrabold transition disabled:opacity-50"
+                    >
+                      {saving ? 'Saving…' : editTarget ? 'Save Employee Profile' : 'Create & Onboard Employee'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closePanel}
+                      className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
               </div>
-
-              {/* Employee Code */}
-              <div>
-                <label style={lbl}>Employee Code</label>
-                <input value={form.employee_code} onChange={(e) => f({ employee_code: e.target.value })} placeholder="e.g. EMP-001" style={inp} />
-              </div>
-
-              {/* Password — new employees only */}
-              {!editTarget && (
-                <div>
-                  <label style={lbl}>
-                    Password{' '}
-                    <span style={{ fontWeight: 400, color: '#9ca3af', textTransform: 'none' }}>(leave blank to auto-generate)</span>
-                  </label>
-                  <input
-                    type="password" value={form.password}
-                    onChange={(e) => f({ password: e.target.value })}
-                    placeholder="Min 6 characters"
-                    autoComplete="new-password" style={inp}
-                  />
-                </div>
-              )}
-
-              {/* Actions */}
-              <div style={{ display: 'flex', gap: 10, paddingTop: 4 }}>
-                <button type="submit" disabled={saving} className="btn-orange"
-                  style={{ flex: 1, padding: '10px 0', borderRadius: 10, fontSize: 13, fontWeight: 600 }}>
-                  {saving ? 'Saving…' : editTarget ? 'Update Employee' : 'Add Employee'}
-                </button>
-                <button type="button" onClick={closePanel}
-                  style={{ padding: '10px 18px', borderRadius: 10, fontSize: 13, border: '1.5px solid #e5e7eb', background: '#fff', cursor: 'pointer', color: '#374151', fontWeight: 500 }}>
-                  Cancel
-                </button>
-              </div>
-            </form>
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* TAB 2: EMBEDDED ID CARD MANAGEMENT */}
+      {sectionTab === 'id-cards' && (
+        <Suspense fallback={<SuiteLoader />}>
+          <AdminIdCardManagement />
+        </Suspense>
+      )}
+
+      {/* TAB 3: EMBEDDED EMPLOYEE PRIVILEGES */}
+      {sectionTab === 'privileges' && (
+        <Suspense fallback={<SuiteLoader />}>
+          <AdminEmployeePrivileges />
+        </Suspense>
+      )}
+
+      <CardPreviewModal
+        card={previewCard}
+        onClose={() => setPreviewCard(null)}
+        onUpdated={fetchEmployees}
+        sourcePlatform="website_admin"
+      />
     </div>
   );
 }

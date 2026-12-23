@@ -218,7 +218,7 @@ const login = async (req, res) => {
 const getMe = async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, name, email, role, avatar_url, phone, is_banned, created_at, business_id, store_id, warehouse_id, auth_provider, username, bio, website, is_verified, is_private, followers_count, following_count, posts_count FROM src_users WHERE id=$1',
+      'SELECT id, name, email, role, avatar_url, id_photo_url, employee_code, department, designation, branch_name, phone, is_banned, created_at, business_id, store_id, warehouse_id, auth_provider, username, bio, website, is_verified, is_private, followers_count, following_count, posts_count FROM src_users WHERE id=$1',
       [req.user.id]
     );
     if (!result.rows.length) return res.status(404).json({ message: 'User not found' });
@@ -233,18 +233,24 @@ const getMe = async (req, res) => {
 };
 
 const updateProfile = async (req, res) => {
-  const { name, phone } = req.body;
-  const avatar_url = req.file?.path;
+  const { name, phone, remove_avatar } = req.body;
+  const avatar_url = req.file?.path || req.file?.secure_url || (req.file?.filename ? `/uploads/${req.file.filename}` : null);
   try {
     const fields = [], values = [];
     let idx = 1;
     if (name) { fields.push(`name=$${idx++}`); values.push(name); }
     if (phone !== undefined) { fields.push(`phone=$${idx++}`); values.push(phone); }
-    if (avatar_url) { fields.push(`avatar_url=$${idx++}`); values.push(avatar_url); }
+    if (avatar_url) {
+      fields.push(`avatar_url=$${idx++}`); values.push(avatar_url);
+      fields.push(`id_photo_url=$${idx++}`); values.push(avatar_url);
+    } else if (remove_avatar === 'true' || remove_avatar === true) {
+      fields.push(`avatar_url=NULL`);
+      fields.push(`id_photo_url=NULL`);
+    }
     if (!fields.length) return res.status(400).json({ message: 'Nothing to update' });
     values.push(req.user.id);
     const result = await pool.query(
-      `UPDATE src_users SET ${fields.join(',')} WHERE id=$${idx} RETURNING id, name, email, role, avatar_url, phone, business_id, store_id, warehouse_id, auth_provider`,
+      `UPDATE src_users SET ${fields.join(',')} WHERE id=$${idx} RETURNING id, name, email, role, avatar_url, id_photo_url, employee_code, department, designation, branch_name, phone, business_id, store_id, warehouse_id, auth_provider`,
       values
     );
     res.json(await enrichUser(result.rows[0]));

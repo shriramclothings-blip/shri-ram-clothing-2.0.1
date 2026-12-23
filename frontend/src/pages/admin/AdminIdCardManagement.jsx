@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   CreditCard, Users, ShieldCheck, AlertTriangle, XCircle, Clock,
   Plus, Search, Printer, Download, Eye, Layers, Palette, FileSpreadsheet,
-  SlidersHorizontal, QrCode, RefreshCw, CheckSquare, FileText,
+  SlidersHorizontal, QrCode, RefreshCw, CheckSquare, FileText, Camera,
 } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
@@ -205,6 +205,20 @@ export default function AdminIdCardManagement() {
     }
   };
 
+  const handleInlinePhotoUpload = async (emp, file) => {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) return toast.error('Photo must be under 5 MB');
+    try {
+      const fd = new FormData();
+      fd.append('photo', file);
+      await api.post(`/v1/employees/${emp.id}/photo`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      toast.success(`Photo updated for ${emp.full_name || emp.name}`);
+      await loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Photo upload failed');
+    }
+  };
+
   const stats = dash.stats || {};
   const filteredEmployees = employees.filter((e) => {
     const q = empSearch.toLowerCase();
@@ -303,7 +317,13 @@ export default function AdminIdCardManagement() {
                     className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 cursor-pointer border border-slate-100"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <img src={c.photo_url || '/logo-dark.png'} alt="" className="w-9 h-9 rounded-lg object-cover bg-white border border-slate-200" />
+                      {c.photo_url ? (
+                        <img src={c.photo_url} alt={c.full_name} className="w-9 h-9 rounded-lg object-cover bg-white border border-slate-200 shrink-0" />
+                      ) : (
+                        <div className="w-9 h-9 rounded-lg bg-[#112239] text-[#E6D5BE] font-bold text-xs flex items-center justify-center shrink-0">
+                          {String(c.full_name || 'SR').slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-slate-800 truncate">{c.full_name}</div>
                         <div className="text-[11px] text-slate-500">{c.card_number} · {c.category_name}</div>
@@ -430,7 +450,27 @@ export default function AdminIdCardManagement() {
                     </td>
                     <td className="p-3">
                       <div className="flex items-center gap-2.5">
-                        <img src={emp.photo_url || '/logo-dark.png'} alt="" className="w-9 h-9 rounded-lg object-cover border border-slate-200 bg-slate-100" />
+                        <div className="relative shrink-0">
+                          {emp.photo_url ? (
+                            <img src={emp.photo_url} alt={emp.full_name} className="w-10 h-10 rounded-xl object-cover border border-slate-200 bg-slate-100" />
+                          ) : (
+                            <div className="w-10 h-10 rounded-xl bg-[#112239] text-[#E6D5BE] font-extrabold text-xs flex items-center justify-center border border-[#C9A96E]/40">
+                              {String(emp.full_name || 'SR').slice(0, 2).toUpperCase()}
+                            </div>
+                          )}
+                          <label
+                            title="Upload / Update Employee Photo"
+                            className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#C9A96E] text-[#112239] flex items-center justify-center cursor-pointer shadow border border-white hover:bg-[#E6D5BE]"
+                          >
+                            <Camera className="w-2.5 h-2.5" />
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              className="hidden"
+                              onChange={(e) => handleInlinePhotoUpload(emp, e.target.files?.[0])}
+                            />
+                          </label>
+                        </div>
                         <div>
                           <div className="font-bold text-slate-900">{emp.full_name}</div>
                           <div className="text-[11px] text-slate-500">{emp.email} · {emp.phone || '—'}</div>
@@ -452,7 +492,16 @@ export default function AdminIdCardManagement() {
                         <span className="text-slate-400">No Card</span>
                       )}
                     </td>
-                    <td className="p-3 flex items-center gap-2">
+                    <td className="p-3 flex items-center gap-1.5 flex-wrap">
+                      <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 font-semibold text-slate-700">
+                        <Camera className="w-3 h-3" /> Photo
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          className="hidden"
+                          onChange={(e) => handleInlinePhotoUpload(emp, e.target.files?.[0])}
+                        />
+                      </label>
                       <button
                         onClick={() => { setEditingEmployee(emp); setEmpModalOpen(true); }}
                         className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 font-semibold"

@@ -111,13 +111,30 @@ const listEmployees = async (req, res) => {
 
     const dataResult = await pool.query(
       `SELECT
-         u.id, u.name, u.email, u.phone, u.role,
+         u.id, u.name, u.name AS full_name, u.email, u.phone, u.role,
          u.employee_code, u.is_banned, u.created_at,
+         u.avatar_url, u.id_photo_url, COALESCE(u.id_photo_url, u.avatar_url) AS photo_url,
+         u.department, u.designation,
+         COALESCE(u.branch_name, s.name, 'Main Branch') AS branch_name,
+         u.employee_category, u.joining_date, u.date_of_birth, u.gender, u.blood_group,
+         u.residential_address, u.emergency_contact, u.employment_status,
+         COALESCE(u.employee_privilege_suspended, FALSE) AS employee_privilege_suspended,
+         u.employee_privilege_discount_override,
          u.store_id,   s.name  AS store_name,
-         u.warehouse_id, w.name AS warehouse_name
+         u.warehouse_id, w.name AS warehouse_name,
+         card.id AS active_card_id,
+         card.card_number AS active_card_number,
+         card.status AS active_card_status
        FROM src_users u
        LEFT JOIN src_stores     s ON s.id = u.store_id
        LEFT JOIN src_warehouses w ON w.id = u.warehouse_id
+       LEFT JOIN LATERAL (
+         SELECT id, card_number, status
+         FROM src_id_cards
+         WHERE employee_id = u.id AND status <> 'replaced'
+         ORDER BY (status = 'active') DESC, id DESC
+         LIMIT 1
+       ) card ON TRUE
        WHERE ${where}
        ORDER BY u.created_at DESC
        LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
@@ -146,7 +163,12 @@ const createEmployee = async (req, res) => {
 
   const creatorStoreId = getScopedStoreId(req);
   const creatorWarehouseId = getScopedWarehouseId(req);
-  let { name, email, phone, role, store_id, warehouse_id, employee_code, password } = req.body;
+  let {
+    name, email, phone, role, store_id, warehouse_id, employee_code, password,
+    department, designation, branch_name, employee_category, joining_date,
+    date_of_birth, gender, blood_group, residential_address, emergency_contact,
+    employment_status, id_photo_url, avatar_url,
+  } = req.body;
 
   if (creatorStoreId) {
     if (warehouse_id) return res.status(403).json({ message: 'Cannot assign warehouse employees from a store-level account' });
@@ -193,11 +215,15 @@ const createEmployee = async (req, res) => {
     }
 
     // Insert user
+    const photoUrl = id_photo_url || avatar_url || null;
     const insertResult = await client.query(
       `INSERT INTO src_users
-         (name, email, password, phone, role, business_id, store_id, warehouse_id, employee_code, auth_provider)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'local')
-       RETURNING id, name, email, phone, role, business_id, store_id, warehouse_id, employee_code, is_banned, created_at`,
+         (name, email, password, phone, role, business_id, store_id, warehouse_id, employee_code,
+          avatar_url, id_photo_url, department, designation, branch_name, employee_category,
+          joining_date, date_of_birth, gender, blood_group, residential_address, emergency_contact,
+          employment_status, auth_provider)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, COALESCE($22, 'active'), 'local')
+       RETURNING id, name, email, phone, role, business_id, store_id, warehouse_id, employee_code, avatar_url, id_photo_url, department, designation, branch_name, employment_status, is_banned, created_at`,
       [
         name.trim(),
         email.trim().toLowerCase(),
@@ -208,6 +234,19 @@ const createEmployee = async (req, res) => {
         store_id     || null,
         warehouse_id || null,
         employee_code || null,
+        photoUrl,
+        photoUrl,
+        department || null,
+        designation || null,
+        branch_name || null,
+        employee_category || 'Employee ID',
+        joining_date || null,
+        date_of_birth || null,
+        gender || null,
+        blood_group || null,
+        residential_address || null,
+        emergency_contact || null,
+        employment_status || 'active',
       ]
     );
     const newUser = insertResult.rows[0];
@@ -300,7 +339,12 @@ const updateEmployee = async (req, res) => {
     if (!businessId) return res.status(400).json({ message: 'Business context required' });
 
     const { id } = req.params;
-    const { name, phone, role, store_id, warehouse_id, employee_code, is_banned } = req.body;
+    let {
+      name, phone, role, store_id, warehouse_id, employee_code, is_banned,
+      department, designation, branch_name, employee_category, joining_date,
+      date_of_birth, gender, blood_group, residential_address, emergency_contact,
+      employment_status, id_photo_url, avatar_url,
+    } = req.body;
 
     const existing = await pool.query(
       'SELECT id FROM src_users WHERE id = $1 AND business_id = $2',
@@ -336,18 +380,32 @@ const updateEmployee = async (req, res) => {
     const validation = await validateLocationForBusiness(businessId, store_id, warehouse_id);
     if (!validation.valid) return res.status(400).json({ message: validation.message });
 
+    const photoUrl = id_photo_url ?? avatar_url;
     const result = await pool.query(
       `UPDATE src_users
        SET
-         name          = COALESCE($1,  name),
-         phone         = COALESCE($2,  phone),
-         role          = COALESCE($3,  role),
-         store_id      = COALESCE($4,  store_id),
-         warehouse_id  = COALESCE($5,  warehouse_id),
-         employee_code = COALESCE($6,  employee_code),
-         is_banned     = COALESCE($7,  is_banned)
-       WHERE id = $8 AND business_id = $9
-       RETURNING id, name, email, phone, role, business_id, store_id, warehouse_id, employee_code, is_banned, created_at`,
+         name                = COALESCE($1,  name),
+         phone               = COALESCE($2,  phone),
+         role                = COALESCE($3,  role),
+         store_id            = COALESCE($4,  store_id),
+         warehouse_id        = COALESCE($5,  warehouse_id),
+         employee_code       = COALESCE($6,  employee_code),
+         is_banned           = COALESCE($7,  is_banned),
+         department          = COALESCE($8,  department),
+         designation         = COALESCE($9,  designation),
+         branch_name         = COALESCE($10, branch_name),
+         employee_category   = COALESCE($11, employee_category),
+         joining_date        = COALESCE($12, joining_date),
+         date_of_birth       = COALESCE($13, date_of_birth),
+         gender              = COALESCE($14, gender),
+         blood_group         = COALESCE($15, blood_group),
+         residential_address = COALESCE($16, residential_address),
+         emergency_contact   = COALESCE($17, emergency_contact),
+         employment_status   = COALESCE($18, employment_status),
+         id_photo_url        = CASE WHEN $19::text IS NOT NULL THEN NULLIF($19::text, '') ELSE id_photo_url END,
+         avatar_url          = CASE WHEN $19::text IS NOT NULL THEN NULLIF($19::text, '') ELSE avatar_url END
+       WHERE id = $20 AND business_id = $21
+       RETURNING id, name, email, phone, role, business_id, store_id, warehouse_id, employee_code, avatar_url, id_photo_url, department, designation, branch_name, employment_status, is_banned, created_at`,
       [
         name          != null ? (name.trim()          || null) : null,
         phone         != null ? (phone.trim()         || null) : null,
@@ -356,6 +414,18 @@ const updateEmployee = async (req, res) => {
         warehouse_id  !== undefined ? (warehouse_id   || null) : null,
         employee_code != null ? (employee_code.trim() || null) : null,
         is_banned     !== undefined ? Boolean(is_banned) : null,
+        department    != null ? (department.trim()    || null) : null,
+        designation   != null ? (designation.trim()   || null) : null,
+        branch_name   != null ? (branch_name.trim()   || null) : null,
+        employee_category != null ? (employee_category.trim() || null) : null,
+        joining_date  || null,
+        date_of_birth || null,
+        gender        != null ? (gender.trim()        || null) : null,
+        blood_group   != null ? (blood_group.trim()   || null) : null,
+        residential_address != null ? (residential_address.trim() || null) : null,
+        emergency_contact   != null ? (emergency_contact.trim()   || null) : null,
+        employment_status   || null,
+        photoUrl !== undefined ? String(photoUrl ?? '') : null,
         id,
         businessId,
       ]
