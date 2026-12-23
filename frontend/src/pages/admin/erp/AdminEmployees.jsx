@@ -3,6 +3,7 @@ import {
   Search, Plus, X, Pencil, ChevronLeft, ChevronRight, Camera,
   User, ShieldCheck, Store, Hash, Ban, CheckCircle, Trash2,
   Building2, CreditCard, BadgePercent, Users, Upload, Loader2, Eye,
+  Mail, Send,
 } from 'lucide-react';
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
@@ -11,6 +12,7 @@ import CardPreviewModal from '../../../components/idcards/CardPreviewModal';
 
 const AdminIdCardManagement = lazy(() => import('../AdminIdCardManagement'));
 const AdminEmployeePrivileges = lazy(() => import('../AdminEmployeePrivileges'));
+const AdminEmployeeCommunications = lazy(() => import('../AdminEmployeeCommunications'));
 
 const ROLE_OPTIONS = [
   'cashier', 'store_manager', 'warehouse_manager',
@@ -333,6 +335,19 @@ export default function AdminEmployees() {
     }
   };
 
+  const handleSendEmployeeIdCard = async (emp) => {
+    try {
+      const res = await api.post('/v1/employees/communications/send-id-card', {
+        employee_id: emp.id,
+        card_id: emp.active_card_id || undefined,
+      });
+      const del = res.data?.delivery || {};
+      toast.success(`ID Card sent to ${emp.name} — Email: ${del.email?.sent ? 'Sent' : (del.email?.reason || 'Skipped')}, WhatsApp: ${del.whatsapp?.sent ? 'Sent' : (del.whatsapp?.reason || 'Skipped')}`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to send ID Card');
+    }
+  };
+
   const totalPages = Math.ceil(total / limit);
 
   return (
@@ -371,6 +386,15 @@ export default function AdminEmployees() {
           </button>
           <button
             type="button"
+            onClick={() => setSectionTab('communications')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+              sectionTab === 'communications' ? 'bg-[#C9A96E] text-[#112239]' : 'bg-white/10 hover:bg-white/20 text-white'
+            }`}
+          >
+            <Mail className="w-3.5 h-3.5" /> Email &amp; WhatsApp
+          </button>
+          <button
+            type="button"
             onClick={() => { setSectionTab('directory'); openAdd(); }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C9A96E] hover:bg-[#E6D5BE] text-[#112239] text-xs font-extrabold shadow"
           >
@@ -382,9 +406,10 @@ export default function AdminEmployees() {
       {/* Primary Section Tabs */}
       <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
         {[
-          { key: 'directory',  label: `Employees & Photos (${total})`, icon: Users },
-          { key: 'id-cards',   label: 'ID Card Management',            icon: CreditCard },
-          { key: 'privileges', label: 'Employee Privilege (20% OFF)',  icon: BadgePercent },
+          { key: 'directory',      label: `Employees & Photos (${total})`, icon: Users },
+          { key: 'id-cards',       label: 'ID Card Management',            icon: CreditCard },
+          { key: 'privileges',     label: 'Employee Privilege (20% OFF)',  icon: BadgePercent },
+          { key: 'communications', label: 'Notices, Email & WhatsApp',     icon: Mail },
         ].map(({ key, label, icon: Icon }) => (
           <button
             key={key}
@@ -573,14 +598,24 @@ export default function AdminEmployees() {
                                 />
                               </label>
                               {emp.active_card_id && (
-                                <button
-                                  type="button"
-                                  onClick={() => openCardModalForEmployee(emp)}
-                                  title="Preview CR80 ID Card"
-                                  className="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-[#112239] hover:text-white text-slate-700 inline-flex items-center justify-center transition"
-                                >
-                                  <Eye className="w-3.5 h-3.5" />
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSendEmployeeIdCard(emp)}
+                                    title="Send ID Card PDF via Email & WhatsApp"
+                                    className="w-8 h-8 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-700 inline-flex items-center justify-center transition"
+                                  >
+                                    <Send className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openCardModalForEmployee(emp)}
+                                    title="Preview CR80 ID Card"
+                                    className="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-[#112239] hover:text-white text-slate-700 inline-flex items-center justify-center transition"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
                               )}
                               <button
                                 type="button"
@@ -853,6 +888,13 @@ export default function AdminEmployees() {
       {sectionTab === 'privileges' && (
         <Suspense fallback={<SuiteLoader />}>
           <AdminEmployeePrivileges />
+        </Suspense>
+      )}
+
+      {/* TAB 4: EMPLOYEE COMMUNICATIONS & NOTICE BOARD */}
+      {sectionTab === 'communications' && (
+        <Suspense fallback={<SuiteLoader />}>
+          <AdminEmployeeCommunications employees={employees} />
         </Suspense>
       )}
 

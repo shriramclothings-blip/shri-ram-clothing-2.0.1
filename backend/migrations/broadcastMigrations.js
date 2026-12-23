@@ -62,6 +62,7 @@ const BROADCAST_MIGRATIONS = [
   'add_qr_only_shipping_labels.sql',
   'add_centralized_id_card_system.sql',
   'add_employee_privilege_program.sql',
+  'add_employee_communications.sql',
 ];
 
 async function runSqlOnPool(sql, dbPool, label) {

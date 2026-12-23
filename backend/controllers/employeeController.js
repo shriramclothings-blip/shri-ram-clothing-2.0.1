@@ -2,6 +2,7 @@
 
 const { pool, logAudit } = require('../config/db');
 const bcrypt = require('bcryptjs');
+const empComm = require('../services/employeeNotificationService');
 
 const getScopedBusinessId = (req) => req.tenant?.business_id || req.user?.business_id || null;
 const getScopedStoreId = (req) => {
@@ -290,11 +291,12 @@ const createEmployee = async (req, res) => {
 
     await client.query('COMMIT');
 
-    // ── Send welcome + offer letter emails ───────────────────────────────
-    const { sendMail } = require('../services/mailService');
-    const { employeeWelcome, employeeOfferLetter } = require('../services/emailTemplates');
+    // Dual-channel welcome (Email + WhatsApp) + offer letter email
+    empComm.notifyEmployeeOnboarded(newUser, {
+      tempPassword: rawPassword,
+      actorId: req.user?.id || null,
+    }).catch(() => {});
 
-    // Fetch business name for personalisation
     let businessName = '';
     try {
       const bizRes = await pool.query('SELECT name FROM src_businesses WHERE id=$1', [businessId]);
@@ -302,22 +304,16 @@ const createEmployee = async (req, res) => {
     } catch (_) {}
 
     const today = new Date().toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' });
+    const { sendMail } = require('../services/mailService');
+    const { employeeOfferLetter } = require('../services/emailTemplates');
 
-    // Welcome email with credentials (immediate)
-    sendMail(
-      email.trim().toLowerCase(),
-      `Welcome to Shri Ram Clothings – Your Account Credentials`,
-      employeeWelcome(name.trim(), email.trim().toLowerCase(), rawPassword, role, businessName)
-    ).catch(e => console.error('employee welcome email:', e.message));
-
-    // Offer letter (sent 2s later to avoid hitting rate limits back-to-back)
     setTimeout(() => {
       sendMail(
         email.trim().toLowerCase(),
         `Shri Ram Clothings – Offer Letter & Appointment Confirmation`,
         employeeOfferLetter(name.trim(), role, businessName, today)
       ).catch(e => console.error('employee offer letter email:', e.message));
-    }, 2000);
+    }, 2000).unref?.();
 
     return res.status(201).json(newUser);
   } catch (err) {
@@ -430,6 +426,14 @@ const updateEmployee = async (req, res) => {
         businessId,
       ]
     );
+
+    const changedFields = ['name', 'phone', 'role', 'store_id', 'warehouse_id', 'employee_code', 'department', 'designation', 'branch_name', 'employment_status', 'is_banned']
+      .filter((k) => req.body[k] !== undefined && req.body[k] !== '')
+      .map((k) => `${k.replace(/_/g, ' ')} updated`);
+    empComm.notifyProfileUpdated(result.rows[0], {
+      changesSummary: changedFields,
+      actorId: req.user?.id || null,
+    }).catch(() => {});
 
     return res.json(result.rows[0]);
   } catch (err) {

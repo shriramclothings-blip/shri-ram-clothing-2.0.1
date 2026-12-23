@@ -509,6 +509,18 @@ const updateEmployeePrivilege = async (req, res) => {
       ipAddress: getClientIp(req),
     });
 
+    try {
+      const empComm = require('../services/employeeNotificationService');
+      const settings = await EmployeePrivilegeService.getSettings(pool);
+      empComm.notifyPrivilegeUpdated(upd.rows[0].id, {
+        privilegeEnabled: upd.rows[0].employee_privilege_enabled,
+        suspended: upd.rows[0].employee_privilege_suspended,
+        discountPercent: upd.rows[0].employee_privilege_discount_override ?? settings.default_discount_percent ?? 20,
+        notes: b.employee_privilege_notes || null,
+        actorId: req.user?.id || null,
+      }).catch(() => {});
+    } catch (_) {}
+
     return res.json({ employee: upd.rows[0], message: 'Employee privilege status updated' });
   } catch (err) {
     return res.status(500).json({ message: err.message });

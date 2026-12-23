@@ -253,7 +253,17 @@ const updateProfile = async (req, res) => {
       `UPDATE src_users SET ${fields.join(',')} WHERE id=$${idx} RETURNING id, name, email, role, avatar_url, id_photo_url, employee_code, department, designation, branch_name, phone, business_id, store_id, warehouse_id, auth_provider`,
       values
     );
-    res.json(await enrichUser(result.rows[0]));
+    const updatedRow = result.rows[0];
+    if ((avatar_url || remove_avatar) && updatedRow && !['user', 'seller'].includes(String(updatedRow.role || '').toLowerCase())) {
+      try {
+        const empComm = require('../services/employeeNotificationService');
+        empComm.notifyPhotoUpdated(updatedRow.id, {
+          action: avatar_url ? 'updated' : 'removed',
+          actorId: req.user.id,
+        }).catch(() => {});
+      } catch (_) {}
+    }
+    res.json(await enrichUser(updatedRow));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

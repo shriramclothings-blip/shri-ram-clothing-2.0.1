@@ -570,6 +570,22 @@ async function recordPrivilegeTransaction(client, {
     ipAddress,
   });
 
+  const timer = setTimeout(() => {
+    try {
+      const empComm = require('./employeeNotificationService');
+      empComm.notifyPrivilegeTransactionUsed(employee.id, {
+        orderRef,
+        channel: purchaseChannel,
+        subtotal: calculation.product_subtotal,
+        discountAmount: calculation.discount_amount,
+        discountPercent: calculation.discount_percent,
+        finalPayable: calculation.final_payable_amount,
+        actorId: cashierUser?.id || employee.id,
+      }).catch(() => {});
+    } catch (_) {}
+  }, 350);
+  timer.unref?.();
+
   return ins.rows[0];
 }
 

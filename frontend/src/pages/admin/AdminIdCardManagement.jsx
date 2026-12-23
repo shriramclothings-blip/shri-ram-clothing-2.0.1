@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   CreditCard, Users, ShieldCheck, AlertTriangle, XCircle, Clock,
   Plus, Search, Printer, Download, Eye, Layers, Palette, FileSpreadsheet,
-  SlidersHorizontal, QrCode, RefreshCw, CheckSquare, FileText, Camera,
+  SlidersHorizontal, QrCode, RefreshCw, CheckSquare, FileText, Camera, Send,
 } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
@@ -216,6 +216,16 @@ export default function AdminIdCardManagement() {
       await loadAll();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Photo upload failed');
+    }
+  };
+
+  const handleSendCardDual = async (card) => {
+    try {
+      const res = await api.post('/v1/employees/communications/send-id-card', { card_id: card.id, attach_pdf: true });
+      const del = res.data?.delivery || {};
+      toast.success(`ID Card ${card.card_number} sent — Email: ${del.email?.sent ? 'Sent' : (del.email?.reason || 'Skipped')}, WhatsApp: ${del.whatsapp?.sent ? 'Sent' : (del.whatsapp?.reason || 'Skipped')}`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to send ID card');
     }
   };
 
@@ -708,12 +718,19 @@ export default function AdminIdCardManagement() {
                             {st}
                           </span>
                         </td>
-                        <td className="p-3">
+                        <td className="p-3 flex items-center gap-1.5 flex-wrap">
                           <button
                             onClick={() => setPreviewCard(c)}
                             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#112239] hover:text-white font-semibold transition"
                           >
                             <Eye className="w-3.5 h-3.5" /> Open Card
+                          </button>
+                          <button
+                            onClick={() => handleSendCardDual(c)}
+                            title="Send CR80 ID Card PDF via Email & WhatsApp"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-700 border border-emerald-200 font-semibold transition"
+                          >
+                            <Send className="w-3.5 h-3.5" /> Email / WA
                           </button>
                         </td>
                       </tr>

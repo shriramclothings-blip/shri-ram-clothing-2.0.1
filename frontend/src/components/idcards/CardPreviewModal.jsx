@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   X, Download, Printer, RefreshCw, ShieldAlert, CheckCircle2,
-  Ban, Copy, ExternalLink, FileSpreadsheet, Image as ImageIcon, History,
+  Ban, Copy, ExternalLink, FileSpreadsheet, Image as ImageIcon, History, Send,
 } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
@@ -142,6 +142,23 @@ export default function CardPreviewModal({
     }
   };
 
+  const runSendCardDual = async () => {
+    setBusyAction('send');
+    try {
+      const res = await api.post('/v1/employees/communications/send-id-card', {
+        card_id: card.id,
+        attach_pdf: true,
+        reason: 'Sent directly from ID Card Preview',
+      });
+      const del = res.data?.delivery || {};
+      toast.success(`ID Card dispatched — Email: ${del.email?.sent ? 'Sent' : (del.email?.reason || 'Skipped')}, WhatsApp: ${del.whatsapp?.sent ? 'Sent' : (del.whatsapp?.reason || 'Skipped')}`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to dispatch ID Card');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[93vh] flex flex-col overflow-hidden border border-slate-200">
@@ -193,6 +210,13 @@ export default function CardPreviewModal({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 text-amber-900 border border-amber-200 text-xs font-semibold hover:bg-amber-100"
             >
               <Printer className="w-3.5 h-3.5" /> Print Card
+            </button>
+            <button
+              onClick={runSendCardDual}
+              disabled={Boolean(busyAction)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" /> {busyAction === 'send' ? 'Sending…' : 'Send Email & WhatsApp'}
             </button>
 
             <div className="flex-1" />

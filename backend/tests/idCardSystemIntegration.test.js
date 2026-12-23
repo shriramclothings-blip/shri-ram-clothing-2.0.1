@@ -50,6 +50,7 @@ async function run() {
       branch_name: 'Main Branch',
       blood_group: 'O+',
       residential_address: 'Secret Private Street 42',
+      id_photo_url: '/logo-dark.png',
       source_platform: 'website_pos',
     }), resEmp);
     assert.strictEqual(resEmp.statusCode, 201, `Expected 201 createEmployee, got ${resEmp.statusCode}: ${JSON.stringify(resEmp.body)}`);
@@ -65,8 +66,12 @@ async function run() {
       phone: testPhone,
       department: 'Sales',
       designation: 'Cashier',
+      branch_name: 'Main Branch',
+      blood_group: 'O+',
+      residential_address: 'Secret Private Street 42',
+      id_photo_url: '/logo-dark.png',
     }), resDup);
-    assert.strictEqual(resDup.statusCode, 409, 'Duplicate email/phone must return 409');
+    assert.strictEqual(resDup.statusCode, 409, `Duplicate email/phone must return 409, got ${resDup.statusCode}: ${JSON.stringify(resDup.body)}`);
     assert.strictEqual(resDup.body.duplicate, true);
     console.log('  ✅ 2. Duplicate employee prevention blocked 409 cleanly');
 

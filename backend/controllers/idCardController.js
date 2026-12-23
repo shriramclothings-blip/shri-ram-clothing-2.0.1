@@ -16,6 +16,7 @@ const {
   generateCardPngBuffer,
   writeIdCardAudit,
 } = require('../services/IdCardService');
+const empComm = require('../services/employeeNotificationService');
 
 const hasPermission = (user, perm) => {
   if (!user) return false;
@@ -508,6 +509,11 @@ const createEmployee = async (req, res) => {
        WHERE u.id = $1`,
       [newId]
     );
+    empComm.notifyEmployeeOnboarded(fresh.rows[0], {
+      tempPassword: rawPassword || null,
+      actorId: req.user?.id || null,
+    }).catch(() => {});
+
     return res.status(201).json({ employee: fresh.rows[0], message: 'Employee registered in centralized directory' });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -632,6 +638,11 @@ const updateEmployee = async (req, res) => {
        WHERE u.id = $1`,
       [id]
     );
+    empComm.notifyProfileUpdated(fresh.rows[0], {
+      changesSummary: Object.keys(b).filter((k) => b[k] !== undefined && b[k] !== '').map((k) => `${k.replace(/_/g, ' ')} updated`),
+      actorId: req.user?.id || null,
+    }).catch(() => {});
+
     return res.json({ employee: fresh.rows[0], message: 'Employee updated' });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -668,6 +679,11 @@ const uploadEmployeePhoto = async (req, res) => {
       sourcePlatform: req.body?.source_platform || 'website_admin',
       details: { photoUrl: removeFlag ? null : photoUrl },
     });
+
+    empComm.notifyPhotoUpdated(upd.rows[0], {
+      action: removeFlag ? 'removed' : 'updated',
+      actorId: req.user?.id || null,
+    }).catch(() => {});
 
     return res.json({ photo_url: removeFlag ? null : photoUrl, employee: upd.rows[0] });
   } catch (err) {
@@ -1247,6 +1263,13 @@ const createIdCards = async (req, res) => {
       [createdIds]
     );
     const cards = rowsRes.rows.map((r) => ({ ...r, computed_state: evaluateCardState(r) }));
+    for (const c of cards) {
+      empComm.notifyIdCardEvent(c.id, {
+        eventType: 'id_card_issued',
+        attachPdf: true,
+        actorId: req.user?.id || null,
+      }).catch(() => {});
+    }
     return res.status(201).json({
       card: cards[0] || null,
       cards,
@@ -1398,6 +1421,13 @@ const updateIdCardStatus = async (req, res) => {
       details: { previous_status: cur.rows[0].status, new_status: status, reason: reason || null },
     });
 
+    empComm.notifyIdCardEvent(id, {
+      eventType: 'id_card_status_changed',
+      reason: reason || null,
+      attachPdf: status === 'active',
+      actorId: req.user?.id || null,
+    }).catch(() => {});
+
     return res.json({ card: upd.rows[0], computed_state: evaluateCardState({ ...cur.rows[0], ...upd.rows[0] }) });
   } catch (err) {
     return res.status(500).json({ message: err.message });
@@ -1435,6 +1465,13 @@ const replaceIdCard = async (req, res) => {
     await client.query('COMMIT');
 
     const freshRes = await pool.query(`SELECT ${CARD_FULL_SELECT} ${CARD_FULL_JOINS} WHERE c.id = $1`, [newId]);
+    empComm.notifyIdCardEvent(newId, {
+      eventType: 'id_card_reissued',
+      oldCardNumber: oldCard.card_number,
+      reason: b.reason || 'Card replacement requested',
+      attachPdf: true,
+      actorId: req.user?.id || null,
+    }).catch(() => {});
     return res.status(201).json({
       card: { ...freshRes.rows[0], computed_state: evaluateCardState(freshRes.rows[0]) },
       replaced_card_id: oldId,
@@ -1481,6 +1518,12 @@ const renewIdCard = async (req, res) => {
       sourcePlatform: b.source_platform || 'website_admin',
       details: { previous_expiry: cur.expiry_date, new_expiry: newExpiry },
     });
+    empComm.notifyIdCardEvent(id, {
+      eventType: 'id_card_renewed',
+      reason: b.reason || `Extended until ${newExpiry}`,
+      attachPdf: true,
+      actorId: req.user?.id || null,
+    }).catch(() => {});
     return res.json({ card: { ...cur, ...upd.rows[0], computed_state: evaluateCardState({ ...cur, ...upd.rows[0] }) } });
   } catch (err) {
     return res.status(500).json({ message: err.message });
