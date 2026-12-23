@@ -19,6 +19,28 @@ export function AuthProvider({ children }) {
   const [wishlistCount, setWishlistCount] = useState(0);
   const [notifCount,    setNotifCount]    = useState(0);
   const [loading,       setLoading]       = useState(true);
+  const [employeePrivilege, setEmployeePrivilege] = useState(null);
+
+  const isStaffRole = (r) => Boolean(r && !['user', 'seller'].includes(String(r).toLowerCase()));
+
+  const fetchEmployeePrivilege = useCallback(async (roleHint = null) => {
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (!token) {
+      setEmployeePrivilege(null);
+      return;
+    }
+    if (roleHint && !isStaffRole(roleHint)) {
+      setEmployeePrivilege(null);
+      return;
+    }
+    try {
+      const res = await api.get('/v1/employee-benefits/me');
+      if (res.data?.is_employee) setEmployeePrivilege(res.data);
+      else setEmployeePrivilege(null);
+    } catch {
+      setEmployeePrivilege(null);
+    }
+  }, []);
 
   const fetchCart = useCallback(async () => {
     if (!localStorage.getItem(TOKEN_KEY)) return;
@@ -62,6 +84,7 @@ export function AuthProvider({ children }) {
         fetchCart();
         fetchWishlist();
         fetchNotifCount();
+        fetchEmployeePrivilege(u.role);
       })
       .catch(() => {
         // Token invalid — clear everything
@@ -98,6 +121,7 @@ export function AuthProvider({ children }) {
     fetchCart();
     fetchWishlist();
     fetchNotifCount();
+    fetchEmployeePrivilege(u.role);
   };
 
   const logout = async () => {
@@ -107,6 +131,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('src_token');
     localStorage.removeItem('src_user');
     setUser(null);
+    setEmployeePrivilege(null);
     setCartCount(0);
     setWishlistCount(0);
     setNotifCount(0);
@@ -118,6 +143,7 @@ export function AuthProvider({ children }) {
       cartCount,     fetchCart,
       wishlistCount, fetchWishlist,
       notifCount,    setNotifCount, fetchNotifCount,
+      employeePrivilege, fetchEmployeePrivilege,
     }}>
       {children}
     </AuthContext.Provider>

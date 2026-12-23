@@ -14,11 +14,12 @@ import {
   Eye, AlertCircle, Tag, Percent, Monitor, TrendingUp, Download,
   Filter, Calendar, DollarSign, Wallet, X, User, Phone, Mail,
   MapPin, FileText, ShoppingBag, Truck, MoreVertical, Edit2,
-  Archive, RefreshCw, AlertTriangle, CheckCircle, Loader, CreditCard as IdCardIcon,
+  Archive, RefreshCw, AlertTriangle, CheckCircle, Loader, CreditCard as IdCardIcon, BadgePercent,
 } from 'lucide-react';
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
 import PosEmployeeIdPanel from '../../../components/idcards/PosEmployeeIdPanel';
+import PosEmployeeVerifyModal from '../../../components/idcards/PosEmployeeVerifyModal';
 
 // ============================================================================
 // SHARED STYLES & CONSTANTS
@@ -87,6 +88,9 @@ function BillingTab() {
   const [loading, setLoading] = useState(false);
   const [showCheckout, setShowCheckout] = useState(false);
   const [completedSale, setCompletedSale] = useState(null);
+  const [verifyEmpOpen, setVerifyEmpOpen] = useState(false);
+  const [verifiedEmp, setVerifiedEmp] = useState(null);
+  const [empCalc, setEmpCalc] = useState(null);
 
   // Load products and customers
   useEffect(() => {
@@ -147,9 +151,25 @@ function BillingTab() {
 
   const removeFromCart = (id) => setCart(prev => prev.filter(i => i.id !== id));
 
+  useEffect(() => {
+    if (!verifiedEmp?.employee_id || !cart.length) {
+      setEmpCalc(null);
+      return;
+    }
+    api.post('/v1/employee-benefits/calculate', {
+      channel: 'website_pos',
+      employee_id: verifiedEmp.employee_id,
+      card_id: verifiedEmp.card_id || null,
+      items: cart.map((i) => ({ inventory_item_id: i.id, unit_price: i.price, quantity: i.qty })),
+    })
+      .then((res) => setEmpCalc(res.data?.eligible && res.data?.applied ? res.data : null))
+      .catch(() => setEmpCalc(null));
+  }, [verifiedEmp?.employee_id, verifiedEmp?.card_id, cart]);
+
   const subtotal = cart.reduce((s, i) => s + (i.price * i.qty), 0);
-  const discountAmt = Math.min(discount, subtotal);
-  const taxableAmount = subtotal - discountAmt;
+  const empDiscAmt = empCalc?.applied ? Number(empCalc.discount_amount || 0) : 0;
+  const discountAmt = empDiscAmt > 0 ? empDiscAmt : Math.min(discount, subtotal);
+  const taxableAmount = Math.max(0, subtotal - discountAmt);
   const tax = 0;
   const total = taxableAmount;
   const amountPaid = parseFloat(amountEntered) || 0;
@@ -185,10 +205,19 @@ function BillingTab() {
         tax_amount: 0,
         total: total,
         notes: notes,
+        employee_verification: verifiedEmp ? {
+          employee_id: verifiedEmp.employee_id,
+          card_id: verifiedEmp.card_id || null,
+          verification_method: verifiedEmp.verification_method,
+          verification_ref: verifiedEmp.verification_ref,
+          cashier_confirmed_identity: Boolean(verifiedEmp.cashier_confirmed_identity),
+        } : null,
       });
 
       setCompletedSale(res.data);
       setCart([]);
+      setVerifiedEmp(null);
+      setEmpCalc(null);
       setAmountEntered('');
       setNotes('');
       setSelectedCustomer(null);
@@ -315,17 +344,48 @@ function BillingTab() {
           </div>
         </div>
 
+        {/* Employee Privilege Verification */}
+        <div>
+          <button
+            type="button"
+            onClick={() => setVerifyEmpOpen(true)}
+            style={{
+              width: '100%', padding: '8px 10px', borderRadius: 8, border: 'none',
+              background: verifiedEmp ? '#15803d' : '#112239', color: '#fff',
+              cursor: 'pointer', fontSize: 11, fontWeight: 700,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+            }}
+          >
+            <BadgePercent size={14} color="#E6D5BE" />
+            {verifiedEmp ? `Employee Verified (${verifiedEmp.discount_percent}% OFF)` : 'EMPLOYEE DISCOUNT / VERIFY EMPLOYEE'}
+          </button>
+          {verifiedEmp && (
+            <div style={{ marginTop: 6, padding: 8, borderRadius: 8, background: '#f0fdf4', border: '1px solid #86efac', fontSize: 11 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ color: '#14532d' }}>{verifiedEmp.employee?.name}</strong>
+                <button onClick={() => { setVerifiedEmp(null); setEmpCalc(null); }} style={{ border: 'none', background: 'none', color: '#dc2626', fontWeight: 700, cursor: 'pointer', fontSize: 10 }}>Remove</button>
+              </div>
+              <div style={{ color: '#166534' }}>{verifiedEmp.employee?.employee_code} · Flat {verifiedEmp.discount_percent}% OFF</div>
+            </div>
+          )}
+        </div>
+
         {/* Discount */}
         <div>
-          <label style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', display: 'block', marginBottom: 4 }}>Discount (₹)</label>
+          <label style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', display: 'block', marginBottom: 4 }}>
+            {empDiscAmt > 0 ? `Employee Discount (${empCalc?.discount_percent || 20}% Auto)` : 'Discount (₹)'}
+          </label>
           <input
             type="number"
             min="0"
-            value={discount}
+            disabled={empDiscAmt > 0}
+            value={empDiscAmt > 0 ? empDiscAmt : discount}
             onChange={e => setDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
             style={inp}
           />
         </div>
+
+        <PosEmployeeVerifyModal open={verifyEmpOpen} onClose={() => setVerifyEmpOpen(false)} onVerified={(v) => setVerifiedEmp(v)} />
 
         {/* Totals */}
         <div style={{ background: '#fff', borderRadius: 6, padding: 10, fontSize: 12, borderTop: '1px solid #e5e7eb', marginTop: 8 }}>

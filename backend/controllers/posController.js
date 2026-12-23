@@ -1,6 +1,14 @@
 'use strict';
 
 const { pool, logAudit } = require('../config/db');
+const EmployeePrivilegeService = require('../services/EmployeePrivilegeService');
+
+const hasPerm = (user, perm) => {
+  if (!user) return false;
+  if (['super_admin', 'admin'].includes(user.role)) return true;
+  if (user.role === 'business_owner' && String(perm).startsWith('erp.')) return true;
+  return Array.isArray(user.permissions) && user.permissions.includes(perm);
+};
 
 const getScopedBusinessId = (req) => req.tenant?.business_id || req.user?.business_id || null;
 
@@ -81,6 +89,7 @@ const createSale = async (req, res) => {
     round_off = 0,
     total,
     notes,
+    employee_verification,
   } = req.body;
 
   // ── Validation ──────────────────────────────────────────────────────────────
@@ -89,12 +98,6 @@ const createSale = async (req, res) => {
   }
   if (!total || Number(total) <= 0) {
     return res.status(400).json({ message: 'total must be greater than 0' });
-  }
-  if (Array.isArray(split_payment) && split_payment.length > 0) {
-    const splitSum = split_payment.reduce((s, p) => s + Number(p.amount || 0), 0);
-    if (Math.abs(splitSum - Number(total)) > 1) {
-      return res.status(400).json({ message: 'Split payment amounts must sum to total (±₹1 tolerance)' });
-    }
   }
 
   // ── Bill number ─────────────────────────────────────────────────────────────
@@ -107,14 +110,76 @@ const createSale = async (req, res) => {
   try {
     await client.query('BEGIN');
 
+    let empElig = null;
+    let empCalc = null;
+    let effectiveDiscountAmount = Number(discount_amount || 0);
+    let effectiveTotal = Number(total);
+    let empBenefitUserId = null;
+    let empBenefitCardId = null;
+    let empBenefitCode = null;
+    let empDiscountPct = 0;
+    let empDiscountAmt = 0;
+    let discountType = effectiveDiscountAmount > 0 ? 'manual' : null;
+
+    if (employee_verification && employee_verification.employee_id) {
+      if (!hasPerm(req.user, 'employee_benefits.verify_pos') && !hasPerm(req.user, 'erp.manage_pos') && !hasPerm(req.user, 'erp.manage_users')) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ message: 'Cashier lacks permission to apply Employee Privilege Discount' });
+      }
+      empElig = await EmployeePrivilegeService.evaluateEmployeeEligibility(client, parseInt(employee_verification.employee_id, 10), {
+        cardId: employee_verification.card_id ? parseInt(employee_verification.card_id, 10) : null,
+        channel: 'website_pos',
+      });
+      if (!empElig.eligible) {
+        await EmployeePrivilegeService.writePrivilegeAudit(pool, {
+          actorId: req.user?.id,
+          actorName: req.user?.name,
+          employeeId: parseInt(employee_verification.employee_id, 10),
+          action: 'pos_checkout_ineligible_rejected',
+          severity: empElig.securityAlert ? 'security_alert' : 'warning',
+          channel: 'website_pos',
+          details: { reason: empElig.reason, bill_no },
+        });
+        await client.query('ROLLBACK');
+        return res.status(403).json({ message: empElig.reason });
+      }
+      if (empElig.settings.require_cashier_identity_confirmation && !employee_verification.cashier_confirmed_identity) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ message: 'Cashier must confirm cardholder identity match before completing sale' });
+      }
+
+      empCalc = await EmployeePrivilegeService.calculateDiscountForItems(client, empElig, items);
+      if (empCalc.applied && empCalc.discount_amount > 0) {
+        empBenefitUserId = empElig.employee.id;
+        empBenefitCardId = empElig.card?.id || null;
+        empBenefitCode = empElig.employee.employee_code || `EMP-${String(empElig.employee.id).padStart(5, '0')}`;
+        empDiscountPct = empCalc.discount_percent;
+        empDiscountAmt = empCalc.discount_amount;
+        effectiveDiscountAmount = empDiscountAmt;
+        effectiveTotal = Math.max(0, empCalc.final_payable_amount + Number(round_off || 0));
+        discountType = 'employee_privilege';
+      }
+    }
+
+    if (Array.isArray(split_payment) && split_payment.length > 0) {
+      const splitSum = split_payment.reduce((s, p) => s + Number(p.amount || 0), 0);
+      if (Math.abs(splitSum - Number(effectiveTotal)) > 1) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ message: 'Split payment amounts must sum to final total (±₹1 tolerance)' });
+      }
+    }
+
     // 1. Insert into src_erp_sales
     const saleResult = await client.query(
       `INSERT INTO src_erp_sales
          (business_id, store_id, customer_id, cashier_id, bill_no, channel,
           payment_method, split_payment, discount_amount, tax_amount,
-          round_off, total, notes, status, payment_status)
+          round_off, total, notes, status, payment_status,
+          employee_benefit_user_id, employee_benefit_card_id, employee_benefit_code,
+          employee_discount_percent, employee_discount_amount, discount_type)
        VALUES ($1, $2, $3, $4, $5, 'pos',
-               $6, $7, $8, $9, $10, $11, $12, 'completed', 'paid')
+               $6, $7, $8, $9, $10, $11, $12, 'completed', 'paid',
+               $13, $14, $15, $16, $17, $18)
        RETURNING *`,
       [
         business_id,
@@ -124,17 +189,44 @@ const createSale = async (req, res) => {
         bill_no,
         payment_method,
         JSON.stringify(Array.isArray(split_payment) ? split_payment : []),
-        Number(discount_amount),
+        effectiveDiscountAmount,
         0,
         Number(round_off),
-        Number(total),
+        effectiveTotal,
         notes || null,
+        empBenefitUserId,
+        empBenefitCardId,
+        empBenefitCode,
+        empDiscountPct,
+        empDiscountAmt,
+        discountType,
       ]
     );
     const sale = saleResult.rows[0];
 
+    if (empBenefitUserId && empCalc?.applied) {
+      await EmployeePrivilegeService.recordPrivilegeTransaction(client, {
+        employee: empElig.employee,
+        card: empElig.card,
+        posSaleId: sale.id,
+        orderRef: bill_no,
+        purchaseChannel: 'website_pos',
+        calculation: { ...empCalc, final_payable_amount: effectiveTotal },
+        verificationMethod: ['qr', 'barcode', 'manual'].includes(employee_verification.verification_method)
+          ? employee_verification.verification_method
+          : 'manual',
+        cashierUser: req.user,
+        paymentStatus: 'paid',
+        metadata: {
+          verification_ref: employee_verification.verification_ref || null,
+          cashier_confirmed_identity: Boolean(employee_verification.cashier_confirmed_identity),
+        },
+      });
+    }
+
     // 2. Insert sale items + deduct stock + record movements
-    for (const item of items) {
+    for (let itemIdx = 0; itemIdx < items.length; itemIdx++) {
+      const item = items[itemIdx];
       const {
         inventory_item_id,
         title: rawTitle,
@@ -148,11 +240,13 @@ const createSale = async (req, res) => {
 
       const qty = Math.max(1, Number(quantity || 1));
       const resolvedUnitPrice = Number(unit_price ?? price ?? 0);
-      const resolvedDisc = Math.max(0, Number(item_disc || 0));
-      const resolvedLineTotal =
-        line_total != null && !Number.isNaN(Number(line_total))
-          ? Number(line_total)
-          : Math.max(0, resolvedUnitPrice * qty - resolvedDisc);
+      const breakdownLine = empCalc?.items_breakdown?.[itemIdx];
+      const resolvedDisc = breakdownLine ? breakdownLine.discount_amount : Math.max(0, Number(item_disc || 0));
+      const resolvedLineTotal = breakdownLine
+        ? breakdownLine.net_amount
+        : (line_total != null && !Number.isNaN(Number(line_total))
+            ? Number(line_total)
+            : Math.max(0, resolvedUnitPrice * qty - resolvedDisc));
 
       let itemTitle = rawTitle;
       let itemSku = rawSku || null;
@@ -199,7 +293,7 @@ const createSale = async (req, res) => {
       );
 
       if (stockResult.rowCount === 0) {
-        throw new Error(`Insufficient stock for: ${title}`);
+        throw new Error(`Insufficient stock for: ${itemTitle || 'Item'}`);
       }
 
       const balance_after = stockResult.rows[0].current_stock;
@@ -245,7 +339,7 @@ const createSale = async (req, res) => {
       );
       const settings = bizResult.rows[0]?.settings || {};
       const loyaltyRate = parseFloat(settings.loyalty_rate || '1'); // points per ₹100
-      const pointsEarned = Math.floor((Number(total) / 100) * loyaltyRate);
+      const pointsEarned = Math.floor((Number(effectiveTotal) / 100) * loyaltyRate);
 
       // Determine store credit used (if any)
       const storeCreditUsed = Number(req.body.store_credit_used || 0);

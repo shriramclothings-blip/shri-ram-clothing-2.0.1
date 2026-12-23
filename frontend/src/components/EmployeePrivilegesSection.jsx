@@ -1,0 +1,228 @@
+import React, { useEffect, useState } from 'react';
+import { ShieldCheck, QrCode, CreditCard, BadgePercent, Clock, CheckCircle2, AlertTriangle, Copy, ExternalLink } from 'lucide-react';
+import api from '../utils/api';
+import toast from 'react-hot-toast';
+
+export default function EmployeePrivilegesSection({ privilege, onRefresh }) {
+  const [cardPngUrl, setCardPngUrl] = useState('');
+
+  const card = privilege?.active_card;
+  const emp = privilege?.employee || {};
+  const summary = privilege?.summary || {};
+  const txs = privilege?.recent_transactions || [];
+  const pct = Number(privilege?.discount_percent ?? 20);
+
+  useEffect(() => {
+    if (!card?.id) {
+      setCardPngUrl('');
+      return;
+    }
+    let active = true;
+    let url = '';
+    api.get(`/v1/id-cards/${card.id}/png?side=both`, { responseType: 'blob' })
+      .then((res) => {
+        if (!active) return;
+        url = URL.createObjectURL(res.data);
+        setCardPngUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [card?.id]);
+
+  if (!privilege?.is_employee) return null;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* Subtle Exclusive Employee Banner */}
+      <div style={{
+        background: 'linear-gradient(135deg, #112239 0%, #1d3557 100%)',
+        color: '#fff',
+        borderRadius: 16,
+        padding: '22px 24px',
+        border: '1px solid rgba(201,169,110,0.45)',
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 16,
+      }}>
+        <div>
+          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: '#E6D5BE', marginBottom: 4 }}>
+            Your Exclusive Employee Benefit
+          </div>
+          <h2 style={{ fontSize: 20, fontWeight: 800, margin: 0 }}>
+            Enjoy FLAT {pct}% OFF on your purchases.
+          </h2>
+          <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.78)', marginTop: 6 }}>
+            Automatically applied at Website checkout and valid at physical stores via your Employee ID Card QR/Barcode.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{
+            display: 'inline-flex', alignItems: 'center', gap: 6,
+            padding: '8px 14px', borderRadius: 99, fontSize: 12, fontWeight: 700,
+            background: privilege.eligible ? 'rgba(34,197,94,0.18)' : 'rgba(245,158,11,0.22)',
+            color: privilege.eligible ? '#86efac' : '#fde68a',
+            border: `1px solid ${privilege.eligible ? 'rgba(134,239,172,0.5)' : 'rgba(253,230,138,0.5)'}`,
+          }}>
+            {privilege.eligible ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
+            {privilege.eligible ? `Benefit Active (${pct}% OFF)` : (privilege.reason || 'Benefit Unavailable')}
+          </span>
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              style={{
+                padding: '8px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.25)',
+                background: 'rgba(255,255,255,0.08)', color: '#E6D5BE', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+              }}
+            >
+              Refresh
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Employee Details + Savings Summary */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+        <div style={{ background: '#fff', borderRadius: 14, border: '1px solid #e5e7eb', padding: 16 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase' }}>Employee Identity</div>
+          <div style={{ fontSize: 16, fontWeight: 800, color: '#111827', marginTop: 6 }}>{emp.name}</div>
+          <div style={{ fontSize: 12, color: '#4b5563', marginTop: 2 }}>
+            Employee ID: <strong style={{ fontFamily: 'monospace', color: '#112239' }}>{emp.employee_code || `EMP-${emp.id}`}</strong>
+          </div>
+          <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>
+            {emp.designation || emp.role} · {emp.department || 'Staff'} · {emp.branch_name || 'Main Branch'}
+          </div>
+        </div>
+
+        <div style={{ background: '#fff', borderRadius: 14, border: '1px solid #e5e7eb', padding: 16 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase' }}>Account & Benefit Status</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+            <span style={{ padding: '4px 10px', borderRadius: 99, fontSize: 11, fontWeight: 700, background: emp.employment_status === 'active' ? '#dcfce7' : '#fee2e2', color: emp.employment_status === 'active' ? '#166534' : '#991b1b', textTransform: 'uppercase' }}>
+              Account: {emp.employment_status || 'active'}
+            </span>
+            <span style={{ padding: '4px 10px', borderRadius: 99, fontSize: 11, fontWeight: 700, background: privilege.eligible ? '#eff6ff' : '#fef3c7', color: privilege.eligible ? '#1e40af' : '#92400e', textTransform: 'uppercase' }}>
+              Privilege: {privilege.eligible ? `FLAT ${pct}%` : 'PAUSED'}
+            </span>
+          </div>
+          <div style={{ fontSize: 12, color: '#6b7280', marginTop: 8 }}>
+            Orders Today: <strong>{privilege.usage?.orders_today || 0}</strong> · Saved This Month: <strong>₹{Number(privilege.usage?.discount_this_month || 0).toLocaleString('en-IN')}</strong>
+          </div>
+        </div>
+
+        <div style={{ background: '#fff', borderRadius: 14, border: '1px solid #e5e7eb', padding: 16 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase' }}>Lifetime Employee Savings</div>
+          <div style={{ fontSize: 24, fontWeight: 900, color: '#16a34a', marginTop: 4 }}>
+            ₹{Number(summary.total_savings || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+          </div>
+          <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>
+            Across <strong>{summary.total_transactions || 0}</strong> privileged purchase{Number(summary.total_transactions || 0) === 1 ? '' : 's'}
+          </div>
+        </div>
+      </div>
+
+      {/* Employee ID Card QR Code & Barcode */}
+      <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', padding: 20 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <CreditCard size={18} color="#112239" />
+            <h3 style={{ fontSize: 15, fontWeight: 700, color: '#111827', margin: 0 }}>Official Employee ID Card & In-Store Verification</h3>
+          </div>
+          {card && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => { navigator.clipboard?.writeText(card.qr_url); toast.success('QR verification link copied'); }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 10px', borderRadius: 8, border: '1px solid #e5e7eb', background: '#f9fafb', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+              >
+                <Copy size={13} /> Copy QR Link
+              </button>
+              <a
+                href={`/verify/${encodeURIComponent(card.qr_token)}`}
+                target="_blank"
+                rel="noreferrer"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 10px', borderRadius: 8, background: '#112239', color: '#fff', fontSize: 12, fontWeight: 600, textDecoration: 'none' }}
+              >
+                <ExternalLink size={13} /> Verify Card
+              </a>
+            </div>
+          )}
+        </div>
+
+        {card ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'center' }}>
+            {cardPngUrl && (
+              <img
+                src={cardPngUrl}
+                alt={`Employee ID ${card.card_number}`}
+                style={{ maxWidth: 460, width: '100%', borderRadius: 12, border: '1px solid #e5e7eb' }}
+              />
+            )}
+            <div style={{ flex: 1, minWidth: 220, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
+              <div>Card Number: <strong style={{ fontFamily: 'monospace', color: '#112239' }}>{card.card_number}</strong></div>
+              <div>Barcode Value: <strong style={{ fontFamily: 'monospace' }}>{card.barcode_value}</strong></div>
+              <div>Status: <strong style={{ color: card.status === 'active' ? '#16a34a' : '#d97706', textTransform: 'uppercase' }}>{card.status}</strong></div>
+              <div>Valid Until: <strong>{card.expiry_date ? new Date(card.expiry_date).toLocaleDateString('en-GB') : 'Open'}</strong></div>
+              <p style={{ fontSize: 12, color: '#6b7280', marginTop: 4, lineHeight: 1.5 }}>
+                Present this ID Card QR code or Barcode to the cashier at any Shri Ram Clothings store counter to automatically apply your {pct}% employee privilege discount.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div style={{ padding: 20, borderRadius: 12, background: '#f8fafc', border: '1px dashed #cbd5e1', fontSize: 13, color: '#64748b' }}>
+            No physical/digital ID card issued yet. Online checkout automatically applies your Flat {pct}% discount, and an administrator or store POS can issue your scannable CR80 ID card anytime.
+          </div>
+        )}
+      </div>
+
+      {/* Discount Usage History */}
+      <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7eb', padding: 20 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+          <Clock size={17} color="#c9a96e" />
+          <h3 style={{ fontSize: 15, fontWeight: 700, color: '#111827', margin: 0 }}>Discount Usage History</h3>
+        </div>
+        {txs.length === 0 ? (
+          <p style={{ fontSize: 13, color: '#9ca3af', textAlign: 'center', padding: 20 }}>
+            No employee privilege purchases recorded yet. Shop online or at any Shri Ram Clothings store to save {pct}% automatically!
+          </p>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+              <thead>
+                <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e5e7eb', textAlign: 'left', color: '#6b7280' }}>
+                  <th style={{ padding: '8px 10px' }}>Date</th>
+                  <th style={{ padding: '8px 10px' }}>Order / Bill</th>
+                  <th style={{ padding: '8px 10px' }}>Channel</th>
+                  <th style={{ padding: '8px 10px' }}>Subtotal</th>
+                  <th style={{ padding: '8px 10px' }}>Discount Saved</th>
+                  <th style={{ padding: '8px 10px' }}>Net Paid</th>
+                  <th style={{ padding: '8px 10px' }}>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {txs.map((t) => (
+                  <tr key={t.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '9px 10px' }}>{new Date(t.created_at).toLocaleDateString('en-IN')}</td>
+                    <td style={{ padding: '9px 10px', fontFamily: 'monospace', fontWeight: 700 }}>{t.order_ref || t.transaction_ref}</td>
+                    <td style={{ padding: '9px 10px', textTransform: 'uppercase', fontSize: 11 }}>{t.purchase_channel === 'website_pos' ? 'Store POS' : 'Website'}</td>
+                    <td style={{ padding: '9px 10px' }}>₹{Number(t.product_subtotal).toLocaleString('en-IN')}</td>
+                    <td style={{ padding: '9px 10px', fontWeight: 700, color: '#16a34a' }}>
+                      -₹{Number(t.discount_amount).toLocaleString('en-IN')} ({Number(t.discount_percent)}%)
+                    </td>
+                    <td style={{ padding: '9px 10px', fontWeight: 700 }}>₹{Number(t.final_payable_amount).toLocaleString('en-IN')}</td>
+                    <td style={{ padding: '9px 10px', textTransform: 'uppercase', fontSize: 11, fontWeight: 700 }}>{t.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

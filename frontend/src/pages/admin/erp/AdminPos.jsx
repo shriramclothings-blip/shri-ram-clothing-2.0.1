@@ -3,11 +3,12 @@ import {
   Search, X, ShoppingCart, Trash2, Plus, Minus,
   CreditCard, Wallet, Banknote, QrCode, CheckSquare,
   Gift, Building2, ScanLine, Printer, RotateCcw,
-  ChevronDown, ChevronUp, CheckCircle2, Clock, LogIn, LogOut, History, Users,
+  ChevronDown, ChevronUp, CheckCircle2, Clock, LogIn, LogOut, History, Users, BadgePercent,
 } from 'lucide-react';
 import api from '../../../utils/api';
 import toast from 'react-hot-toast';
 import PosEmployeeIdPanel from '../../../components/idcards/PosEmployeeIdPanel';
+import PosEmployeeVerifyModal from '../../../components/idcards/PosEmployeeVerifyModal';
 
 /*  shared input style  */
 const inp = {
@@ -70,6 +71,9 @@ export default function AdminPos() {
   const [showShiftHistory, setShowShiftHistory] = useState(false);
   const [shiftHistory, setShiftHistory]     = useState([]);
   const [posSection, setPosSection]         = useState('billing'); // 'billing' | 'employee_id'
+  const [verifyEmpOpen, setVerifyEmpOpen]   = useState(false);
+  const [verifiedEmp, setVerifiedEmp]       = useState(null);
+  const [empDiscountCalc, setEmpDiscountCalc] = useState(null);
 
   const searchRef   = useRef(null);
   const debounceRef = useRef(null);
@@ -133,17 +137,68 @@ export default function AdminPos() {
 
   useEffect(() => { loadOverview(); }, [loadOverview]);
 
-  /*  search  */
+  /*  search (distinguishes product barcodes from Employee ID QR/Barcodes non-intrusively)  */
   const doSearch = useCallback(async (q) => {
     if (!q || q.length < 1) { setSearchResults([]); setShowDropdown(false); return; }
     setSearching(true);
     try {
       const res = await api.get(`/erp/pos/search?q=${encodeURIComponent(q)}`);
-      setSearchResults(res.data.products || []);
+      const prods = res.data.products || [];
+      setSearchResults(prods);
       setShowDropdown(true);
+
+      // If no product matched and input looks like an Employee ID Card barcode or verify URL, verify automatically!
+      const trimmed = q.trim();
+      if (!prods.length && (/^(SRCL|MGR|ADM|STR|WHS|SEC|VIS|CNT)-[0-9]+$/i.test(trimmed) || trimmed.includes('/verify/'))) {
+        try {
+          const isQr = trimmed.includes('/verify/');
+          const vRes = await api.post('/v1/employee-benefits/verify', {
+            method: isQr ? 'qr' : 'barcode',
+            code: trimmed,
+          });
+          if (vRes.data?.verified) {
+            setVerifiedEmp({
+              employee_id: vRes.data.employee.id,
+              card_id: vRes.data.card?.id || null,
+              verification_method: vRes.data.verification_method,
+              verification_ref: vRes.data.verification_ref,
+              cashier_confirmed_identity: !vRes.data.require_cashier_identity_confirmation,
+              discount_percent: vRes.data.discount_percent,
+              employee: vRes.data.employee,
+              card: vRes.data.card,
+            });
+            setSearch('');
+            setShowDropdown(false);
+            if (vRes.data.require_cashier_identity_confirmation) setVerifyEmpOpen(true);
+            else toast.success(`Employee verified: ${vRes.data.employee.name} (${vRes.data.discount_percent}% OFF)`);
+          }
+        } catch (err) {
+          toast.error(err.response?.data?.message || 'Invalid employee ID card');
+        }
+      }
     } catch { setSearchResults([]); }
     finally { setSearching(false); }
   }, []);
+
+  /*  Auto-recalculate POS Employee Privilege Discount when cart or verified employee changes  */
+  useEffect(() => {
+    if (!verifiedEmp?.employee_id || !cart.length) {
+      setEmpDiscountCalc(null);
+      return;
+    }
+    api.post('/v1/employee-benefits/calculate', {
+      channel: 'website_pos',
+      employee_id: verifiedEmp.employee_id,
+      card_id: verifiedEmp.card_id || null,
+      items: cart.map((i) => ({
+        inventory_item_id: i.inventory_item_id,
+        unit_price: Number(i.unit_price || 0),
+        quantity: Number(i.quantity || 1),
+      })),
+    })
+      .then((res) => setEmpDiscountCalc(res.data?.eligible && res.data?.applied ? res.data : null))
+      .catch(() => setEmpDiscountCalc(null));
+  }, [verifiedEmp?.employee_id, verifiedEmp?.card_id, cart]);
 
   /*  If shift loading, show spinner  */
   if (shiftLoading) {
@@ -309,10 +364,12 @@ export default function AdminPos() {
   );
 
   /*  cart calculations  */
-  const subtotal      = cart.reduce((s, i) => s + i.line_total, 0);
-  const discountTotal = cart.reduce((s, i) => s + (i.discount || 0), 0);
-  const taxTotal      = cart.reduce((s, i) => s + ((i.line_total * (i.gst_rate || 0)) / 100), 0);
-  const grandTotal    = subtotal - discountTotal + taxTotal;
+  const subtotal      = cart.reduce((s, i) => s + (empDiscountCalc?.applied ? Number(i.unit_price || 0) * Number(i.quantity || 1) : i.line_total), 0);
+  const manualDiscSum = cart.reduce((s, i) => s + (i.discount || 0), 0);
+  const empDiscAmt    = empDiscountCalc?.applied ? Number(empDiscountCalc.discount_amount || 0) : 0;
+  const discountTotal = empDiscAmt > 0 ? empDiscAmt : manualDiscSum;
+  const taxTotal      = 0;
+  const grandTotal    = empDiscAmt > 0 ? Math.max(0, subtotal - empDiscAmt) : (subtotal - manualDiscSum);
   const roundOff      = 0;
   const grandFinal    = grandTotal + roundOff;
 
@@ -508,12 +565,21 @@ export default function AdminPos() {
         tax_amount: taxTotal,
         round_off: roundOff,
         total: grandFinal,
+        employee_verification: verifiedEmp ? {
+          employee_id: verifiedEmp.employee_id,
+          card_id: verifiedEmp.card_id || null,
+          verification_method: verifiedEmp.verification_method,
+          verification_ref: verifiedEmp.verification_ref,
+          cashier_confirmed_identity: Boolean(verifiedEmp.cashier_confirmed_identity),
+        } : null,
       });
       /* play success beep */
       try { new Audio('data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAA==').play(); } catch {}
-      const saleData = { ...res.data, items: cart };
+      const saleData = { ...res.data, items: cart, employee_privilege: verifiedEmp, employee_discount_amount: empDiscAmt };
       setCompletedSale(saleData);
       setCart([]);
+      setVerifiedEmp(null);
+      setEmpDiscountCalc(null);
       setAmountEntered('');
       toast.success(`Sale completed: ${res.data.bill_no}`);
       loadOverview();
@@ -625,8 +691,14 @@ export default function AdminPos() {
             </table>
             <div style={{ borderTop: '1.5px solid #e5e7eb', paddingTop: 10, fontSize: 13 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#6b7280', marginBottom: 4 }}>
-                <span>Subtotal</span><span>{fmt(completedSale.items?.reduce((s,i) => s + i.line_total, 0))}</span>
+                <span>Subtotal</span><span>{fmt(completedSale.items?.reduce((s,i) => s + Number(i.unit_price || 0) * Number(i.quantity || 1), 0))}</span>
               </div>
+              {Number(completedSale.sale?.employee_discount_amount || completedSale.employee_discount_amount || 0) > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#16a34a', fontWeight: 700, marginBottom: 4 }}>
+                  <span>Employee Privilege ({completedSale.sale?.employee_discount_percent || 20}%) {completedSale.sale?.employee_benefit_code ? `[${completedSale.sale.employee_benefit_code}]` : ''}</span>
+                  <span>-{fmt(completedSale.sale?.employee_discount_amount || completedSale.employee_discount_amount)}</span>
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: 15, marginTop: 8 }}>
                 <span>Grand Total</span><span style={{ color: '#c9a96e' }}>{fmt(completedSale.sale?.total || completedSale.total)}</span>
               </div>
@@ -705,8 +777,29 @@ export default function AdminPos() {
                       Clear
                     </button>
                   )}
+                  <button
+                    onClick={() => setVerifyEmpOpen(true)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 10, border: 'none', background: verifiedEmp ? '#15803d' : '#112239', color: '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>
+                    <BadgePercent size={14} color="#E6D5BE" />
+                    {verifiedEmp ? `Employee Verified (${verifiedEmp.discount_percent}% OFF)` : 'EMPLOYEE DISCOUNT / VERIFY EMPLOYEE'}
+                  </button>
                 </div>
               </div>
+              {verifiedEmp && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 10, background: '#f0fdf4', border: '1px solid #86efac', fontSize: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    {verifiedEmp.employee?.photo_url && <img src={verifiedEmp.employee.photo_url} alt="" style={{ width: 34, height: 34, borderRadius: 8, objectFit: 'cover' }} />}
+                    <div>
+                      <strong style={{ color: '#14532d' }}>{verifiedEmp.employee?.name}</strong> ({verifiedEmp.employee?.employee_code}) · {verifiedEmp.employee?.department}
+                      <div style={{ fontSize: 11, color: '#166534' }}>Flat {verifiedEmp.discount_percent}% Employee Privilege Discount active</div>
+                    </div>
+                  </div>
+                  <button onClick={() => { setVerifiedEmp(null); setEmpDiscountCalc(null); }} style={{ border: 'none', background: 'none', color: '#dc2626', fontWeight: 700, cursor: 'pointer', fontSize: 11 }}>
+                    Remove
+                  </button>
+                </div>
+              )}
+              <PosEmployeeVerifyModal open={verifyEmpOpen} onClose={() => setVerifyEmpOpen(false)} onVerified={(v) => setVerifiedEmp(v)} />
 
               {showCustomerMenu && (
                 <div style={{ border: '1px solid #e5e7eb', borderRadius: 12, background: '#fff', padding: 12 }}>

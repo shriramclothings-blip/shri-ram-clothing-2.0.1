@@ -88,27 +88,100 @@ const createReturn = async (req, res) => {
   const randPart = String(Math.floor(Math.random() * 10_000)).padStart(4, '0');
   const return_no = `RET-${datePart}-${randPart}`;
 
-  // ── Calculate total ─────────────────────────────────────────────────────────
-  const total_amount = items.reduce(
-    (sum, it) => sum + Number(it.quantity || 0) * Number(it.unit_price || 0),
-    0
-  );
-
+  // ── Validate original sale + compute net discounted refund inside transaction
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
-    // ── 1. Validate original sale belongs to this business ──────────────────
+    // ── 1. Validate & lock original sale ─────────────────────────────────────
     const saleRes = await client.query(
-      `SELECT id, business_id, customer_id, status
+      `SELECT id, business_id, customer_id, status, total, discount_amount,
+              employee_benefit_user_id, employee_discount_amount, employee_discount_percent, discount_type
        FROM src_erp_sales
-       WHERE id = $1 AND business_id = $2`,
+       WHERE id = $1 AND business_id = $2
+       FOR UPDATE`,
       [original_sale_id, business_id]
     );
     if (saleRes.rowCount === 0) {
       throw new Error('Original sale not found in this business');
     }
     const originalSale = saleRes.rows[0];
+    if (originalSale.status === 'returned' || originalSale.status === 'void') {
+      throw Object.assign(new Error('Sale has already been fully returned or voided'), { status: 409 });
+    }
+
+    const saleItemsRes = await client.query(
+      `SELECT id, inventory_item_id, title, quantity, unit_price, discount_amount, line_total
+       FROM src_erp_sale_items WHERE sale_id = $1`,
+      [original_sale_id]
+    );
+    const saleItemMap = new Map(saleItemsRes.rows.map((r) => [Number(r.id), r]));
+    const prevRetRes = await client.query(
+      `SELECT ri.sale_item_id, COALESCE(SUM(ri.quantity), 0)::numeric AS returned_qty
+       FROM src_erp_return_items ri
+       JOIN src_erp_returns r ON r.id = ri.return_id
+       WHERE r.original_sale_id = $1 AND r.status = 'completed'
+       GROUP BY ri.sale_item_id`,
+      [original_sale_id]
+    );
+    const prevRetMap = new Map(prevRetRes.rows.map((r) => [Number(r.sale_item_id), Number(r.returned_qty)]));
+
+    const grossSaleItemsTotal = saleItemsRes.rows.reduce((s, r) => s + Number(r.unit_price || 0) * Number(r.quantity || 1), 0);
+    const saleNetRatio = grossSaleItemsTotal > 0 && Number(originalSale.total || 0) > 0
+      ? Math.min(1, Number(originalSale.total) / grossSaleItemsTotal)
+      : 1;
+
+    let computedTotalRefundPaise = 0;
+    let totalReversedDiscountPaise = 0;
+    const resolvedReturnItems = [];
+
+    for (const item of items) {
+      const qty = Number(item.quantity || 0);
+      if (qty <= 0) throw new Error('Return item quantity must be positive');
+      const matchedSaleItem = item.sale_item_id
+        ? saleItemMap.get(Number(item.sale_item_id))
+        : saleItemsRes.rows.find((si) => Number(si.inventory_item_id) === Number(item.inventory_item_id));
+
+      if (matchedSaleItem) {
+        const soldQty = Number(matchedSaleItem.quantity || 1);
+        const alreadyReturned = prevRetMap.get(Number(matchedSaleItem.id)) || 0;
+        if (alreadyReturned + qty > soldQty) {
+          throw Object.assign(
+            new Error(`Duplicate or excess return for "${matchedSaleItem.title || item.title}": already returned ${alreadyReturned} of ${soldQty}`),
+            { status: 409 }
+          );
+        }
+        // Compute true net paid unit price (never refund raw undiscounted price!)
+        const grossUnit = Number(matchedSaleItem.unit_price || 0);
+        const itemLineTotal = Number(matchedSaleItem.line_total || 0);
+        const netPaidUnit = itemLineTotal > 0 && itemLineTotal < grossUnit * soldQty
+          ? itemLineTotal / soldQty
+          : grossUnit * saleNetRatio;
+
+        const linePaise = Math.round(netPaidUnit * qty * 100);
+        const grossPaise = Math.round(grossUnit * qty * 100);
+        computedTotalRefundPaise += linePaise;
+        totalReversedDiscountPaise += Math.max(0, grossPaise - linePaise);
+        resolvedReturnItems.push({
+          ...item,
+          sale_item_id: matchedSaleItem.id,
+          title: matchedSaleItem.title || item.title,
+          unit_price: Math.round(netPaidUnit * 100) / 100,
+          line_total: linePaise / 100,
+        });
+      } else {
+        const netUnit = Number(item.unit_price || 0) * saleNetRatio;
+        const linePaise = Math.round(netUnit * qty * 100);
+        computedTotalRefundPaise += linePaise;
+        resolvedReturnItems.push({
+          ...item,
+          unit_price: Math.round(netUnit * 100) / 100,
+          line_total: linePaise / 100,
+        });
+      }
+    }
+
+    const total_amount = computedTotalRefundPaise / 100;
 
     // ── 2. Insert src_erp_returns ───────────────────────────────────────────
     const returnRes = await client.query(
@@ -132,11 +205,10 @@ const createReturn = async (req, res) => {
     const return_id = returnRecord.id;
 
     // ── 3. For each return item: insert row, restore stock, record movement ──
-    for (const item of items) {
-      const { sale_item_id, inventory_item_id, quantity, unit_price, title } = item;
+    for (const item of resolvedReturnItems) {
+      const { sale_item_id, inventory_item_id, quantity, unit_price, line_total, title } = item;
       const qty      = Number(quantity  || 0);
       const price    = Number(unit_price || 0);
-      const line_total = qty * price;
 
       // 3a. Insert return item row
       await client.query(
@@ -185,20 +257,21 @@ const createReturn = async (req, res) => {
       );
     }
 
-    // ── 4. Update original sale status if ALL items are being returned ───────
-    const saleItemsRes = await client.query(
-      `SELECT id FROM src_erp_sale_items WHERE sale_id = $1`,
-      [original_sale_id]
-    );
+    // ── 4. Update original sale status & employee benefit transaction ───────
     const allSaleItemIds = saleItemsRes.rows.map((r) => r.id);
-    const returnedSaleItemIds = items
+    const returnedSaleItemIds = resolvedReturnItems
       .map((it) => it.sale_item_id)
       .filter(Boolean)
       .map(Number);
 
     const allReturned =
       allSaleItemIds.length > 0 &&
-      allSaleItemIds.every((sid) => returnedSaleItemIds.includes(sid));
+      allSaleItemIds.every((sid) => {
+        const si = saleItemMap.get(Number(sid));
+        const prior = prevRetMap.get(Number(sid)) || 0;
+        const curr = resolvedReturnItems.filter((it) => Number(it.sale_item_id) === Number(sid)).reduce((s, x) => s + Number(x.quantity), 0);
+        return prior + curr >= Number(si?.quantity || 1);
+      });
 
     if (allReturned) {
       await client.query(
@@ -206,6 +279,18 @@ const createReturn = async (req, res) => {
          WHERE id = $1 AND business_id = $2`,
         [original_sale_id, business_id]
       );
+    }
+
+    if (originalSale.employee_benefit_user_id) {
+      await client.query(
+        `UPDATE src_employee_benefit_transactions SET
+           refunded_amount = LEAST(final_payable_amount, refunded_amount + $1),
+           refunded_discount_reversed = LEAST(discount_amount, refunded_discount_reversed + $2),
+           status = CASE WHEN $3 THEN 'refunded' ELSE 'partially_refunded' END,
+           updated_at = NOW()
+         WHERE pos_sale_id = $4 AND status <> 'cancelled'`,
+        [total_amount, totalReversedDiscountPaise / 100, allReturned, original_sale_id]
+      ).catch(() => {});
     }
 
     // ── 5. Store credit top-up ───────────────────────────────────────────────

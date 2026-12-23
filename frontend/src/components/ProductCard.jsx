@@ -6,7 +6,7 @@ import api from '../utils/api';
 import toast from 'react-hot-toast';
 
 export default function ProductCard({ product }) {
-  const { user, fetchWishlist } = useAuth();
+  const { user, fetchWishlist, employeePrivilege } = useAuth();
   const [wishlisted, setWishlisted] = useState(false);
   const [toggling, setToggling]     = useState(false);
   const [hovered, setHovered]       = useState(false);
@@ -167,6 +167,23 @@ export default function ProductCard({ product }) {
             </span>
           )}
         </div>
+        {employeePrivilege?.eligible && (() => {
+          const baseP = discounted ?? Number(product.price || 0);
+          const empPct = Number(employeePrivilege.discount_percent || 20);
+          const empPrice = Math.round(baseP * (1 - empPct / 100));
+          const empSave = Math.max(0, baseP - empPrice);
+          return baseP > 0 ? (
+            <div style={{
+              marginTop: 6, padding: '4px 8px', borderRadius: 6,
+              background: '#f0fdf4', border: '1px solid #bbf7d0',
+              fontSize: 11, fontWeight: 700, color: '#15803d',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+            }}>
+              <span>Employee {empPct}% OFF: ₹{empPrice.toLocaleString('en-IN')}</span>
+              <span>Save ₹{empSave.toLocaleString('en-IN')}</span>
+            </div>
+          ) : null;
+        })()}
         {swatches.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 8, flexWrap: 'wrap' }}>
             {swatches.slice(0, 6).map((sw) => {

@@ -683,7 +683,16 @@ const generateInvoicePDF = async (orderId) => {
   };
 
   totRow('Taxable / Subtotal', Rs(subtotal));
-  if (discount > 0) totRow('Discount', '- ' + Rs(discount));
+  if (Number(order.employee_discount_amount || 0) > 0 || order.discount_type === 'employee_privilege') {
+    const empPct = Number(order.employee_discount_percent || 20);
+    const empAmt = Number(order.employee_discount_amount || discount);
+    const empRefSuffix = order.employee_benefit_code ? ` (${order.employee_benefit_code})` : '';
+    totRow(`Employee Privilege (${empPct}%)${empRefSuffix}`, '- ' + Rs(empAmt));
+    const remDisc = Math.max(0, discount - empAmt);
+    if (remDisc > 0) totRow('Other Discount', '- ' + Rs(remDisc));
+  } else if (discount > 0) {
+    totRow('Discount', '- ' + Rs(discount));
+  }
   if (taxAmt > 0)   totRow('Applicable Tax', Rs(taxAmt));
   totRow('Shipping Charges', shipping === 0 ? 'FREE' : Rs(shipping));
   totRow('Grand Total', Rs(total), true);

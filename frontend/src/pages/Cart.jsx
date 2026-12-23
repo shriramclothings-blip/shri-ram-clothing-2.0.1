@@ -6,19 +6,37 @@ import api from '../utils/api';
 import toast from 'react-hot-toast';
 
 export default function Cart() {
-  const { fetchCart } = useAuth();
+  const { fetchCart, employeePrivilege } = useAuth();
   const navigate = useNavigate();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [couponCode, setCouponCode] = useState('');
   const [coupon, setCoupon] = useState(null);
   const [couponLoading, setCouponLoading] = useState(false);
+  const [empDiscountInfo, setEmpDiscountInfo] = useState(null);
 
   const fetchItems = async () => {
     try { const res = await api.get('/cart'); setItems(res.data); }
     catch { setItems([]); } finally { setLoading(false); }
   };
   useEffect(() => { fetchItems(); }, []);
+
+  useEffect(() => {
+    if (!employeePrivilege?.eligible || !items.length) {
+      setEmpDiscountInfo(null);
+      return;
+    }
+    const calcPayload = items.map((item) => ({
+      product_id: item.product_id,
+      variant_id: item.variant_id,
+      unit_price: getUnitPrice(item),
+      quantity: item.quantity,
+      discount_percent: item.discount_percent,
+    }));
+    api.post('/v1/employee-benefits/calculate', { items: calcPayload, channel: 'website', coupon_code: coupon?.coupon?.code })
+      .then((res) => setEmpDiscountInfo(res.data?.eligible && res.data?.applied ? res.data : null))
+      .catch(() => setEmpDiscountInfo(null));
+  }, [items, employeePrivilege?.eligible, coupon?.coupon?.code]);
 
   const updateQty = async (id, quantity) => {
     if (quantity < 1) return;
@@ -52,8 +70,10 @@ export default function Cart() {
     if (!item.combo_group_id || !(Number(item.combo_discount_percent) > 0)) return sum;
     return sum + Math.round((getUnitPrice(item) * item.quantity) * (Number(item.combo_discount_percent) / 100));
   }, 0);
-  const couponDiscount = coupon?.discount || 0;
-  const discount = couponDiscount + comboDiscount;
+  const employeeDiscountAmt = empDiscountInfo?.applied ? Number(empDiscountInfo.discount_amount || 0) : 0;
+  const couponBlocked = Boolean(empDiscountInfo?.coupon_blocked);
+  const couponDiscount = couponBlocked ? 0 : (coupon?.discount || 0);
+  const discount = employeeDiscountAmt > 0 ? (employeeDiscountAmt + couponDiscount) : (couponDiscount + comboDiscount);
   const total = Math.max(0, subtotal - discount);
   const shipping = total >= 999 ? 0 : 99;
   const finalTotal = total + shipping;
@@ -144,7 +164,23 @@ export default function Cart() {
 
           {/* Summary */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {/* Coupon */}
+            {/* Exclusive Employee Discount Notice (ONLY for verified employees) */}
+            {employeePrivilege?.eligible && empDiscountInfo?.applied && (
+              <div style={{ background: 'linear-gradient(135deg, #112239 0%, #1d3557 100%)', color: '#fff', borderRadius: 16, padding: 16, border: '1px solid rgba(201,169,110,0.45)' }}>
+                <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#E6D5BE' }}>
+                  Your Exclusive Employee Benefit
+                </div>
+                <div style={{ fontSize: 14, fontWeight: 800, marginTop: 4 }}>
+                  Employee Discount Successfully Applied! ({empDiscountInfo.discount_percent}% OFF)
+                </div>
+                <div style={{ fontSize: 12, color: '#86efac', marginTop: 4, fontWeight: 700 }}>
+                  Saving ₹{employeeDiscountAmt.toLocaleString('en-IN')} automatically — no coupon needed.
+                </div>
+              </div>
+            )}
+
+            {/* Coupon (hidden/disabled when non-stackable employee discount is active) */}
+            {(!empDiscountInfo?.applied || employeePrivilege?.allow_stacking_with_coupons) && (
             <div style={{ background: '#fff', borderRadius: 16, padding: 20, border: '1px solid #f3f4f6' }}>
               <p style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Tag size={14} color="#c9a96e" /> Coupon Code
@@ -167,27 +203,29 @@ export default function Cart() {
                 </div>
               )}
             </div>
+            )}
 
             {/* Order summary */}
             <div style={{ background: '#fff', borderRadius: 16, padding: 20, border: '1px solid #f3f4f6' }}>
               <p style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginBottom: 16 }}>Order Summary</p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#6b7280' }}><span>Subtotal</span><span style={{ fontWeight: 600, color: '#111827' }}>{subtotal}</span></div>
-                {comboDiscount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d' }}><span>Complete Look Savings</span><span style={{ fontWeight: 600 }}>-{comboDiscount}</span></div>}
-                {couponDiscount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', color: '#16a34a' }}><span>Coupon Discount</span><span style={{ fontWeight: 600 }}>-{couponDiscount}</span></div>}
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#6b7280' }}><span>Subtotal</span><span style={{ fontWeight: 600, color: '#111827' }}>₹{subtotal}</span></div>
+                {employeeDiscountAmt > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d', fontWeight: 700 }}><span>Employee Discount ({empDiscountInfo?.discount_percent || 20}%)</span><span>-₹{employeeDiscountAmt}</span></div>}
+                {comboDiscount > 0 && employeeDiscountAmt <= 0 && <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d' }}><span>Complete Look Savings</span><span style={{ fontWeight: 600 }}>-₹{comboDiscount}</span></div>}
+                {couponDiscount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', color: '#16a34a' }}><span>Coupon Discount</span><span style={{ fontWeight: 600 }}>-₹{couponDiscount}</span></div>}
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#6b7280' }}>
                   <span>Shipping</span>
-                  <span style={{ fontWeight: 600, color: shipping === 0 ? '#16a34a' : '#111827' }}>{shipping === 0 ? 'FREE' : `${shipping}`}</span>
+                  <span style={{ fontWeight: 600, color: shipping === 0 ? '#16a34a' : '#111827' }}>{shipping === 0 ? 'FREE' : `₹${shipping}`}</span>
                 </div>
                 {shipping > 0 && <p style={{ fontSize: 11, color: '#c9a96e', background: '#fff7ed', padding: '6px 10px', borderRadius: 8 }}>Add {999 - total} more for free shipping</p>}
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 15, color: '#111827', borderTop: '1px solid #f3f4f6', paddingTop: 12, marginTop: 4 }}>
-                  <span>Total</span><span>{finalTotal}</span>
+                  <span>Total</span><span>₹{finalTotal}</span>
                 </div>
               </div>
               {/* IMPORTANT:
                  Pass "total" as items total (after discount, before shipping).
                  Checkout page will compute shipping again; sending finalTotal would double-charge shipping. */}
-              <button onClick={() => navigate('/checkout', { state: { items, subtotal, discount, total, shipping, finalTotal, coupon_code: coupon?.coupon?.code } })}
+              <button onClick={() => navigate('/checkout', { state: { items, subtotal, discount, total, shipping, finalTotal, coupon_code: couponBlocked ? null : coupon?.coupon?.code, employee_discount: empDiscountInfo } })}
                 className="btn-orange" style={{ width: '100%', padding: '14px', borderRadius: 12, fontSize: 14, marginTop: 16 }}>
                 Proceed to Checkout <ArrowRight size={16} />
               </button>

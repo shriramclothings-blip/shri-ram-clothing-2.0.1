@@ -120,6 +120,7 @@ async function autoMigrate() {
       'add_mobile_releases_and_pricing.sql',
       'add_qr_only_shipping_labels.sql',
       'add_centralized_id_card_system.sql',
+      'add_employee_privilege_program.sql',
     ];
 
     for (const m of MIGRATIONS) {

@@ -262,6 +262,10 @@ app.use('/api/mobile', require('./routes/mobileApp'));
 app.use('/api/v1/employees', require('./routes/v1Employees'));
 app.use('/api/v1/id-cards',  require('./routes/idCards'));
 
+// ── Centralized Employee Privilege Program (Flat 20% Employee Discount)
+app.use('/api/v1/employee-benefits',       require('./routes/employeeBenefits'));
+app.use('/api/v1/admin/employee-benefits', require('./routes/adminEmployeeBenefits'));
+
 // ── Public Order Tracking (no auth — token-based) ────────────────────────────
 const { getPublicTracking } = require('./controllers/orderTrackingController');
 app.get('/api/track/:token', getPublicTracking);

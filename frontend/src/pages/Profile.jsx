@@ -1,10 +1,11 @@
 ﻿import { useState, useEffect } from 'react';
-import { User, MapPin, Lock, Bell, Plus, Pencil, Trash2, Check, Camera, BellOff, BellRing, LayoutDashboard, ExternalLink } from 'lucide-react';
+import { User, MapPin, Lock, Bell, Plus, Pencil, Trash2, Check, Camera, BellOff, BellRing, LayoutDashboard, ExternalLink, BadgePercent } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { useNavigate } from 'react-router-dom';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
+import EmployeePrivilegesSection from '../components/EmployeePrivilegesSection';
 
 const BASE_TABS = [
   { key: 'Profile',       icon: User },
@@ -87,13 +88,15 @@ function PushToggleCard() {
 }
 
 export default function Profile() {
-  const { user, login } = useAuth();
+  const { user, login, employeePrivilege, fetchEmployeePrivilege } = useAuth();
   const navigate = useNavigate();
 
-  // Dynamically build tabs — influencers get a shortcut to their panel
-  const TABS = user?.role === 'influencer'
-    ? [...BASE_TABS, { key: 'Influencer Panel', icon: LayoutDashboard, isLink: true, href: '/influencer/dashboard' }]
-    : BASE_TABS;
+  // Dynamically build tabs — influencers get shortcut; verified employees get EXCLUSIVE EMPLOYEE PRIVILEGES tab (never shown to normal customers)
+  const TABS = [
+    ...BASE_TABS,
+    ...(employeePrivilege?.is_employee ? [{ key: 'Employee Privileges', icon: BadgePercent }] : []),
+    ...(user?.role === 'influencer' ? [{ key: 'Influencer Panel', icon: LayoutDashboard, isLink: true, href: '/influencer/dashboard' }] : []),
+  ];
 
   const [tab, setTab] = useState('Profile');
   const [form, setForm] = useState({ name: user?.name || '', phone: user?.phone || '' });
@@ -235,6 +238,14 @@ export default function Profile() {
             </button>
           ))}
         </div>
+
+        {/*  Employee Privileges Tab (strictly employee accounts only)  */}
+        {tab === 'Employee Privileges' && employeePrivilege?.is_employee && (
+          <EmployeePrivilegesSection
+            privilege={employeePrivilege}
+            onRefresh={() => fetchEmployeePrivilege(user?.role)}
+          />
+        )}
 
         {/*  Profile Tab  */}
         {tab === 'Profile' && (

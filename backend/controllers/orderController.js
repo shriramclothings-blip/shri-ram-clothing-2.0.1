@@ -10,6 +10,7 @@ const { sendOrderConfirmation, sendOrderShipped, sendOrderDelivered, sendOrderCa
 const { getOrCreateTrackingLink, getTrackingUrl } = require('../services/orderTrackingService');
 const { sendInvoiceAutomatically } = require('../services/automaticInvoiceDelivery');
 const { adjustVariantStock, resolveVariantPricing } = require('../services/SizeManagementService');
+const EmployeePrivilegeService = require('../services/EmployeePrivilegeService');
 const realtime = require('../realtime');
 let invalidateCache = null;
 try { invalidateCache = require('../services/cacheService').invalidate; } catch {}
@@ -162,7 +163,40 @@ const createPaytmInitiate = async (req, res) => {
     await client.query('BEGIN');
     const { resolved: authoritativeItems, serverSubtotal } = await resolveAuthoritativeOrderItems(client, items);
     const computedSubtotal = serverSubtotal > 0 ? serverSubtotal : Number(subtotal || 0);
-    const computedDisc = Math.max(0, Number(discount_amount || 0));
+
+    // Server-authoritative Employee Privilege Check (Website checkout)
+    let empElig = null;
+    let empCalc = null;
+    let effectiveCoupon = coupon_code || null;
+    let computedDisc = Math.max(0, Number(discount_amount || 0));
+    let empBenefitUserId = null;
+    let empBenefitCardId = null;
+    let empBenefitCode = null;
+    let empDiscountPct = 0;
+    let empDiscountAmt = 0;
+    let discountType = coupon_code ? 'coupon' : null;
+
+    if (req.user?.id && EmployeePrivilegeService.isVerifiedEmployeeRole(req.user.role)) {
+      empElig = await EmployeePrivilegeService.evaluateEmployeeEligibility(client, req.user.id, { channel: 'website' });
+      if (empElig.eligible) {
+        empCalc = await EmployeePrivilegeService.calculateDiscountForItems(client, empElig, authoritativeItems, { couponCode: coupon_code });
+        if (empCalc.applied && empCalc.discount_amount > 0) {
+          empBenefitUserId = empElig.employee.id;
+          empBenefitCardId = empElig.card?.id || null;
+          empBenefitCode = empElig.employee.employee_code || `EMP-${String(empElig.employee.id).padStart(5, '0')}`;
+          empDiscountPct = empCalc.discount_percent;
+          empDiscountAmt = empCalc.discount_amount;
+          discountType = 'employee_privilege';
+          if (empCalc.coupon_blocked) {
+            effectiveCoupon = null;
+            computedDisc = empDiscountAmt;
+          } else {
+            computedDisc = Math.min(computedSubtotal, empDiscountAmt + (coupon_code ? Number(discount_amount || 0) : 0));
+          }
+        }
+      }
+    }
+
     const computedShip = !!free_delivery_applied ? 0 : Math.max(0, Number(delivery_charge || 0));
     const computedTotal = Math.max(1, computedSubtotal - computedDisc + computedShip);
     const orderId = generateOrderId();
@@ -180,14 +214,16 @@ const createPaytmInitiate = async (req, res) => {
             free_delivery_applied, delivery_charge,
             payment_method, payment_status,
             full_name, mobile, email, address, city, state, pincode, landmark, notes, status,
-            inf_session_token)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+            inf_session_token, employee_benefit_user_id, employee_benefit_card_id, employee_benefit_code,
+            employee_discount_percent, employee_discount_amount, discount_type)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
            RETURNING *`,
-          [tryId, req.user.id, computedSubtotal, computedDisc, computedTotal, coupon_code || null,
+          [tryId, req.user.id, computedSubtotal, computedDisc, computedTotal, effectiveCoupon,
            !!free_delivery_applied, computedShip,
            'paytm', 'pending',
            full_name, mobile, email, address, city, state, pincode, landmark || null, notes || null,
-           'pending', infSessionToken]
+           'pending', infSessionToken, empBenefitUserId, empBenefitCardId, empBenefitCode,
+           empDiscountPct, empDiscountAmt, discountType]
         );
         order = orderResult.rows[0];
         break;
@@ -195,6 +231,19 @@ const createPaytmInitiate = async (req, res) => {
         if (insertErr.code === '23505' && attempt < 4) continue; // unique violation → retry
         throw insertErr;
       }
+    }
+    if (empBenefitUserId && empCalc?.applied) {
+      await EmployeePrivilegeService.recordPrivilegeTransaction(client, {
+        employee: empElig.employee,
+        card: empElig.card,
+        orderId: order.id,
+        orderRef: order.order_id,
+        purchaseChannel: 'website',
+        calculation: { ...empCalc, final_payable_amount: computedTotal },
+        verificationMethod: 'account_login',
+        paymentStatus: 'pending',
+        ipAddress: getIP(req),
+      });
     }
     emitOrderEvent('Order Created', `#${orderId} · ₹${computedTotal} · ${full_name}`, 'info', { orderId, total: computedTotal, email });
     for (const item of authoritativeItems) {
@@ -281,7 +330,40 @@ const placeOrder = async (req, res) => {
     await client.query('BEGIN');
     const { resolved: authoritativeItems, serverSubtotal } = await resolveAuthoritativeOrderItems(client, items);
     const computedSubtotal = serverSubtotal > 0 ? serverSubtotal : Number(subtotal || 0);
-    const computedDisc = Math.max(0, Number(discount_amount || 0));
+
+    // Server-authoritative Employee Privilege Check (Website checkout)
+    let empElig = null;
+    let empCalc = null;
+    let effectiveCoupon = coupon_code || null;
+    let computedDisc = Math.max(0, Number(discount_amount || 0));
+    let empBenefitUserId = null;
+    let empBenefitCardId = null;
+    let empBenefitCode = null;
+    let empDiscountPct = 0;
+    let empDiscountAmt = 0;
+    let discountType = coupon_code ? 'coupon' : null;
+
+    if (req.user?.id && EmployeePrivilegeService.isVerifiedEmployeeRole(req.user.role)) {
+      empElig = await EmployeePrivilegeService.evaluateEmployeeEligibility(client, req.user.id, { channel: 'website' });
+      if (empElig.eligible) {
+        empCalc = await EmployeePrivilegeService.calculateDiscountForItems(client, empElig, authoritativeItems, { couponCode: coupon_code });
+        if (empCalc.applied && empCalc.discount_amount > 0) {
+          empBenefitUserId = empElig.employee.id;
+          empBenefitCardId = empElig.card?.id || null;
+          empBenefitCode = empElig.employee.employee_code || `EMP-${String(empElig.employee.id).padStart(5, '0')}`;
+          empDiscountPct = empCalc.discount_percent;
+          empDiscountAmt = empCalc.discount_amount;
+          discountType = 'employee_privilege';
+          if (empCalc.coupon_blocked) {
+            effectiveCoupon = null;
+            computedDisc = empDiscountAmt;
+          } else {
+            computedDisc = Math.min(computedSubtotal, empDiscountAmt + (coupon_code ? Number(discount_amount || 0) : 0));
+          }
+        }
+      }
+    }
+
     const computedShip = !!free_delivery_applied ? 0 : Math.max(0, Number(delivery_charge || 0));
     const computedTotal = Math.max(0, computedSubtotal - computedDisc + computedShip);
     const orderId = generateOrderId();
@@ -295,14 +377,17 @@ const placeOrder = async (req, res) => {
           `INSERT INTO src_orders (order_id, user_id, subtotal, discount_amount, total, coupon_code,
             free_delivery_applied, delivery_charge,
             payment_method, payment_status,
-            full_name, mobile, email, address, city, state, pincode, landmark, notes, status)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+            full_name, mobile, email, address, city, state, pincode, landmark, notes, status,
+            employee_benefit_user_id, employee_benefit_card_id, employee_benefit_code,
+            employee_discount_percent, employee_discount_amount, discount_type)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
            RETURNING *`,
-          [tryId, req.user.id, computedSubtotal, computedDisc, computedTotal, coupon_code || null,
+          [tryId, req.user.id, computedSubtotal, computedDisc, computedTotal, effectiveCoupon,
            !!free_delivery_applied, computedShip,
            payment_method, payment_method === 'cod' ? 'pending' : 'pending',
            full_name, mobile, email, address, city, state, pincode, landmark || null, notes || null,
-           payment_method === 'cod' ? 'confirmed' : 'pending']
+           payment_method === 'cod' ? 'confirmed' : 'pending',
+           empBenefitUserId, empBenefitCardId, empBenefitCode, empDiscountPct, empDiscountAmt, discountType]
         );
         order = orderResult.rows[0];
         break;
@@ -310,6 +395,19 @@ const placeOrder = async (req, res) => {
         if (insertErr.code === '23505' && attempt < 4) continue; // unique violation → retry
         throw insertErr;
       }
+    }
+    if (empBenefitUserId && empCalc?.applied) {
+      await EmployeePrivilegeService.recordPrivilegeTransaction(client, {
+        employee: empElig.employee,
+        card: empElig.card,
+        orderId: order.id,
+        orderRef: order.order_id,
+        purchaseChannel: 'website',
+        calculation: { ...empCalc, final_payable_amount: computedTotal },
+        verificationMethod: 'account_login',
+        paymentStatus: payment_method === 'cod' ? 'cod_pending' : 'pending',
+        ipAddress: getIP(req),
+      });
     }
 
     // Insert order items and reduce exact variant stock for COD immediately
@@ -545,6 +643,10 @@ const paytmCallback = async (req, res) => {
         if (order.coupon_code) {
           await client.query('UPDATE src_coupons SET used_count=used_count+1 WHERE code=$1', [order.coupon_code]);
         }
+        await client.query(
+          `UPDATE src_employee_benefit_transactions SET payment_status='paid', updated_at=NOW() WHERE order_id=$1`,
+          [order.id]
+        ).catch(() => {});
 
         // Synchronize order into Centralized Shipping & Auto-Print Pipeline
     try {
@@ -685,6 +787,10 @@ const paytmCallback = async (req, res) => {
 
     // Other statuses
     await pool.query('UPDATE src_orders SET payment_status=$1 WHERE id=$2', ['failed', order.id]);
+    await pool.query(
+      `UPDATE src_employee_benefit_transactions SET payment_status='failed', status='cancelled', updated_at=NOW() WHERE order_id=$1`,
+      [order.id]
+    ).catch(() => {});
     require('../services/businessEventService').recordBusinessEvent({
       idempotencyKey: `payment.failed:${order.id}:${req.body?.TXNID || 'paytm'}`,
       eventType: 'payment.failed',
@@ -738,6 +844,14 @@ const validateCoupon = async (req, res) => {
   const { code, cart_total } = req.body;
   if (!code) return res.status(400).json({ message: 'Coupon code required' });
   try {
+    if (req.user?.id && EmployeePrivilegeService.isVerifiedEmployeeRole(req.user.role)) {
+      const empElig = await EmployeePrivilegeService.evaluateEmployeeEligibility(pool, req.user.id, { channel: 'website' });
+      if (empElig.eligible && !empElig.settings?.allow_stacking_with_coupons) {
+        return res.status(400).json({
+          message: `Your Flat ${empElig.discountPercent}% Employee Privilege Discount is already applied and cannot be stacked with coupons.`,
+        });
+      }
+    }
     const result = await pool.query(
       `SELECT * FROM src_coupons WHERE code=UPPER($1) AND is_active=TRUE
        AND (expires_at IS NULL OR expires_at > NOW())

@@ -52,6 +52,7 @@ const AdminReturns             = lazy(() => import('./erp/AdminReturns'));
 const AdminReports             = lazy(() => import('./erp/AdminReports'));
 const AdminEmployees           = lazy(() => import('./erp/AdminEmployees'));
 const AdminIdCardManagement    = lazy(() => import('./AdminIdCardManagement'));
+const AdminEmployeePrivileges  = lazy(() => import('./AdminEmployeePrivileges'));
 const AdminAttendance          = lazy(() => import('./erp/AdminAttendance'));
 const AdminPayroll             = lazy(() => import('./erp/AdminPayroll'));
 const AdminExpenses            = lazy(() => import('./erp/AdminExpenses'));
@@ -161,6 +162,7 @@ function renderSection(section, user, navigate) {
     case 'reports':           return <AdminReports />;
     case 'employees':         return <AdminEmployees />;
     case 'id-cards':          return <AdminIdCardManagement />;
+    case 'employee-privileges':return <AdminEmployeePrivileges />;
     case 'attendance':        return <AdminAttendance />;
     case 'payroll':           return <AdminPayroll />;
     case 'expenses':          return <AdminExpenses />;

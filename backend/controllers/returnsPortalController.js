@@ -159,15 +159,53 @@ const receiveReturn = async (req, res) => {
     await client.query('BEGIN');
     const { received_condition, qc_notes, refund_amount } = req.body;
 
+    const curRes = await client.query(
+      `SELECT rs.*, o.total AS order_total, o.subtotal AS order_subtotal, o.employee_discount_amount, o.employee_benefit_user_id
+       FROM src_return_shipments rs
+       LEFT JOIN src_orders o ON o.id = rs.original_order_id
+       WHERE rs.id = $1 FOR UPDATE`,
+      [req.params.id]
+    );
+    if (!curRes.rows.length) throw new Error('Return not found');
+    const curRet = curRes.rows[0];
+    if (curRet.status === 'received' || curRet.approval_status === 'received') {
+      throw new Error('This return has already been marked received and processed (duplicate refund prevented).');
+    }
+
+    let safeRefundAmount = refund_amount != null && refund_amount !== '' ? Number(refund_amount) : Number(curRet.order_total || 0);
+    if (curRet.original_order_id && curRet.order_total != null) {
+      const priorRes = await client.query(
+        `SELECT COALESCE(SUM(refund_amount), 0)::numeric AS prior_refunds
+         FROM src_return_shipments WHERE original_order_id = $1 AND id <> $2 AND status = 'received'`,
+        [curRet.original_order_id, curRet.id]
+      );
+      const maxRemaining = Math.max(0, Number(curRet.order_total) - Number(priorRes.rows[0]?.prior_refunds || 0));
+      safeRefundAmount = Math.min(Math.max(0, safeRefundAmount), maxRemaining);
+    }
+
     const r = await client.query(`
       UPDATE src_return_shipments SET
         status='received', actual_condition=$1, qc_notes=$2,
         refund_amount=$3, received_at=NOW(), received_by=$4,
         approval_status='received', updated_at=NOW()
       WHERE id=$5 RETURNING *`,
-      [received_condition || null, qc_notes || null, refund_amount || null, req.user.id, req.params.id]);
+      [received_condition || null, qc_notes || null, safeRefundAmount, req.user.id, req.params.id]);
 
-    if (!r.rows.length) throw new Error('Return not found');
+    if (curRet.original_order_id && curRet.employee_benefit_user_id && safeRefundAmount > 0) {
+      const ordTotal = Math.max(1, Number(curRet.order_total || 1));
+      const reversedDisc = Math.round((safeRefundAmount / ordTotal) * Number(curRet.employee_discount_amount || 0) * 100) / 100;
+      const isFull = safeRefundAmount >= Number(curRet.order_total || 0) - 0.5;
+      await client.query(
+        `UPDATE src_employee_benefit_transactions SET
+           refunded_amount = LEAST(final_payable_amount, refunded_amount + $1),
+           refunded_discount_reversed = LEAST(discount_amount, refunded_discount_reversed + $2),
+           status = CASE WHEN $3 THEN 'refunded' ELSE 'partially_refunded' END,
+           updated_at = NOW()
+         WHERE order_id = $4 AND status <> 'cancelled'`,
+        [safeRefundAmount, reversedDisc, isFull, curRet.original_order_id]
+      ).catch(() => {});
+    }
+
     await client.query('COMMIT');
     res.json({ success: true, message: 'Return received', data: r.rows[0] });
   } catch (e) {

@@ -45,6 +45,7 @@ export const ERP_NAV_GROUPS = [
       { key: 'reports', label: 'Reports', icon: 'BarChart3', componentKey: 'reports', permissions: ['erp.view_reports'], description: 'Operational and financial reporting with export-ready views.' },
       { key: 'employees', label: 'Employees', icon: 'BriefcaseBusiness', permissions: ['erp.manage_users'], description: 'Employee master records, assignments, and access mapping.' },
       { key: 'id-cards', label: 'ID Card Management', icon: 'CreditCard', componentKey: 'id-cards', permissions: ['id_cards.view', 'id_cards.manage_employees', 'erp.manage_users'], description: 'Centralized CR80 employee ID cards, drag-and-drop designer, QR/barcode verification & exports.' },
+      { key: 'employee-privileges', label: 'Employee Privileges', icon: 'BadgePercent', componentKey: 'employee-privileges', permissions: ['employee_benefits.manage', 'employee_benefits.view_reports', 'erp.manage_settings'], description: 'Flat 20% employee discount program controls, eligibility, exclusions & savings analytics.' },
       { key: 'attendance', label: 'Attendance', icon: 'CalendarClock', permissions: ['erp.manage_users'], description: 'Attendance capture, shift visibility, and workforce summaries.' },
       { key: 'payroll', label: 'Payroll', icon: 'DollarSign', permissions: ['erp.manage_users'], description: 'Employee payroll, salary processing, and payment tracking.' },
       { key: 'expenses', label: 'Expenses', icon: 'Wallet', permissions: ['erp.manage_finance'], description: 'Expense capture, approvals, and business cost tracking.' },

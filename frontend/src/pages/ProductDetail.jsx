@@ -373,7 +373,7 @@ function RelatedProducts({ categoryId, categoryName, currentProductId, gender })
 export default function ProductDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, fetchCart } = useAuth();
+  const { user, fetchCart, employeePrivilege } = useAuth();
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
   const [selectedVariant, setSelectedVariant] = useState(null);
@@ -710,6 +710,31 @@ export default function ProductDetail() {
                   </>
                 )}
               </div>
+              {employeePrivilege?.eligible && (() => {
+                const empPct = Number(employeePrivilege.discount_percent ?? 20);
+                const empSpecial = Math.round(Number(activeSell || 0) * (1 - empPct / 100));
+                const empSave = Math.max(0, Number(activeSell || 0) - empSpecial);
+                return Number(activeSell) > 0 ? (
+                  <div style={{
+                    marginTop: 10, padding: '10px 14px', borderRadius: 12,
+                    background: 'linear-gradient(135deg, #112239 0%, #1d3557 100%)',
+                    color: '#fff', border: '1px solid rgba(201,169,110,0.45)',
+                    display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+                  }}>
+                    <div>
+                      <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#E6D5BE' }}>
+                        Your Exclusive Employee Benefit ({empPct}% OFF)
+                      </div>
+                      <div style={{ fontSize: 18, fontWeight: 900, marginTop: 2 }}>
+                        Employee Price: ₹{empSpecial.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 10px', borderRadius: 99, background: 'rgba(34,197,94,0.2)', color: '#86efac', border: '1px solid rgba(134,239,172,0.4)' }}>
+                      You Save ₹{empSave.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                ) : null;
+              })()}
             </div>
 
             {product.colour_attributes && (

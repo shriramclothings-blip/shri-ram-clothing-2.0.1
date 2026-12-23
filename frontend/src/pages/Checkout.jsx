@@ -9,7 +9,7 @@ export default function Checkout() {
   const { state } = useLocation();
   const navigate = useNavigate();
   const formRef = useRef(null);
-  const { user } = useAuth();
+  const { user, employeePrivilege } = useAuth();
   const [addresses, setAddresses] = useState([]);
   const [selectedAddr, setSelectedAddr] = useState(null);
   const [showAddrForm, setShowAddrForm] = useState(false);
@@ -17,10 +17,28 @@ export default function Checkout() {
   const [paymentMethod, setPaymentMethod] = useState('cod');
   const [freeDelivery, setFreeDelivery] = useState(null);
   const [paySettings, setPaySettings] = useState(null); // loaded from admin
+  const [empDiscount, setEmpDiscount] = useState(state?.employee_discount || null);
   const [addrForm, setAddrForm] = useState({ full_name: user?.name || '', mobile: user?.phone || '', address: '', city: '', state: '', pincode: '', landmark: '', is_default: false });
 
   useEffect(() => {
     if (!state?.items?.length) { navigate('/cart'); return; }
+    if (employeePrivilege?.eligible) {
+      api.post('/v1/employee-benefits/calculate', {
+        items: buildOrderPayload().map((it) => ({
+          product_id: it.product_id,
+          variant_id: it.variant_id,
+          unit_price: it.price,
+          quantity: it.quantity,
+        })),
+        channel: 'website',
+        coupon_code: state.coupon_code || null,
+      }).then((r) => {
+        if (r.data?.eligible && r.data?.applied) setEmpDiscount(r.data);
+        else setEmpDiscount(null);
+      }).catch(() => {});
+    } else {
+      setEmpDiscount(null);
+    }
     api.get('/users/addresses').then(r => {
       setAddresses(r.data);
       const def = r.data.find(a => a.is_default) || r.data[0];
@@ -56,9 +74,16 @@ export default function Checkout() {
     else setPaymentMethod('cod');
   }, [paySettings]);
 
-  const baseTotal = Number.isFinite(state?.total)
-    ? state.total
-    : Number.isFinite(state?.finalTotal) ? state.finalTotal : 0;
+  const effectiveSubtotal = empDiscount?.applied ? Number(empDiscount.product_subtotal) : Number(state?.subtotal || 0);
+  const effectiveDiscount = empDiscount?.applied
+    ? Number(empDiscount.discount_amount || 0)
+    : Number(state?.discount || 0);
+
+  const baseTotal = empDiscount?.applied
+    ? Math.max(0, effectiveSubtotal - effectiveDiscount)
+    : (Number.isFinite(state?.total)
+        ? state.total
+        : Number.isFinite(state?.finalTotal) ? state.finalTotal : 0);
 
   const isFreeDelivery = alwaysFree || freeDelivery?.eligible || baseTotal >= freeThreshold;
   const shippingCost = isFreeDelivery ? 0 : standardCost;
@@ -97,12 +122,12 @@ export default function Checkout() {
 
     const payload = {
       items: buildOrderPayload(),
-      subtotal: state.subtotal,
-      discount_amount: state.discount,
+      subtotal: effectiveSubtotal,
+      discount_amount: effectiveDiscount,
       total: finalTotal,
       delivery_charge: shippingCost,
       free_delivery_applied: isFreeDelivery,
-      coupon_code: state.coupon_code,
+      coupon_code: empDiscount?.coupon_blocked ? null : state.coupon_code,
       ...selectedAddr,
       email: user.email,
       payment_method: 'cod',
@@ -125,12 +150,12 @@ export default function Checkout() {
     try {
       const payload = {
         items: buildOrderPayload(),
-        subtotal: state.subtotal,
-        discount_amount: state.discount,
+        subtotal: effectiveSubtotal,
+        discount_amount: effectiveDiscount,
         total: finalTotal,
         delivery_charge: shippingCost,
         free_delivery_applied: isFreeDelivery,
-        coupon_code: state.coupon_code,
+        coupon_code: empDiscount?.coupon_blocked ? null : state.coupon_code,
         ...selectedAddr,
         email: user.email,
       };
@@ -353,16 +378,22 @@ export default function Checkout() {
                 })}
               </div>
 
+              {employeePrivilege?.eligible && empDiscount?.applied && (
+                <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 10, padding: '10px 12px', marginBottom: 12, fontSize: 12, color: '#166534' }}>
+                  <strong>Employee Discount Successfully Applied!</strong> ({empDiscount.discount_percent}% OFF · Saving ₹{effectiveDiscount.toLocaleString('en-IN')})
+                </div>
+              )}
+
               <div style={{ borderTop: '1px solid #f3f4f6', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#6b7280' }}>
                   <span>Subtotal</span>
-                  <span style={{ fontWeight: 600, color: '#111827' }}>₹{state.subtotal}</span>
+                  <span style={{ fontWeight: 600, color: '#111827' }}>₹{effectiveSubtotal}</span>
                 </div>
 
-                {state.discount > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#16a34a' }}>
-                    <span>Discount</span>
-                    <span style={{ fontWeight: 600 }}>-₹{state.discount}</span>
+                {effectiveDiscount > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#16a34a', fontWeight: 600 }}>
+                    <span>{empDiscount?.applied ? `Employee Discount (${empDiscount.discount_percent}%)` : 'Discount'}</span>
+                    <span>-₹{effectiveDiscount}</span>
                   </div>
                 )}
 
