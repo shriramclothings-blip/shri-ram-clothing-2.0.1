@@ -2,7 +2,7 @@
   "name": "ADITI AI 5.0 — Full VRM 1.0 Character Library (17 Models)",
   "version": "4.3.0",
   "renderer": "three-vrm-webgl",
-  "defaultModel": "ADITI-avtar.vrm",
+  "defaultModel": "ADITI-1.16.vrm",
   "models": [
     { "id": "ADITI-avtar.vrm",  "name": "ADITI Classic (Default)", "path": "/companion/assets/characters/ADITI-avtar.vrm",  "spec": "VRM 1.0", "springBoneChains": 21 },
     { "id": "ADITI-1.2.vrm",    "name": "ADITI 1.2",               "path": "/companion/assets/characters/ADITI-1.2.vrm",    "spec": "VRM 1.0", "springBoneChains": 23 },

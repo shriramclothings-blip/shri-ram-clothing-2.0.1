@@ -1097,9 +1097,35 @@ httpServer.listen(PORT, '0.0.0.0', () => {
         socket.emit('aditi_event', { type: 'pong', ts: Date.now() });
         return;
       }
+      if (msg.type === 'audio_data' && msg.audio) {
+        const turnId = msg.turn_id;
+        socket.emit('aditi_event', { type: 'status', status: 'thinking', turn_id: turnId });
+        try {
+          const buf = Buffer.from(msg.audio, 'base64');
+          const tr = await aditiService.transcribeAudio(buf, msg.format || 'wav');
+          const heard = (tr.text || '').trim();
+          if (!heard) {
+            socket.emit('aditi_event', { type: 'status', status: 'listening', reason: 'empty', turn_id: turnId });
+            return;
+          }
+          socket.emit('aditi_event', { type: 'transcription', text: heard, turn_id: turnId });
+          const res = await aditiService.chat(heard);
+          socket.emit('aditi_event', { type: 'response', turn_id: turnId, ...res });
+        } catch (err) {
+          console.error('[ADITI WS audio_data] error:', err.message);
+          socket.emit('aditi_event', { type: 'status', status: 'listening', reason: 'error', turn_id: turnId });
+        }
+        return;
+      }
       if (msg.type === 'text' || msg.type === 'chat' || msg.type === 'user_message') {
-        const res = await aditiService.chat(msg.text || msg.message || '');
-        socket.emit('aditi_event', { type: 'response', turn_id: msg.turn_id, ...res });
+        const turnId = msg.turn_id;
+        socket.emit('aditi_event', { type: 'status', status: 'thinking', turn_id: turnId });
+        try {
+          const res = await aditiService.chat(msg.text || msg.message || '');
+          socket.emit('aditi_event', { type: 'response', turn_id: turnId, ...res });
+        } catch (err) {
+          socket.emit('aditi_event', { type: 'status', status: 'listening', reason: 'error', turn_id: turnId });
+        }
         return;
       }
       if (msg.type === 'stop' || msg.type === 'cancel_turn') {

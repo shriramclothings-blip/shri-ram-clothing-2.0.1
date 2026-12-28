@@ -38,7 +38,7 @@ export class VRMLivingEngine {
   constructor(options = {}) {
     this.container = options.container;
     this.modelUrl = options.modelUrl;
-    this.fallbackUrl = options.fallbackUrl || 'http://localhost:8000/companion/assets/characters/ADITI-avtar.vrm';
+    this.fallbackUrl = options.fallbackUrl || '/aditi-assets/characters/ADITI-1.16.vrm';
     this.framing = options.framing || 'full';
     this.isCompanion = Boolean(options.isCompanion);
     this.autoCheshire = options.autoCheshire !== false;

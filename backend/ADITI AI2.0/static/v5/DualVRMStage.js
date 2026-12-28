@@ -11,9 +11,9 @@
  */
 
 import * as THREE from 'three';
-import { GLTFLoader } from '/static/vendor/three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader } from '/aditi-static/vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
-import { classifyWordForBody, getLabanEmotionParams, startWordSyncDriver } from '/static/vrm/SpeechBodySync.js';
+import { classifyWordForBody, getLabanEmotionParams, startWordSyncDriver } from '/aditi-static/vrm/SpeechBodySync.js';
 
 function disposeObject(root) {
   if (!root) return;
@@ -271,7 +271,7 @@ export class DualVRMStage {
     const token = ++actor.loadToken;
     actor.modelFile = modelFile;
     this.onStatus(slot, `Loading ${modelFile}...`);
-    const url = `/companion/assets/characters/${encodeURIComponent(modelFile)}`;
+    const url = `/aditi-assets/characters/${encodeURIComponent(modelFile)}`;
     const loader = new GLTFLoader();
     if (modelFile.toLowerCase().endsWith('.vrm')) {
       loader.register((parser) => new VRMLoaderPlugin(parser));

@@ -33,6 +33,6 @@ export class CompanionLibraryManager {
   getPath(id) {
     const found = this.getById(id);
     if (found) return found.path;
-    return `/companion/assets/characters/${encodeURIComponent(id || 'ADITI-avtar.vrm')}`;
+    return `/aditi-assets/characters/${encodeURIComponent(id || 'ADITI-1.16.vrm')}`;
   }
 }

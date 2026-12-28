@@ -1460,6 +1460,12 @@
       "label": "Analytical (Sharp)",
       "vrmExpression": "neutral",
       "snippet": "Give me a quick database status summary"
+    },
+    {
+      "ts": 1798455199492,
+      "label": "Analytical (Sharp)",
+      "vrmExpression": "neutral",
+      "snippet": "Say hello to Boss in one short sentence and tell me how many"
     }
   ],
   "personality": {

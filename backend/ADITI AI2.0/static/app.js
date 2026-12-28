@@ -582,7 +582,7 @@
       setChk('c-activities', s.behaviour?.randomActivities);
       setChk('c-follow', s.behaviour?.followMouse);
       setVal('c-freq', s.behaviour?.activityFrequency);
-      setVal('c-model', s.animation?.model || localStorage.getItem('aditi_vrm_model') || 'ADITI-avtar.vrm');
+      setVal('c-model', s.animation?.model || localStorage.getItem('aditi_vrm_model') || 'ADITI-1.16.vrm');
       setVal('c-outfit', s.animation?.outfit);
       setVal('c-scale', s.animation?.scale);
       setVal('c-speed', s.animation?.walkSpeed);
@@ -799,7 +799,7 @@
 
   function sanitizeModelFile(modelFile) {
     const base = String(modelFile || '').trim();
-    return SAFE_MODEL_FILE_RE.test(base) && !base.includes('..') ? base : 'ADITI-avtar.vrm';
+    return SAFE_MODEL_FILE_RE.test(base) && !base.includes('..') ? base : 'ADITI-1.16.vrm';
   }
 
   async function syncModelDropdowns() {
@@ -813,14 +813,14 @@
         }
       } catch (_e) {}
       if (!models.length) {
-        const mr = await fetch('/companion/assets/asset_manifest.json');
+        const mr = await fetch('/aditi-assets/asset_manifest.json');
         if (mr.ok) {
           const md = await mr.json();
           if (Array.isArray(md.models)) models = md.models;
         }
       }
       if (!models.length) return;
-      const saved = sanitizeModelFile(localStorage.getItem('aditi_vrm_model') || 'ADITI-avtar.vrm');
+      const saved = sanitizeModelFile(localStorage.getItem('aditi_vrm_model') || 'ADITI-1.16.vrm');
       for (const selId of ['opt-vrm-model', 'c-model']) {
         const sel = document.getElementById(selId);
         if (!sel) continue;
@@ -860,7 +860,7 @@
     const ontop = document.getElementById('opt-ontop');
 
     if (modelSel) {
-      modelSel.value = sanitizeModelFile(localStorage.getItem('aditi_vrm_model') || 'ADITI-avtar.vrm');
+      modelSel.value = sanitizeModelFile(localStorage.getItem('aditi_vrm_model') || 'ADITI-1.16.vrm');
       modelSel.onchange = () => window.selectVRMModel(modelSel.value);
     }
     syncModelDropdowns();

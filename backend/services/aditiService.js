@@ -29,19 +29,11 @@ const MEMORY_FILE = path.join(DATA_DIR, 'aditi5_memory.json');
 const MIND_FILE = path.join(DATA_DIR, 'aditi_human_mind.json');
 const VOICE_FILE = path.join(DATA_DIR, 'aditi_voice_settings.json');
 
-// Optional local fallback for ELEVENLABS_* keys without overriding Render/backend env
-try {
-  const aditiEnvPath = path.join(ADITI_ROOT, '.env');
-  if (fs.existsSync(aditiEnvPath)) {
-    const raw = fs.readFileSync(aditiEnvPath, 'utf8');
-    for (const line of raw.split(/\r?\n/)) {
-      const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
-      if (m && !process.env[m[1]] && m[2]) {
-        process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
-      }
-    }
-  }
-} catch (_) {}
+// Uses ONLY the website's existing backend AI credentials (process.env.GROQ_API_KEY)
+// and flagship model (openai/gpt-oss-120b), matching aiController.js & chatbotController.js.
+const WEBSITE_GROQ_MODEL = 'openai/gpt-oss-120b';
+const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_WHISPER_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
 
 function readJson(filePath, fallback) {
   try {
@@ -131,7 +123,7 @@ const DEFAULT_COMPANIONS_DATA = {
       id: 'companion_b',
       name: 'Aditi',
       role: 'Partner B • Lead AI Assistant',
-      modelFile: 'ADITI-avtar.vrm',
+      modelFile: 'ADITI-1.16.vrm',
       providerProfile: 'groq_fast',
       voice: { engine: 'local', gender: 'female', voiceId: '', pitch: 1.08, rate: 1.0 },
       personality: {
@@ -236,9 +228,9 @@ class AditiService {
     };
     this.usage = { calls: 0, tokens: 0, lastLatencyMs: 0, errors: 0 };
     this.routing = {
-      activeProvider: 'auto',
+      activeProvider: 'groq',
       googleModel: 'gemini-2.5-flash',
-      defaultModel: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+      defaultModel: WEBSITE_GROQ_MODEL,
       autoRoute: true,
     };
 
@@ -347,16 +339,36 @@ class AditiService {
     let orderCount = null;
     let userCount = null;
     let productCount = null;
+    let ordersToday = null;
+    let ordersPending = null;
+    let revenueToday = null;
+    let revenueMonth = null;
+    let lowStockCount = null;
+    let activeSessions = null;
     try {
       const { pool } = require('../config/db');
-      const [o, u, p] = await Promise.all([
-        pool.query('SELECT COUNT(*)::int AS c FROM src_orders').catch(() => null),
+      const [o, u, p, inv, sess] = await Promise.all([
+        pool.query(`SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE DATE(created_at)=CURRENT_DATE)::int AS today,
+          COUNT(*) FILTER (WHERE status='pending')::int AS pending,
+          COALESCE(SUM(total) FILTER (WHERE DATE(created_at)=CURRENT_DATE AND payment_status='paid'),0) AS rev_today,
+          COALESCE(SUM(total) FILTER (WHERE created_at>=DATE_TRUNC('month',NOW()) AND payment_status='paid'),0) AS rev_month
+          FROM src_orders`).catch(() => null),
         pool.query('SELECT COUNT(*)::int AS c FROM src_users').catch(() => null),
         pool.query('SELECT COUNT(*)::int AS c FROM src_products WHERE deleted_at IS NULL').catch(() => null),
+        pool.query("SELECT COUNT(*) FILTER (WHERE current_stock<=reorder_level)::int AS low FROM src_erp_inventory_items WHERE status='active'").catch(() => null),
+        pool.query('SELECT COUNT(*)::int AS c FROM src_login_sessions WHERE is_active=TRUE').catch(() => null),
       ]);
-      orderCount = o?.rows?.[0]?.c ?? null;
+      orderCount = o?.rows?.[0]?.total ?? null;
+      ordersToday = o?.rows?.[0]?.today ?? null;
+      ordersPending = o?.rows?.[0]?.pending ?? null;
+      revenueToday = o?.rows?.[0]?.rev_today != null ? Number(o.rows[0].rev_today).toFixed(2) : null;
+      revenueMonth = o?.rows?.[0]?.rev_month != null ? Number(o.rows[0].rev_month).toFixed(2) : null;
       userCount = u?.rows?.[0]?.c ?? null;
       productCount = p?.rows?.[0]?.c ?? null;
+      lowStockCount = inv?.rows?.[0]?.low ?? null;
+      activeSessions = sess?.rows?.[0]?.c ?? null;
     } catch (_) {}
 
     return {
@@ -376,7 +388,17 @@ class AditiService {
       redisReady,
       schedulerRunning,
       loginBlocked: Boolean(loginBlockState?.isBlocked),
-      counts: { orders: orderCount, users: userCount, products: productCount },
+      counts: {
+        orders: orderCount,
+        ordersToday,
+        ordersPending,
+        revenueToday,
+        revenueMonth,
+        users: userCount,
+        products: productCount,
+        lowStock: lowStockCount,
+        activeSessions,
+      },
       services: {
         cloudinary: !!process.env.CLOUDINARY_CLOUD_NAME,
         resend: !!process.env.RESEND_API_KEY,
@@ -489,25 +511,30 @@ class AditiService {
     writeJson(MIND_FILE, this.mind);
   }
 
-  // ── LLM Call (Groq -> Gemini -> OpenAI -> Local Smart Fallback) ────────────
+  // ── LLM Call — Uses Website's Existing GROQ_API_KEY & openai/gpt-oss-120b ──
   async callLLM(messages, options = {}) {
-    const preferred = options.provider || this.routing.activeProvider || 'auto';
-    const maxTokens = options.maxTokens || 380;
+    const preferred = options.provider || this.routing.activeProvider || 'groq';
+    const maxTokens = options.maxTokens || 512;
     const temperature = options.temperature ?? 0.65;
     const start = Date.now();
 
     const tryGroq = async () => {
       const key = this.getApiKey('groq');
-      if (!key) return null;
-      const model = options.model || process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
-      const fallbackModels = [model, 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-20b'];
+      if (!key || key.startsWith('REPLACE')) return null;
+      const fallbackModels = [
+        options.model || WEBSITE_GROQ_MODEL,
+        'openai/gpt-oss-120b',
+        'openai/gpt-oss-20b',
+        'llama-3.3-70b-versatile',
+        'llama-3.1-8b-instant',
+      ];
       const uniqueModels = [...new Set(fallbackModels.filter(Boolean))];
       for (const m of uniqueModels) {
         try {
           const res = await axios.post(
-            'https://api.groq.com/openai/v1/chat/completions',
-            { model: m, messages, max_tokens: maxTokens, temperature },
-            { headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, timeout: 14000 }
+            GROQ_CHAT_URL,
+            { model: m, messages, max_tokens: maxTokens, temperature, top_p: 0.9, stream: false },
+            { headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, timeout: 20000 }
           );
           const text = res.data?.choices?.[0]?.message?.content?.trim();
           if (text) {
@@ -588,6 +615,38 @@ class AditiService {
       if (out) return out;
     }
     return null;
+  }
+
+  // ── Speech-to-Text via Website's Existing GROQ_API_KEY (Groq Whisper) ──────
+  async transcribeAudio(audioBuffer, format = 'wav') {
+    const key = this.getApiKey('groq');
+    if (!key || key.startsWith('REPLACE')) {
+      return { text: '', error: 'GROQ_API_KEY not configured' };
+    }
+    if (!audioBuffer || audioBuffer.length < 256) {
+      return { text: '', error: 'Audio too short' };
+    }
+    const ext = ['wav', 'webm', 'mp3', 'm4a', 'ogg'].includes(String(format).toLowerCase()) ? String(format).toLowerCase() : 'wav';
+    const mime = ext === 'wav' ? 'audio/wav' : ext === 'webm' ? 'audio/webm' : ext === 'mp3' ? 'audio/mpeg' : ext === 'ogg' ? 'audio/ogg' : 'audio/mp4';
+
+    for (const model of ['whisper-large-v3-turbo', 'whisper-large-v3']) {
+      try {
+        const form = new FormData();
+        form.append('file', new Blob([audioBuffer], { type: mime }), `voice.${ext}`);
+        form.append('model', model);
+        form.append('response_format', 'json');
+        const res = await fetch(GROQ_WHISPER_URL, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${key}` },
+          body: form,
+        });
+        if (!res.ok) continue;
+        const json = await res.json();
+        const text = String(json?.text || '').trim();
+        return { text, model };
+      } catch (_) {}
+    }
+    return { text: '', error: 'Whisper transcription failed' };
   }
 
   _localSmartReply(userText, ctx) {
@@ -676,12 +735,20 @@ class AditiService {
     return {
       reply,
       text: reply,
-      emotion: this.mind.emotion.vrmExpression,
+      emotion: {
+        primary: this.mind.emotion.vrmExpression === 'happy' ? 'joy' : this.mind.emotion.vrmExpression,
+        label: this.mind.emotion.label,
+        vrmExpression: this.mind.emotion.vrmExpression,
+        nuancedFeeling: this.mind.emotion.voiceMood || 'warm',
+        prosody: this.mind.emotion.prosody || { rate: 1.0, pitch: 1.04 },
+      },
       gesture,
       provider,
       latency_ms: latencyMs,
       mind: this.mind,
-      tool_calls: [{ tool: `live_telemetry:${provider}` }],
+      human_mind: this.mind,
+      actions: [{ tool: `website_ai:${provider}` }],
+      tool_calls: [{ tool: `website_ai:${provider}` }],
     };
   }
 

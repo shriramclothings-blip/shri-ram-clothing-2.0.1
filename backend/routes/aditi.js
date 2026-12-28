@@ -95,6 +95,18 @@ function serveAditiHtml(_req, res) {
 </style>
 <script>
 (function () {
+  // Upgrade stale default avatar model & voice engine to website-native defaults
+  try {
+    const curModel = localStorage.getItem('aditi_vrm_model');
+    if (!curModel || curModel === 'ADITI-avtar.vrm') {
+      localStorage.setItem('aditi_vrm_model', 'ADITI-1.16.vrm');
+    }
+    const curTts = localStorage.getItem('aditi_tts_engine');
+    if (!curTts || curTts === 'free_indian') {
+      localStorage.setItem('aditi_tts_engine', 'local');
+    }
+  } catch (_) {}
+
   // Rewrite /api/* and /companion/assets/* transparently
   const origFetch = window.fetch.bind(window);
   window.fetch = function (input, init) {
@@ -236,8 +248,27 @@ router.post('/chat', async (req, res) => {
   }
 });
 
-router.post('/transcribe', (_req, res) => {
-  res.json({ text: '', notice: 'Use browser speech recognition (Mic button) or type your message directly.' });
+const multer = require('multer');
+const uploadAudio = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+
+router.post('/transcribe', uploadAudio.single('file'), async (req, res) => {
+  try {
+    let audioBuf = req.file?.buffer || null;
+    let format = 'wav';
+    if (req.file?.originalname) {
+      const m = /\.([a-z0-9]+)$/i.exec(req.file.originalname);
+      if (m) format = m[1].toLowerCase();
+    }
+    if (!audioBuf && req.body?.audio) {
+      audioBuf = Buffer.from(req.body.audio, 'base64');
+      format = req.body.format || 'wav';
+    }
+    if (!audioBuf) return res.json({ text: '', error: 'No audio received' });
+    const out = await aditi.transcribeAudio(audioBuf, format);
+    res.json(out);
+  } catch (err) {
+    res.status(500).json({ text: '', error: err.message });
+  }
 });
 
 router.post('/tts', async (req, res) => {

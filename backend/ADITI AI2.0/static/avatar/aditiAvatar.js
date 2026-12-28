@@ -3,7 +3,7 @@
  * Full-body auto-fitted VRM 1.0 + MToon outlines + VRMEmotionEngine + 3D raycast body-part touch!
  */
 
-import { VRMLivingEngine } from '/static/vrm/VRMLivingEngine.js';
+import { VRMLivingEngine } from '/aditi-static/vrm/VRMLivingEngine.js';
 
 class AditiVRMAvatar {
   constructor() {
@@ -77,11 +77,13 @@ class AditiVRMAvatar {
     this.container.appendChild(frameBtn);
     this.container.appendChild(outlineBtn);
 
-    const savedModel = localStorage.getItem('aditi_vrm_model') || 'ADITI-avtar.vrm';
+    const savedRaw = localStorage.getItem('aditi_vrm_model');
+    const savedModel = (!savedRaw || savedRaw === 'ADITI-avtar.vrm') ? 'ADITI-1.16.vrm' : savedRaw;
+    localStorage.setItem('aditi_vrm_model', savedModel);
     this.currentModel = savedModel;
     this.engine = new VRMLivingEngine({
       container: this.container,
-      modelUrl: `/companion/assets/characters/${savedModel}`,
+      modelUrl: `/aditi-assets/characters/${encodeURIComponent(savedModel)}`,
       framing: this.framing,
       isCompanion: false,
       autoCheshire: true,
@@ -235,12 +237,12 @@ class AditiVRMAvatar {
   setModel(modelFile) {
     const raw = String(modelFile || '').trim();
     const isSafe = /^[A-Za-z0-9._-]+\.(vrm|glb|gltf|fbx)$/i.test(raw) && !raw.includes('..');
-    const clean = isSafe ? raw : 'ADITI-avtar.vrm';
+    const clean = isSafe ? raw : 'ADITI-1.16.vrm';
     this.currentModel = clean;
     localStorage.setItem('aditi_vrm_model', clean);
     if (!this.engine) return;
     if (this.emotionBadge) this.emotionBadge.innerHTML = '<span class="badge-dot"></span><span>LOADING 0%</span>';
-    this.engine.loadModel(`/companion/assets/characters/${encodeURIComponent(clean)}`);
+    this.engine.loadModel(`/aditi-assets/characters/${encodeURIComponent(clean)}`);
   }
 
   triggerCheshire(id = null) { if (this.engine) this.engine.triggerCheshire(id); }

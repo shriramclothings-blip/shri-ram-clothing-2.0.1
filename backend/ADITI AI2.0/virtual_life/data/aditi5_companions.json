@@ -3,7 +3,7 @@
     {
       "id": "companion_a",
       "name": "Alex",
-      "role": "Partner A \u2022 Witty Thinker",
+      "role": "Partner A • Witty Thinker",
       "modelFile": "MAL-1.1.vrm",
       "providerProfile": "groq_fast",
       "voice": {
@@ -110,7 +110,7 @@
         "Debate big ideas",
         "Make everyday life fun and relaxed"
       ],
-      "energy": 82.0,
+      "energy": 82,
       "currentActivity": "relaxing",
       "emotion": {
         "primary": "relaxation",
@@ -134,7 +134,7 @@
         },
         "intensity": 0.55,
         "trigger": "startup",
-        "duration": 25.0,
+        "duration": 25,
         "context": "calm idle state",
         "transitionSpeed": 0.28,
         "recoveryRate": 0.06,
@@ -150,15 +150,15 @@
     {
       "id": "companion_b",
       "name": "Aditi",
-      "role": "Partner B \u2022 Warm & Playful",
-      "modelFile": "ADITI-avtar.vrm",
+      "role": "Partner B • Warm & Playful",
+      "modelFile": "ADITI-1.16.vrm",
       "providerProfile": "groq_fast",
       "voice": {
         "engine": "local",
         "gender": "female",
         "voiceId": "",
         "pitch": 1.12,
-        "rate": 1.0
+        "rate": 1
       },
       "personality": {
         "confidence": 72,
@@ -257,7 +257,7 @@
         "Stay connected and supportive",
         "Explore creative ideas together"
       ],
-      "energy": 82.0,
+      "energy": 82,
       "currentActivity": "relaxing",
       "emotion": {
         "primary": "relaxation",
@@ -281,7 +281,7 @@
         },
         "intensity": 0.55,
         "trigger": "startup",
-        "duration": 25.0,
+        "duration": 25,
         "context": "calm idle state",
         "transitionSpeed": 0.28,
         "recoveryRate": 0.06,

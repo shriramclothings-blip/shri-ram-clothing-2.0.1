@@ -53,6 +53,6 @@ backend/ADITI AI2.0/dist/
 backend/ADITI AI2.0/build/
 # Keep only 2 lightweight VRM models in git / Render (other models stay local)
 backend/ADITI AI2.0/companion/assets/characters/*.vrm
-!backend/ADITI AI2.0/companion/assets/characters/ADITI-avtar.vrm
+!backend/ADITI AI2.0/companion/assets/characters/ADITI-1.16.vrm
 !backend/ADITI AI2.0/companion/assets/characters/MAL-1.1.vrm
 RENDER_ENV_COPY_PASTE.txt
