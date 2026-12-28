@@ -56,10 +56,10 @@ function serveAditiHtml(_req, res) {
   );
   html = html.replace(/<div class="win-divider"><\/div>[\s\S]*?<\/div>\s*<\/header>/i, '</div>\n    </header>');
 
-  // 6. Replace Electron-only <webview> with a web-safe iframe + handy quick links
+  // 6. Replace Electron-only <webview> with a web-safe iframe (no third-party CSP noise on initial load)
   html = html.replace(
     /<webview[\s\S]*?<\/webview>/i,
-    `<iframe id="inbuilt-browser" class="browser-webview" src="https://en.wikipedia.org/wiki/Special:Search?search=Shri+Ram+Clothings" style="border:0;width:100%;height:100%;background:#0a1220;" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>`
+    `<iframe id="inbuilt-browser" class="browser-webview" src="about:blank" style="border:0;width:100%;height:100%;background:#0a1220;" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>`
   );
 
   // 7. Update Browser bookmarks & labels slightly for web-safe browsing
@@ -87,11 +87,36 @@ function serveAditiHtml(_req, res) {
   const shim = `
 <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
 <style>
-  /* Embedded web mode polish */
+  /* Embedded web mode polish — keep full-body 3D avatar unclipped at all widths */
   html, body { background: #04070d !important; }
   .app-shell { border-radius: 0 !important; }
   #btn-view-companion, #companion-stage { display: none !important; }
   .stage-panel .v5-topbar { flex-wrap: wrap; gap: 8px; }
+  .aditi-avatar-stage {
+    min-height: 380px !important;
+    overflow: hidden !important;
+    position: relative !important;
+  }
+  .aditi-avatar-stage canvas {
+    display: block !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+  }
+  @media (max-width: 1050px) {
+    .workspace {
+      overflow-y: auto !important;
+    }
+    .stage-panel {
+      justify-content: flex-start !important;
+      overflow-y: visible !important;
+      padding-top: 8px !important;
+    }
+    .aditi-avatar-stage {
+      height: 440px !important;
+      flex: 0 0 440px !important;
+      width: 100% !important;
+    }
+  }
 </style>
 <script>
 (function () {
@@ -176,7 +201,7 @@ function serveAditiHtml(_req, res) {
       const bar = document.getElementById('browser-url-input');
       const frame = document.getElementById('inbuilt-browser');
       if (bar) bar.value = targetUrl;
-      if (frame && /^https?:\/\//i.test(targetUrl)) {
+      if (frame && (targetUrl.startsWith('http://') || targetUrl.startsWith('https://'))) {
         try { frame.src = targetUrl; } catch (_) {}
       }
     };
@@ -184,7 +209,7 @@ function serveAditiHtml(_req, res) {
       const bar = document.getElementById('browser-url-input');
       let val = (bar?.value || '').trim();
       if (!val) return;
-      if (!/^https?:\/\//i.test(val)) {
+      if (!val.startsWith('http://') && !val.startsWith('https://')) {
         val = val.includes('.') && !val.includes(' ')
           ? 'https://' + val
           : 'https://www.google.com/search?igu=1&q=' + encodeURIComponent(val);
