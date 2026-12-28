@@ -237,12 +237,13 @@ async function setupOneDb(label, rawUrl) {
 }
 
 // ── Main entry: try all databases, skip quota-exceeded ones ───────────────
+const { getConfiguredDatabaseEntries } = require('./config/dbUrls');
+
 async function autoSetup() {
-  const dbs = [
-    { label: 'DB1', url: process.env.DATABASE_URL_1 },
-    { label: 'DB2', url: process.env.DATABASE_URL_2 },
-    { label: 'DB3', url: process.env.DATABASE_URL_3 },
-  ].filter(d => d.url);
+  const dbs = getConfiguredDatabaseEntries().map((d) => ({
+    label: d.label,
+    url: d.url,
+  }));
 
   if (dbs.length === 0) {
     console.warn('⚠️  No database URLs configured – invoice setup skipped');

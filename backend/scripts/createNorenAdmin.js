@@ -6,10 +6,12 @@ const ADMIN_EMAIL    = 'admin@norenfashion.in';
 const ADMIN_PASSWORD = 'Noren@Admin2024';
 const ADMIN_NAME     = 'NOREN Super Admin';
 
-// Try DB2 first (DB1 has quota issues), then DB3
+// Try DB2 first (DB1 has quota issues), then DB3, DB4, DB5, then DB1
 const DB_URLS = [
   process.env.DATABASE_URL_2,
   process.env.DATABASE_URL_3,
+  process.env.DATABASE_URL_4,
+  process.env.DATABASE_URL_5,
   process.env.DATABASE_URL_1,
 ].filter(Boolean);
 

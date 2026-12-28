@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ADITI 5.0 — Virtual Life &amp; Multi-Agent AI</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500&display=swap" rel="stylesheet" />
+  <link href="https://db.onlinewebfonts.com/c/2bf40ab72ea4897a3fd9b6e48b233a19?family=Garamond" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/avatar/avatarStyles.css" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/v5/v5Styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/static/vendor/three/three.module.js",
+        "@pixiv/three-vrm": "/static/vendor/three-vrm/three-vrm.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="ambient-bg"></div>
+
+  <div class="app-shell">
+    <!-- TOP BAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <img src="/static/logo.png?v=5.5" alt="ADITI AI Logo" />
+          <div class="brand-name">ADITI<span>.AI</span></div>
+          <span class="version-pill">v5.0</span>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <nav class="mode-switcher" aria-label="Workspace View">
+          <button type="button" class="mode-btn active" id="btn-view-avatar" onclick="window.switchViewMode('avatar')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0"/></svg>
+            Avatar
+          </button>
+          <button type="button" class="mode-btn" id="btn-view-core" onclick="window.switchViewMode('core')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8" stroke-dasharray="4 3"/></svg>
+            Core
+          </button>
+          <button type="button" class="mode-btn" id="btn-view-skydive" onclick="window.switchViewMode('skydive')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M9 9l6 3-2.5 1L11 15.5z"/></svg>
+            Skydive
+          </button>
+          <button type="button" class="mode-btn" id="btn-view-companion" onclick="window.switchViewMode('companion')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6z"/></svg>
+            Companion
+          </button>
+          <button type="button" class="mode-btn" id="btn-view-browser" onclick="window.switchViewMode('browser')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+            Browser
+          </button>
+          <button type="button" class="mode-btn" id="btn-view-studio" onclick="window.switchViewMode('studio')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            Studio
+          </button>
+          <button type="button" class="mode-btn" id="btn-view-family" onclick="window.switchViewMode('family')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Family
+          </button>
+          <button type="button" class="mode-btn" id="btn-view-library" onclick="window.switchViewMode('library')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+            Library
+          </button>
+        </nav>
+      </div>
+
+      <div class="topbar-right">
+        <div class="telemetry-strip">
+          <div class="metric-chip"><span class="status-dot"></span><strong id="telemetry-conn">LIVE</strong></div>
+          <div class="metric-chip">CPU <strong id="telemetry-cpu">--%</strong></div>
+          <div class="metric-chip">RAM <strong id="telemetry-ram">--%</strong></div>
+          <div class="metric-chip">PWR <strong id="telemetry-battery">--</strong></div>
+          <div class="metric-chip"><strong id="telemetry-time">--:--</strong></div>
+        </div>
+
+        <button type="button" class="icon-btn" id="btn-compact" onclick="window.toggleCompactMode()" title="Compact Mini Companion">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><rect x="12" y="12" width="7" height="7" rx="1" fill="currentColor"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="btn-settings" onclick="window.toggleSettings(true)" title="Settings">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+
+        <div class="win-divider"></div>
+
+        <button type="button" class="icon-btn" onclick="window.electronAPI && window.electronAPI.minimize()" title="Minimize">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14"/></svg>
+        </button>
+        <button type="button" class="icon-btn" onclick="window.electronAPI && window.electronAPI.maximize()" title="Maximize">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
+        </button>
+        <button type="button" class="icon-btn danger" onclick="window.electronAPI && window.electronAPI.close()" title="Close to Tray">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace" id="workspace">
+      <!-- LEFT PRIMARY STAGE -->
+      <section class="stage-panel">
+        <div class="stage-editorial-title font-garamond" aria-hidden="true">ADITI</div>
+        <!-- 1. Full-Body Anime Avatar View -->
+        <div class="aditi-avatar-stage" id="aditi-avatar-stage"></div>
+
+        <div id="mood-strip" style="display:flex;align-items:center;gap:12px;width:100%;max-width:460px;font-size:10px;font-family:var(--mono);color:#94a3b8;padding:2px 6px;">
+          <span id="mood-label-text" style="color:#00e5ff;min-width:68px;">HAPPY</span>
+          <span style="display:flex;align-items:center;gap:4px;flex:1;">BOND <span style="flex:1;height:5px;border-radius:99px;background:rgba(255,255,255,0.08);overflow:hidden;"><i id="mood-affection-fill" style="display:block;height:100%;width:74%;background:#f472b6;"></i></span></span>
+          <span style="display:flex;align-items:center;gap:4px;flex:1;">MOOD <span style="flex:1;height:5px;border-radius:99px;background:rgba(255,255,255,0.08);overflow:hidden;"><i id="mood-valence-fill" style="display:block;height:100%;width:76%;background:#00e5ff;"></i></span></span>
+          <span style="display:flex;align-items:center;gap:4px;flex:1;">NRG <span style="flex:1;height:5px;border-radius:99px;background:rgba(255,255,255,0.08);overflow:hidden;"><i id="mood-energy-fill" style="display:block;height:100%;width:86%;background:#34d399;"></i></span></span>
+        </div>
+
+        <!-- Live Human Replication Engine HUD (PAD + Plutchik + Anti-Sycophancy Stance + Memory) -->
+        <div class="mind-hud-card" id="human-mind-hud">
+          <div class="mind-hud-top">
+            <span style="display:flex;align-items:center;gap:6px;">
+              <strong id="mind-emotion-pill" style="color:#e2e8f0;font-size:10.5px;">Trust (Hope)</strong>
+              <span id="mind-stance-badge" class="mind-stance-badge">SUPPORT</span>
+            </span>
+            <span style="display:flex;align-items:center;gap:5px;">
+              <button type="button" class="gesture-chip" style="padding:2px 7px;font-size:9.5px;" onclick="window.toggleMindHistory()" title="View emotional mood timeline">History</button>
+              <button type="button" class="gesture-chip" style="padding:2px 7px;font-size:9.5px;" onclick="window.toggleMindMemories()">Memory (<span id="mind-mem-count">0</span>)</button>
+              <button type="button" class="gesture-chip" style="padding:2px 6px;font-size:9.5px;" onclick="window.resetHumanMindMood()" title="Reset mood gently (keeps memories)">Calm</button>
+            </span>
+          </div>
+          <div class="mind-thought" id="mind-inner-thought">"Feeling calm, curious, and present."</div>
+          <div class="mind-metrics-row">
+            <span id="mind-pad-readout">P:+0.30 A:+0.14 D:+0.22</span>
+            <span id="mind-need-readout">NEED:NATURAL</span>
+            <span id="mind-voice-mood">VOICE:CALM</span>
+            <span id="mind-needs-readout">STRESS:16% TRUST:76%</span>
+          </div>
+          <div class="mind-mem-drawer" id="mind-history-drawer">
+            <div style="font-size:9.5px;color:#67e8f9;font-family:var(--mono);margin-bottom:4px;">Emotional History Timeline</div>
+            <div class="mind-mem-list" id="mind-history-list"></div>
+          </div>
+          <div class="mind-mem-drawer" id="mind-mem-drawer">
+            <div class="mind-mem-list" id="mind-mem-list"></div>
+            <form onsubmit="event.preventDefault(); window.teachHumanMindMemory();" style="display:flex;gap:5px;">
+              <input id="mind-mem-input" class="v5-input" style="flex:1;padding:3px 7px;font-size:10px;" placeholder="Teach Aditi a lasting memory (fact, goal, preference)..." />
+              <button type="submit" class="gesture-chip" style="padding:2px 8px;font-size:9.5px;">Remember</button>
+              <button type="button" class="gesture-chip" style="padding:2px 7px;font-size:9.5px;color:#fda4af;" onclick="window.clearAllMindMemories()" title="Clear all memories">Clear</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="gesture-quick-row" id="gesture-quick-row">
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('wave', 3.5)">Wave</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('heart', 3.8)">Heart</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('peace_sign', 3.4)">Peace</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('clapping', 3.5)">Clap</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('cat_paw', 3.4)">Cat Paw</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('bow_greet', 3.4)">Bow</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.triggerCheshire('cheshire_wink')">Wink</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.triggerCheshire('giggle')">Giggle</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.triggerCheshire('hair_flip')">Hair Flip</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.triggerCheshire('cheshire_peek')">Peek</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.triggerCheshire('stretch')">Stretch</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.triggerCheshire('spin_twirl')">Twirl</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('dance', 5.0)">Dance</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('arms_crossed', 4.0)">Pout</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('yawn', 3.8)">Yawn</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('excited_hop', 3.2)">Hop</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('nod_yes', 2.6)">Nod</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('head_shake', 2.6)">No-No</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('sit', 0)">Sit</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('stand', 1.0)">Stand</button>
+          <button type="button" class="gesture-chip" onclick="window.aditiAvatar.setGesture('shrug', 2.8)">Shrug</button>
+        </div>
+
+        <!-- 2. Hologram Core View -->
+        <div class="holo-core-stage hidden-stage" id="hologram-rig">
+          <div class="holo-ring holo-ring-1"></div>
+          <div class="holo-ring holo-ring-2"></div>
+          <div class="holo-ring holo-ring-3"></div>
+          <div class="holo-orb" id="holo-core" onclick="window.toggleListeningOrSpeak()" title="Click to talk or interrupt">
+            <img src="/static/logo-mark.svg?v=5.5" alt="" style="width:52%;height:52%;filter:drop-shadow(0 0 18px rgba(255,255,255,0.42));" />
+          </div>
+        </div>
+
+        <!-- 3. Skydive Live Screen Control + Romeo Virtual Cursor View -->
+        <div class="skydive-stage hidden-stage" id="skydive-stage">
+          <div class="skydive-toolbar">
+            <div class="skydive-actions">
+              <button type="button" class="tool-btn primary" id="btn-live-stream" onclick="window.toggleLiveScreen()">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                <span>Start Live Feed</span>
+              </button>
+              <button type="button" class="tool-btn" onclick="window.runScreenOCR()">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M7 12h10"/></svg>
+                Scan OCR
+              </button>
+              <button type="button" class="tool-btn" onclick="window.testRomeoCursor()">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 3l16 8-7 2-3 7z"/></svg>
+                Test AI Cursor
+              </button>
+              <button type="button" class="tool-btn" onclick="window.clearOverlay()">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+                Clear Overlay
+              </button>
+            </div>
+            <div class="skydive-actions">
+              <label class="tool-btn" style="cursor:pointer;">
+                <input type="checkbox" id="chk-virtual-only" checked style="accent-color:#00e5ff;" />
+                Virtual Cursor Only
+              </label>
+              <button type="button" class="tool-btn danger" onclick="window.emergencyStop()">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+                Stop
+              </button>
+            </div>
+          </div>
+
+          <div class="screen-preview-wrap" id="screen-preview-wrap" title="Click anywhere on the preview to send Aditi's Romeo AI cursor there">
+            <img id="screen-preview-img" class="hidden-stage" alt="Live Desktop Preview" />
+            <div class="screen-placeholder" id="screen-placeholder">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.65"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              <span>Click <strong>Start Live Feed</strong> to stream your desktop.<br/>Click anywhere on the screen preview to send Aditi's Romeo AI cursor.</span>
+            </div>
+          </div>
+
+          <div class="windows-bar" id="windows-bar">
+            <button type="button" class="win-chip" onclick="window.refreshWindows()">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+              Refresh Windows
+            </button>
+          </div>
+        </div>
+
+        <!-- 4. Living Desktop Companion Control & Settings Dashboard -->
+        <div class="companion-dashboard hidden-stage" id="companion-stage">
+          <div class="comp-hero">
+            <div>
+              <div style="font-size:13px;font-weight:700;color:#fff;">Living Desktop Familiar — ADITI 4.0</div>
+              <div id="comp-live-status" style="font-size:11px;color:#94a3b8;font-family:var(--mono);margin-top:2px;">Window awareness &amp; media detection ready</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="tool-btn primary" onclick="window.companionAction('show')">Show Pet</button>
+              <button type="button" class="tool-btn" onclick="window.companionAction('hide')">Hide</button>
+            </div>
+          </div>
+
+          <div class="comp-actions-row">
+            <button type="button" class="quick-chip" onclick="window.companionCmd({action:'walk',target:'mouse_position',emotion:'happy'})">Come Here</button>
+            <button type="button" class="quick-chip" onclick="window.companionCmd({action:'wave',emotion:'happy'})">Wave</button>
+            <button type="button" class="quick-chip" onclick="window.companionCmd({action:'sit',emotion:'relaxed'})">Sit</button>
+            <button type="button" class="quick-chip" onclick="window.companionCmd({action:'coffee',emotion:'relaxed'})">Coffee</button>
+            <button type="button" class="quick-chip" onclick="window.companionCmd({action:'read',emotion:'focused'})">Read Book</button>
+            <button type="button" class="quick-chip" onclick="window.companionCmd({action:'watch',emotion:'excited'})">Watch Video</button>
+            <button type="button" class="quick-chip" onclick="window.companionCmd({action:'dance',emotion:'playful'})">Dance</button>
+            <button type="button" class="quick-chip" onclick="window.companionCmd({action:'jump',emotion:'excited'})">Jump</button>
+            <button type="button" class="quick-chip" onclick="window.companionCmd({action:'sleep',emotion:'sleepy'})">Sleep</button>
+            <button type="button" class="quick-chip" onclick="window.companionCmd({action:'wake_up',emotion:'happy'})">Wake Up</button>
+          </div>
+
+          <div class="comp-grid">
+            <div class="comp-card">
+              <div class="comp-card-title">General</div>
+              <div class="comp-row"><span>Enable Companion</span><label class="switch"><input type="checkbox" id="c-enabled" checked /><span class="switch-slider"></span></label></div>
+              <div class="comp-row"><span>Start with Windows</span><label class="switch"><input type="checkbox" id="c-startup" /><span class="switch-slider"></span></label></div>
+              <div class="comp-row"><span>Always On Top</span><label class="switch"><input type="checkbox" id="c-ontop" checked /><span class="switch-slider"></span></label></div>
+              <div class="comp-row"><span>Taskbar Docking</span><label class="switch"><input type="checkbox" id="c-taskbar" checked /><span class="switch-slider"></span></label></div>
+              <div class="comp-row"><span>Multi-Monitor</span><label class="switch"><input type="checkbox" id="c-multi" checked /><span class="switch-slider"></span></label></div>
+            </div>
+
+            <div class="comp-card">
+              <div class="comp-card-title">Behaviour</div>
+              <div class="comp-row"><span>Independent Movement</span><label class="switch"><input type="checkbox" id="c-roam" checked /><span class="switch-slider"></span></label></div>
+              <div class="comp-row"><span>Random Activities</span><label class="switch"><input type="checkbox" id="c-activities" checked /><span class="switch-slider"></span></label></div>
+              <div class="comp-row"><span>Follow Mouse</span><label class="switch"><input type="checkbox" id="c-follow" /><span class="switch-slider"></span></label></div>
+              <div class="comp-row"><span>Activity Freq</span><input type="range" id="c-freq" min="1" max="10" value="5" style="width:90px;accent-color:#00e5ff;" /></div>
+            </div>
+
+            <div class="comp-card">
+              <div class="comp-card-title">Animation &amp; Model</div>
+              <div class="comp-row"><span>3D Model</span>
+                <select class="setting-select" id="c-model">
+                  <option value="ADITI-avtar.vrm">ADITI Classic</option>
+                  <option value="ADITI-1.2.vrm">ADITI 1.2</option>
+                  <option value="ADITI-1.3.vrm">ADITI 1.3</option>
+                  <option value="ADITI-1.4.vrm">ADITI 1.4</option>
+                  <option value="ADITI-1.5-N.vrm">ADITI 1.5-N</option>
+                  <option value="ADITI-1.6.vrm">ADITI 1.6</option>
+                  <option value="ADITI-1.7.vrm">ADITI 1.7</option>
+                  <option value="ADITI-1.8.vrm">ADITI 1.8</option>
+                  <option value="ADITI-1.9.vrm">ADITI 1.9</option>
+                  <option value="ADITI-1.10-N.vrm">ADITI 1.10-N</option>
+                  <option value="ADITI-1.11.vrm">ADITI 1.11</option>
+                  <option value="ADITI-1.12.vrm">ADITI 1.12</option>
+                  <option value="ADITI-1.13.vrm">ADITI 1.13</option>
+                  <option value="ADITI-1.14.vrm">ADITI 1.14</option>
+                  <option value="ADITI-1.15.vrm">ADITI 1.15</option>
+                  <option value="ADITI-1.16.vrm">ADITI 1.16</option>
+                  <option value="MAL-1.1.vrm">MAL 1.1 (Male)</option>
+                </select>
+              </div>
+              <div class="comp-row"><span>Outfit</span>
+                <select class="setting-select" id="c-outfit">
+                  <option value="angelic_white">Angelic White (Default)</option>
+                  <option value="starlight_lavender">Starlight Lavender</option>
+                  <option value="sakura_white">Sakura White</option>
+                  <option value="sky_pastel">Sky Pastel</option>
+                </select>
+              </div>
+              <div class="comp-row"><span>Character Scale</span><input type="range" id="c-scale" min="0.65" max="1.4" step="0.05" value="1" style="width:90px;accent-color:#00e5ff;" /></div>
+              <div class="comp-row"><span>Walk Speed</span><input type="range" id="c-speed" min="0.5" max="1.8" step="0.1" value="1" style="width:90px;accent-color:#00e5ff;" /></div>
+              <div class="comp-row"><span>3D Scene Props</span>
+                <select class="setting-select" id="c-props">
+                  <option value="none">None (Clean)</option>
+                  <option value="coffee_mug">Coffee Mug</option>
+                  <option value="chair">Chair Only</option>
+                  <option value="table">Table Only</option>
+                  <option value="table_and_chair">Table + Chair + Coffee</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="comp-card">
+              <div class="comp-card-title">Interaction &amp; Privacy</div>
+              <div class="comp-row"><span>Mouse Interactions</span><label class="switch"><input type="checkbox" id="c-mouse" checked /><span class="switch-slider"></span></label></div>
+              <div class="comp-row"><span>Media Awareness (GSMTC)</span><label class="switch"><input type="checkbox" id="c-media" checked /><span class="switch-slider"></span></label></div>
+              <div class="comp-row"><span>Window Awareness</span><label class="switch"><input type="checkbox" id="c-winaware" checked /><span class="switch-slider"></span></label></div>
+              <div class="comp-row"><span>Browser Bridge (YT)</span><label class="switch"><input type="checkbox" id="c-bridge" checked /><span class="switch-slider"></span></label></div>
+              <div class="comp-row"><span>Webcam Gestures (Local)</span><label class="switch"><input type="checkbox" id="c-webcam" /><span class="switch-slider"></span></label></div>
+            </div>
+
+            <div class="comp-card">
+              <div class="comp-card-title">Performance</div>
+              <div class="comp-row"><span>Low-Power Mode</span><label class="switch"><input type="checkbox" id="c-lowpower" /><span class="switch-slider"></span></label></div>
+              <div class="comp-row"><span>Frame Rate</span>
+                <select class="setting-select" id="c-fps">
+                  <option value="15">15 FPS</option>
+                  <option value="24">24 FPS</option>
+                  <option value="30" selected>30 FPS</option>
+                  <option value="60">60 FPS</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. Inbuilt Browser (YouTube, Spotify Web & General Browsing) -->
+        <div class="browser-stage hidden-stage" id="browser-stage">
+          <div class="browser-toolbar">
+            <div class="browser-nav-btns">
+              <button type="button" class="icon-btn" onclick="window.browserBack()" title="Back">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg>
+              </button>
+              <button type="button" class="icon-btn" onclick="window.browserForward()" title="Forward">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18l6-6-6-6"/></svg>
+              </button>
+              <button type="button" class="icon-btn" onclick="window.browserReload()" title="Reload">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+              </button>
+              <button type="button" class="icon-btn" onclick="window.openInBrowser('https://www.youtube.com', false)" title="Home (YouTube)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+              </button>
+            </div>
+
+            <form class="browser-url-form" onsubmit="event.preventDefault(); window.browserGoFromBar();">
+              <span class="browser-status-dot" id="browser-status-dot"></span>
+              <input type="text" class="browser-url-input" id="browser-url-input" placeholder="Search Google or enter URL (e.g. youtube.com, open.spotify.com)..." autocomplete="off" />
+            </form>
+
+            <div class="browser-nav-btns">
+              <button type="button" class="icon-btn" id="btn-browser-mute" onclick="window.browserToggleMute()" title="Mute / Unmute Tab">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14"/></svg>
+              </button>
+              <button type="button" class="icon-btn" onclick="window.browserPopOut()" title="Open in External Browser">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="browser-bookmarks">
+            <button type="button" class="quick-chip" onclick="window.openInBrowser('https://www.youtube.com', false)">YouTube</button>
+            <button type="button" class="quick-chip" onclick="window.openInBrowser('https://music.youtube.com', false)">YT Music</button>
+            <button type="button" class="quick-chip" onclick="window.openInBrowser('https://open.spotify.com', false)">Spotify Web</button>
+            <button type="button" class="quick-chip" onclick="window.openInBrowser('https://www.google.com', false)">Google</button>
+            <button type="button" class="quick-chip" onclick="window.openInBrowser('https://github.com', false)">GitHub</button>
+            <button type="button" class="quick-chip" onclick="window.openInBrowser('https://www.reddit.com', false)">Reddit</button>
+          </div>
+
+          <div class="browser-frame-wrap" id="browser-frame-wrap">
+            <webview
+              id="inbuilt-browser"
+              class="browser-webview"
+              src="https://www.youtube.com"
+              partition="persist:aditi-browser"
+              allowpopups
+              webpreferences="contextIsolation=yes"
+            ></webview>
+          </div>
+        </div>
+
+        <!-- 6. ADITI 5.0 Multi-Agent Conversation Studio (Mode B) -->
+        <div class="v5-stage hidden-stage" id="studio-stage">
+          <div class="v5-topbar">
+            <div>
+              <div class="v5-title">Conversation Studio <span class="v5-tag">MODE B</span></div>
+              <div class="v5-subtitle" id="v5-conv-status">Status: IDLE • Independent AI Brains Ready</div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span class="v5-tag" id="v5-usage-pill">Calls: 0 • Tokens: 0</span>
+              <button type="button" class="tool-btn primary" onclick="window.v5Studio.startConversation()">Start</button>
+              <button type="button" class="tool-btn" onclick="window.v5Studio.pauseConversation()">Pause</button>
+              <button type="button" class="tool-btn" onclick="window.v5Studio.resumeConversation()">Resume</button>
+              <button type="button" class="tool-btn danger" onclick="window.v5Studio.stopConversation()">Stop</button>
+            </div>
+          </div>
+
+          <div class="v5-dual-viewport">
+            <div id="v5-studio-viewport" style="width:100%;height:100%;"></div>
+            <div class="v5-hud-badge left" id="v5-studio-badge-a">Alex • Ready</div>
+            <div class="v5-hud-badge right" id="v5-studio-badge-b">Aditi • Ready</div>
+            <div class="v5-subtitle-bar" id="v5-studio-subtitle"></div>
+          </div>
+
+          <div class="v5-grid-2">
+            <div class="v5-card">
+              <div class="v5-card-title">Companion A Config</div>
+              <div class="v5-row"><span>Name</span><input id="v5-a-name" class="v5-input" style="width:150px;" value="Alex" /></div>
+              <div class="v5-row"><span>3D Model</span><select id="v5-a-model" class="v5-select" style="width:150px;"></select></div>
+              <div class="v5-row"><span>AI Brain</span><select id="v5-a-provider" class="v5-select" style="width:150px;"></select></div>
+              <div class="v5-row"><span>Voice</span><select id="v5-a-gender" class="v5-select" style="width:150px;"><option value="male">Male Voice</option><option value="female">Female Voice</option></select></div>
+            </div>
+            <div class="v5-card">
+              <div class="v5-card-title">Companion B Config</div>
+              <div class="v5-row"><span>Name</span><input id="v5-b-name" class="v5-input" style="width:150px;" value="Aditi" /></div>
+              <div class="v5-row"><span>3D Model</span><select id="v5-b-model" class="v5-select" style="width:150px;"></select></div>
+              <div class="v5-row"><span>AI Brain</span><select id="v5-b-provider" class="v5-select" style="width:150px;"></select></div>
+              <div class="v5-row"><span>Voice</span><select id="v5-b-gender" class="v5-select" style="width:150px;"><option value="female">Female Voice</option><option value="male">Male Voice</option></select></div>
+            </div>
+          </div>
+
+          <div class="v5-card">
+            <div class="v5-card-title">Conversation Controls &amp; Live Dialogue</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input id="v5-conv-topic" class="v5-input" style="flex:1;min-width:200px;" value="Human intelligence and artificial intelligence" placeholder="Enter topic..." />
+              <select id="v5-conv-style" class="v5-select">
+                <option value="friendly">Friendly</option>
+                <option value="deep_philosophical">Deep Philosophical</option>
+                <option value="playful_banter">Playful Banter</option>
+                <option value="debate">Respectful Debate</option>
+                <option value="romantic">Romantic</option>
+                <option value="everyday_family">Everyday Family</option>
+                <option value="humorous">Humorous</option>
+              </select>
+              <select id="v5-conv-turns" class="v5-select">
+                <option value="4">4 Turns</option>
+                <option value="8" selected>8 Turns</option>
+                <option value="12">12 Turns</option>
+                <option value="20">20 Turns</option>
+              </select>
+            </div>
+            <div class="v5-transcript" id="v5-studio-transcript"></div>
+            <form onsubmit="event.preventDefault(); window.v5Studio.joinConversation();" style="display:flex;gap:6px;">
+              <input id="v5-join-input" class="v5-input" style="flex:1;" placeholder="Interrupt or join the conversation yourself..." />
+              <button type="submit" class="tool-btn primary">Join</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- 7. ADITI 5.0 Virtual Family Mode Dashboard (Mode C) -->
+        <div class="v5-stage hidden-stage" id="family-stage">
+          <div class="v5-topbar">
+            <div>
+              <div class="v5-title">Virtual Family Mode <span class="v5-tag">MODE C</span></div>
+              <div class="v5-subtitle">Goal-based independent decisions • Simulated relationship • Private &amp; shared memory</div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <label class="tool-btn" style="cursor:pointer;"><input type="checkbox" onchange="window.v5Studio.toggleDualDesktopCompanion(this.checked)" style="accent-color:#00e5ff;" /> Dual Desktop Pets</label>
+              <label class="tool-btn" style="cursor:pointer;"><input type="checkbox" onchange="window.v5Studio.toggleAutoFamily(this.checked)" style="accent-color:#00e5ff;" /> Auto-Life</label>
+              <button type="button" class="tool-btn primary" onclick="window.v5Studio.nextFamilyMoment()">Next Life Moment</button>
+              <button type="button" class="tool-btn" onclick="window.v5Studio.resetFamily()">Reset</button>
+              <button type="button" class="tool-btn danger" onclick="window.v5Studio.emergencyStopAll()">Emergency Stop</button>
+            </div>
+          </div>
+
+          <div class="v5-dual-viewport">
+            <div id="v5-family-viewport" style="width:100%;height:100%;"></div>
+            <div class="v5-hud-badge left" id="v5-family-badge-a">Alex</div>
+            <div class="v5-hud-badge right" id="v5-family-badge-b">Aditi</div>
+            <div class="v5-subtitle-bar" id="v5-family-subtitle"></div>
+          </div>
+
+          <div class="v5-grid-2">
+            <div class="v5-card">
+              <div class="v5-card-title">
+                <span>Relationship Intelligence</span>
+                <select id="v5-rel-preset" class="v5-select" style="font-size:10px;padding:3px 6px;" onchange="window.v5Studio.setRelationshipPreset(this.value)"></select>
+              </div>
+              <div id="v5-rel-meters" style="display:flex;flex-direction:column;gap:6px;"></div>
+            </div>
+            <div class="v5-card">
+              <div class="v5-card-title">Independent Life Decisions</div>
+              <div class="v5-log-list" id="v5-family-log"></div>
+            </div>
+          </div>
+
+          <div class="v5-card">
+            <div class="v5-card-title">
+              <span>Memory Engine (3 Isolated Layers)</span>
+              <select id="v5-mem-layer" class="v5-select" style="font-size:10px;padding:3px 6px;">
+                <option value="shared">Shared Memory</option>
+                <option value="individual">Private Individual Memory</option>
+                <option value="session">Session Memory</option>
+              </select>
+            </div>
+            <div class="v5-log-list" id="v5-memory-list"></div>
+            <form onsubmit="event.preventDefault(); window.v5Studio.addMemoryFromUI();" style="display:flex;gap:6px;">
+              <input id="v5-mem-input" class="v5-input" style="flex:1;" placeholder="Add a curated memory entry..." />
+              <button type="submit" class="tool-btn">Save Memory</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- 8. ADITI 5.0 Companion Library, Personality & Consent Dashboard -->
+        <div class="v5-stage hidden-stage" id="library-stage">
+          <div class="v5-topbar">
+            <div>
+              <div class="v5-title">Companion Library &amp; Human Behaviour Profiles <span class="v5-tag">15+ MODELS</span></div>
+              <div class="v5-subtitle">Lazy-loaded VRM/GLB assets • 17-trait personality • 12-region consent boundaries</div>
+            </div>
+            <select id="v5-edit-target" class="v5-select">
+              <option value="companion_b">Editing: Aditi (Companion B)</option>
+              <option value="companion_a">Editing: Alex (Companion A)</option>
+            </select>
+          </div>
+
+          <div class="v5-grid-2">
+            <div class="v5-card">
+              <div class="v5-card-title">3D Preview (Click body regions to test Consent!)</div>
+              <div class="v5-preview-box" id="v5-library-preview"></div>
+            </div>
+            <div class="v5-card">
+              <div class="v5-card-title">Consent &amp; Personal Boundaries (12 Regions)</div>
+              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;" id="v5-boundary-grid"></div>
+            </div>
+          </div>
+
+          <div class="v5-card">
+            <div class="v5-card-title">Personality Editor (15 Numeric Sliders)</div>
+            <div class="v5-sliders-grid" id="v5-personality-sliders"></div>
+          </div>
+
+          <div class="v5-card">
+            <div class="v5-card-title">Discovered 3D Models (On-Demand Loading)</div>
+            <div class="v5-grid-3" id="v5-library-grid"></div>
+          </div>
+        </div>
+
+        <!-- Shared Live Audio Status & Waveform -->
+        <div class="live-status-row" id="live-status-row">
+          <div class="status-pill listening" id="hud-status-pill">
+            <span class="dot" id="hud-status-dot"></span>
+            <span id="hud-status-text">INITIALIZING</span>
+          </div>
+          <button type="button" class="stop-pill" id="btn-stop-pill" onclick="window.emergencyStop()">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+            STOP / ESC
+          </button>
+        </div>
+
+        <div class="waveform-row" id="waveform-box"></div>
+      </section>
+
+      <!-- RIGHT CONVERSATION & QUICK ACTIONS PANEL -->
+      <aside class="chat-panel">
+        <div class="panel-header">
+          <span>Conversation Stream</span>
+          <div class="panel-header-actions">
+            <span id="latency-badge" style="color:#00e5ff;font-family:var(--mono);font-size:10px;"></span>
+            <button type="button" class="icon-btn" style="width:24px;height:24px;" onclick="window.resetConversation()" title="Clear Conversation">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="transcript-feed" id="transcript-box">
+          <div class="msg aditi">
+            <div class="msg-meta"><strong>ADITI</strong><span>v4.0 READY</span></div>
+            <div>Standing by, Boss. Continuous listening is tuned with adaptive noise filtering — ask about the weather, read your screen, or control your desktop anytime.</div>
+          </div>
+        </div>
+
+        <div class="quick-grid">
+          <button type="button" class="quick-chip" onclick="window.sendQuickCommand('How is the weather today?')">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+            Weather
+          </button>
+          <button type="button" class="quick-chip" onclick="window.sendQuickCommand('Read what is on my screen right now')">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M7 12h10"/></svg>
+            Read Screen
+          </button>
+          <button type="button" class="quick-chip" onclick="window.sendQuickCommand('Play relaxing lo-fi music on YouTube')">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            Play Music
+          </button>
+          <button type="button" class="quick-chip" onclick="window.sendQuickCommand('Give me a system status report')">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
+            System
+          </button>
+          <button type="button" class="quick-chip" onclick="window.sendQuickCommand('Take a screenshot')">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            Screenshot
+          </button>
+          <button type="button" class="quick-chip" onclick="window.sendQuickCommand('List my open windows')">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>
+            Windows
+          </button>
+          <button type="button" class="quick-chip" onclick="window.sendQuickCommand('Open VS Code')">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            VS Code
+          </button>
+          <button type="button" class="quick-chip" onclick="window.sendQuickCommand('Open Spotify')">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 15c2.5-1 5.5-1 8 0M7.5 11.8c3-1.2 6-1.2 9 0M7 8.8c3.3-1.3 6.7-1.3 10 0"/></svg>
+            Spotify
+          </button>
+        </div>
+      </aside>
+    </main>
+
+    <!-- BOTTOM COMMAND CONSOLE -->
+    <form class="command-dock" onsubmit="event.preventDefault(); window.sendManualMessage();">
+      <button type="button" class="mic-btn" id="hud-mic-btn" onclick="window.toggleListeningOrSpeak()" title="Toggle Continuous Mic / Push-to-Talk">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <rect x="9" y="2" width="6" height="11" rx="3"/>
+          <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/>
+        </svg>
+      </button>
+
+      <div class="mic-meter-wrap" title="Live Speech Input Level">
+        <span class="mic-meter-label" id="mic-meter-label">MIC</span>
+        <div class="mic-meter-track"><div class="mic-meter-fill" id="meter-bar-fill"></div></div>
+      </div>
+
+      <input type="text" class="command-input" id="hud-text-input" placeholder="Speak naturally or type any command... (e.g. 'How is the weather today?', 'Click Settings', 'Open Chrome')" autocomplete="off" />
+
+      <button type="submit" class="send-btn liquid-glass">
+        <span>Send</span>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.0"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+      </button>
+    </form>
+  </div>
+
+  <!-- SETTINGS DRAWER -->
+  <div class="settings-backdrop" id="settings-backdrop" onclick="window.toggleSettings(false)"></div>
+  <aside class="settings-drawer" id="settings-drawer">
+    <div class="drawer-head">
+      <h3>ADITI AI 4.0 Settings</h3>
+      <button type="button" class="icon-btn" onclick="window.toggleSettings(false)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-label">Your Name &amp; Companion Persona</div>
+      <div class="setting-row">
+        <span>Your Name</span>
+        <input type="text" class="v5-input" id="opt-user-name" style="width:140px;" value="Boss" placeholder="e.g. Mayur, Om, Alex" />
+      </div>
+      <div class="setting-row">
+        <span>Companion Voice / Gender</span>
+        <select class="setting-select" id="opt-gender">
+          <option value="female">Female (Aditi)</option>
+          <option value="male">Male (Aarav)</option>
+        </select>
+      </div>
+      <div style="font-size:10px;color:#64748b;">Tip: Just say "call me Mayur" anytime to update automatically!</div>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-label">3D Props &amp; Furniture</div>
+      <div class="setting-row">
+        <span>Scene Preset</span>
+        <select class="setting-select" id="opt-props">
+          <option value="none">None (Clean)</option>
+          <option value="coffee_mug">Coffee Mug</option>
+          <option value="chair">Chair Only</option>
+          <option value="table">Table Only</option>
+          <option value="table_and_chair">Table + Chair + Coffee</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <span>Show Steaming Coffee Mug</span>
+        <label class="switch"><input type="checkbox" id="opt-coffee-mug" /><span class="switch-slider"></span></label>
+      </div>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-label">AI Provider &amp; API Key Manager</div>
+      <div class="setting-row">
+        <span>Active AI Provider</span>
+        <select class="setting-select" id="opt-active-provider" style="max-width:165px;">
+          <option value="auto">Auto (Smart Fallback)</option>
+          <option value="google">Google Gemini</option>
+          <option value="groq">Groq</option>
+          <option value="openai">OpenAI Compatible</option>
+          <option value="local_sim">Offline Local Sim</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <span>Google Gemini Model</span>
+        <select class="setting-select" id="opt-google-model" style="max-width:165px;">
+          <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite (Live)</option>
+          <option value="gemini-4-hydrogen">gemini-4-hydrogen (Live)</option>
+          <option value="gemini-3.5-flash">gemini-3.5-flash (Busy/Retry)</option>
+          <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+        </select>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px;border-top:1px solid rgba(255,255,255,0.08);padding-top:6px;">
+        <div style="font-size:10px;color:#94a3b8;font-family:var(--mono);">Saved Keys (masked — never exposed):</div>
+        <div id="vault-keys-list" style="display:flex;flex-direction:column;gap:4px;max-height:115px;overflow-y:auto;"></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px;border-top:1px solid rgba(255,255,255,0.08);padding-top:6px;">
+        <div style="display:flex;gap:5px;">
+          <select class="setting-select" id="vault-add-provider" style="width:105px;">
+            <option value="google">Google</option>
+            <option value="groq">Groq</option>
+            <option value="elevenlabs">ElevenLabs</option>
+            <option value="openai">OpenAI</option>
+          </select>
+          <input type="text" class="v5-input" id="vault-add-label" style="flex:1;padding:4px 7px;font-size:10.5px;" placeholder="Label (e.g. My Gemini)" />
+        </div>
+        <div style="display:flex;gap:5px;">
+          <input type="password" class="v5-input" id="vault-add-key" style="flex:1;padding:4px 7px;font-size:10.5px;" placeholder="Paste API key here..." autocomplete="off" />
+          <button type="button" class="tool-btn primary" style="padding:4px 9px;font-size:10px;" onclick="window.vaultAddKey()">Add Key</button>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span id="vault-status-msg" style="font-size:9.5px;color:#94a3b8;">Keys stored locally on server</span>
+          <div style="display:flex;gap:4px;">
+            <button type="button" class="tool-btn" style="padding:3px 8px;font-size:9.5px;border-color:rgba(0,229,255,0.4);color:#67e8f9;" onclick="window.openElevenLabsApiPage('keys')" title="Open ElevenLabs API Keys page to get your Voice API key">Get Voice API</button>
+            <button type="button" class="tool-btn" style="padding:3px 8px;font-size:9.5px;" onclick="window.vaultTestActive()">Test Provider</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-label">AI Model Router &amp; Live Discovery</div>
+      <div class="setting-row">
+        <span>Default Model</span>
+        <select class="setting-select" id="opt-ai-model" style="max-width:165px;">
+          <option value="openai/gpt-oss-20b" selected>openai/gpt-oss-20b [chat]</option>
+          <option value="openai/gpt-oss-120b">openai/gpt-oss-120b [reasoning]</option>
+          <option value="qwen/qwen3.8-27b">qwen/qwen3.8-27b [reasoning]</option>
+          <option value="allam-2-7b">allam-2-7b [chat]</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <span>Auto Task-Based Switching</span>
+        <label class="switch"><input type="checkbox" id="opt-auto-route" checked /><span class="switch-slider"></span></label>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+        <span id="opt-models-status" style="font-size:10px;color:#94a3b8;">Click to test live Groq models</span>
+        <button type="button" class="tool-btn" style="padding:4px 8px;font-size:10px;" onclick="window.loadLiveModels(true)">Test Models</button>
+      </div>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-label">3D Avatar &amp; Companion Model</div>
+      <div class="setting-row">
+        <span>Active Model</span>
+        <select class="setting-select" id="opt-vrm-model">
+          <option value="ADITI-avtar.vrm">ADITI Classic</option>
+          <option value="ADITI-1.2.vrm">ADITI 1.2</option>
+          <option value="ADITI-1.3.vrm">ADITI 1.3</option>
+          <option value="ADITI-1.4.vrm">ADITI 1.4</option>
+          <option value="ADITI-1.5-N.vrm">ADITI 1.5-N</option>
+          <option value="ADITI-1.6.vrm">ADITI 1.6</option>
+          <option value="ADITI-1.7.vrm">ADITI 1.7</option>
+          <option value="ADITI-1.8.vrm">ADITI 1.8</option>
+          <option value="ADITI-1.9.vrm">ADITI 1.9</option>
+          <option value="ADITI-1.10-N.vrm">ADITI 1.10-N</option>
+          <option value="ADITI-1.11.vrm">ADITI 1.11</option>
+          <option value="ADITI-1.12.vrm">ADITI 1.12</option>
+          <option value="ADITI-1.13.vrm">ADITI 1.13</option>
+          <option value="ADITI-1.14.vrm">ADITI 1.14</option>
+          <option value="ADITI-1.15.vrm">ADITI 1.15</option>
+          <option value="ADITI-1.16.vrm">ADITI 1.16</option>
+          <option value="MAL-1.1.vrm">MAL 1.1 (Male)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-label">Voice &amp; Listening</div>
+      <div class="setting-row">
+        <span>Continuous Listening</span>
+        <label class="switch"><input type="checkbox" id="opt-continuous" checked /><span class="switch-slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <span>Voice Engine</span>
+        <select class="setting-select" id="opt-tts-engine">
+          <option value="free_indian">Free Neural Voice — Male &amp; Female (Unlimited)</option>
+          <option value="elevenlabs">ElevenLabs HD (Male &amp; Female / Custom)</option>
+          <option value="google">Google Gemini Voice TTS</option>
+          <option value="local">Instant Local Browser (0ms)</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <span>Voice Gender Mode</span>
+        <select class="setting-select" id="opt-voice-gender-mode">
+          <option value="auto">Auto (Match Active Companion)</option>
+          <option value="female">Always Female Voice</option>
+          <option value="male">Always Male Voice</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <span>Female Voice (Free Unlimited)</span>
+        <select class="setting-select" id="opt-indian-voice" style="max-width:175px;">
+          <option value="en-IN-NeerjaExpressiveNeural">Neerja Expressive (Indian English)</option>
+          <option value="en-IN-NeerjaNeural">Neerja Classic (Indian English)</option>
+          <option value="hi-IN-SwaraNeural">Swara (Hindi &amp; Hinglish)</option>
+          <option value="gu-IN-DhwaniNeural">Dhwani (Gujarati / Indian)</option>
+          <option value="mr-IN-AarohiNeural">Aarohi (Marathi / Indian)</option>
+          <option value="bn-IN-TanishaaNeural">Tanishaa (Bengali / Indian)</option>
+          <option value="ta-IN-PallaviNeural">Pallavi (Tamil / Indian)</option>
+          <option value="te-IN-ShrutiNeural">Shruti (Telugu / Indian)</option>
+          <option value="kn-IN-SapnaNeural">Sapna (Kannada / Indian)</option>
+          <option value="ml-IN-SobhanaNeural">Sobhana (Malayalam / Indian)</option>
+          <option value="ur-IN-GulNeural">Gul (Urdu / Indian)</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <span>Male Voice (Free Unlimited)</span>
+        <select class="setting-select" id="opt-indian-voice-male" style="max-width:175px;">
+          <option value="en-IN-PrabhatNeural">Prabhat (Indian English • Male)</option>
+          <option value="hi-IN-MadhurNeural">Madhur (Hindi &amp; Hinglish • Male)</option>
+          <option value="en-US-AndrewMultilingualNeural">Andrew Multilingual (Warm Male)</option>
+          <option value="en-US-BrianMultilingualNeural">Brian Multilingual (Casual Male)</option>
+          <option value="en-GB-RyanNeural">Ryan (British English • Male)</option>
+          <option value="en-US-GuyNeural">Guy (US English • Male)</option>
+          <option value="mr-IN-ManoharNeural">Manohar (Marathi / Indian • Male)</option>
+          <option value="gu-IN-NiranjanNeural">Niranjan (Gujarati / Indian • Male)</option>
+          <option value="bn-IN-BashkarNeural">Bashkar (Bengali / Indian • Male)</option>
+          <option value="ta-IN-ValluvarNeural">Valluvar (Tamil / Indian • Male)</option>
+          <option value="te-IN-MohanNeural">Mohan (Telugu / Indian • Male)</option>
+          <option value="kn-IN-GaganNeural">Gagan (Kannada / Indian • Male)</option>
+          <option value="ml-IN-MidhunNeural">Midhun (Malayalam / Indian • Male)</option>
+          <option value="ur-IN-SalmanNeural">Salman (Urdu / Indian • Male)</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <span>Auto-Fallback (Never Silent)</span>
+        <label class="switch"><input type="checkbox" id="opt-voice-fallback" checked /><span class="switch-slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <span>Speaking Speed</span>
+        <input type="range" id="opt-voice-speed" min="0.7" max="1.4" step="0.05" value="1.0" style="width:110px;accent-color:#00e5ff;" />
+      </div>
+      <div class="setting-row">
+        <span>Voice Language</span>
+        <select class="setting-select" id="opt-voice-lang">
+          <option value="auto">Auto-Detect</option>
+          <option value="en">English</option>
+          <option value="hi">Hindi</option>
+          <option value="ja">Japanese</option>
+          <option value="es">Spanish</option>
+          <option value="fr">French</option>
+          <option value="de">German</option>
+          <option value="ar">Arabic</option>
+        </select>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;border-top:1px solid rgba(255,255,255,0.08);padding-top:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:10px;color:#94a3b8;font-family:var(--mono);">ElevenLabs Female &amp; Male Presets</span>
+          <span id="el-key-badge" style="font-size:9.5px;font-family:var(--mono);color:#fbbf24;">CHECKING...</span>
+        </div>
+        <select class="setting-select" id="el-voice-preset" style="width:100%;">
+          <option value="Ms9OTvWb99V6DwRHZn6q">Monika Sogam — Deep &amp; Clear (Hindi/Indian)</option>
+          <option value="RDWdsTU6N02BFftbIEAp">Tara — Conversational Cute (Hindi/Indian)</option>
+          <option value="9SsFrOutdZkCkU5hIoQm">Akshita — Sweet Conversational (Hindi/Indian)</option>
+          <option value="IaWqJvI9YWSfioAadRXU">Seva — Upbeat Pleasant (Indian English)</option>
+          <option value="YHjZfnIurmXKnFGPvxkT">Anvi — Sweet &amp; Warm (Indian English)</option>
+          <option value="zHEuBgqahbTF2wdkNebt">Gitanjali Rao — Empathetic &amp; Calm (Indian English)</option>
+          <option value="7wlfJf72PCt9FjPj0Beg">Nishi — Storytelling (Indian English)</option>
+          <option value="sMIXcB9JhRoIt3HjtHoq">Anika — Formal &amp; Clear (Hindi/Indian)</option>
+          <option value="o6qTxWUeRyzRYZyUNDVJ">Irina — Energetic &amp; Pleasant (Hindi/Indian)</option>
+          <option value="ePwGt0LoQwCKff7XLwbt">Muskaan — Sweet Gujarati/Indian</option>
+          <option value="k2intd1ORm0YUH8etnXg">Zara — Gentle &amp; Approachable (Hindi/Indian)</option>
+          <option value="RAPmAZHXSuTrzY9pjpR3">Zara — Pleasant Creator (Hindi/Indian)</option>
+          <option value="CNKl99QEbWm8RQ4D8GfC">Chutki — Playful Storyteller (Hindi/Indian)</option>
+          <option value="ZthnDvLLxYzM9qeFVSJe">Kahani — Deep &amp; Calm (Hindi/Indian)</option>
+        </select>
+        <div style="display:flex;gap:5px;align-items:center;">
+          <input type="text" class="v5-input" id="el-voice-id" style="flex:1;padding:4px 7px;font-size:10px;font-family:var(--mono);" value="Ms9OTvWb99V6DwRHZn6q" placeholder="Female Voice ID or elevenlabs.io/voices/..." title="Paste a Female ElevenLabs Voice ID or Voice URL" />
+        </div>
+        <span style="font-size:10px;color:#94a3b8;font-family:var(--mono);margin-top:2px;">ElevenLabs Male Presets (Free &amp; Paid)</span>
+        <select class="setting-select" id="el-voice-preset-male" style="width:100%;">
+          <option value="pNInz6obpgDQGcFmaJgB">Adam — Deep &amp; Clear (Premade Male)</option>
+          <option value="nPczCjzI2devNBz1zQrb">Brian — Deep Resonant &amp; Warm (Premade Male)</option>
+          <option value="onwK4e9ZLuTAKqWW03F9">Daniel — Steady &amp; Authoritative (Premade Male)</option>
+          <option value="JBFqnCBsd6RMkjVDRZzb">George — Warm British Storyteller (Premade Male)</option>
+          <option value="TX3LPaxmHKxFdv7VOQHJ">Liam — Energetic Young Creator (Premade Male)</option>
+          <option value="IKne3meq5aSn9XLyUdCD">Charlie — Natural &amp; Casual (Premade Male)</option>
+          <option value="N2lVS1w4EtoT3dr4eOWO">Callum — Intense &amp; Crisp (Premade Male)</option>
+          <option value="pqHfZKP75CvOlQylNhV4">Bill — Trustworthy &amp; Friendly (Premade Male)</option>
+        </select>
+        <div style="display:flex;gap:5px;align-items:center;">
+          <input type="text" class="v5-input" id="el-voice-id-male" style="flex:1;padding:4px 7px;font-size:10px;font-family:var(--mono);" value="pNInz6obpgDQGcFmaJgB" placeholder="Male Voice ID or elevenlabs.io/voices/..." title="Paste a Male ElevenLabs Voice ID or Voice URL" />
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <button type="button" class="tool-btn primary" style="flex:1;justify-content:center;padding:5px 8px;font-size:10px;" onclick="window.openElevenLabsApiPage('keys')">Get ElevenLabs API Key</button>
+          <button type="button" class="tool-btn" style="padding:5px 8px;font-size:10px;" onclick="window.openElevenLabsApiPage('voices')">Voices Library</button>
+          <button type="button" class="tool-btn" style="padding:5px 8px;font-size:10px;" onclick="window.vaultTestElevenLabs()">Verify Key</button>
+        </div>
+        <button type="button" class="tool-btn primary" style="justify-content:center;padding:5px 9px;font-size:10.5px;" onclick="window.testSelectedVoice()">Test Active Voice</button>
+      </div>
+      <div class="setting-row">
+        <span>Mic Sensitivity</span>
+        <input type="range" id="opt-vad-sens" min="1" max="10" value="5" style="width:110px;accent-color:#00e5ff;" />
+      </div>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-label">Skydive &amp; Romeo Overlay</div>
+      <div class="setting-row">
+        <span>Desktop AI Cursor Overlay</span>
+        <label class="switch"><input type="checkbox" id="opt-overlay" checked /><span class="switch-slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <span>Always On Top</span>
+        <label class="switch"><input type="checkbox" id="opt-ontop" /><span class="switch-slider"></span></label>
+      </div>
+      <button type="button" class="tool-btn primary" style="justify-content:center;" onclick="window.testRomeoCursor()">
+        Preview Romeo Cursor &amp; Overlay
+      </button>
+    </div>
+
+    <div class="setting-group" id="intelligence-dashboard-group">
+      <div class="setting-label">ADITI 5.4 Personality &amp; Intelligence</div>
+      <div class="setting-row">
+        <span>Personality Preset</span>
+        <select class="setting-select" id="pi-preset" style="max-width:170px;" onchange="window.savePersonalitySetting({activePreset: this.value})">
+          <option value="close_friend">Close Friend</option>
+          <option value="best_friend">Best Friend</option>
+          <option value="caring_companion">Caring Companion</option>
+          <option value="romantic_partner">Romantic Partner</option>
+          <option value="playful_girlfriend">Playful Girlfriend</option>
+          <option value="mature_intelligent">Mature &amp; Intelligent</option>
+          <option value="calm_supportive">Calm &amp; Supportive</option>
+          <option value="confident_independent">Confident &amp; Independent</option>
+        </select>
+      </div>
+      <div class="setting-row"><span>Emotional Sensitivity <strong id="pi-val-emotionalSensitivity" style="color:#00e5ff;">78</strong></span><input type="range" id="pi-emotionalSensitivity" min="0" max="100" value="78" style="width:110px;accent-color:#00e5ff;" oninput="window.onPiSlider('emotionalSensitivity', this.value)" /></div>
+      <div class="setting-row"><span>Playfulness <strong id="pi-val-playfulness" style="color:#00e5ff;">94</strong></span><input type="range" id="pi-playfulness" min="0" max="100" value="94" style="width:110px;accent-color:#00e5ff;" oninput="window.onPiSlider('playfulness', this.value)" /></div>
+      <div class="setting-row"><span>Assertiveness <strong id="pi-val-assertiveness" style="color:#00e5ff;">68</strong></span><input type="range" id="pi-assertiveness" min="0" max="100" value="68" style="width:110px;accent-color:#00e5ff;" oninput="window.onPiSlider('assertiveness', this.value)" /></div>
+      <div class="setting-row"><span>Affection <strong id="pi-val-affection" style="color:#00e5ff;">90</strong></span><input type="range" id="pi-affection" min="0" max="100" value="90" style="width:110px;accent-color:#00e5ff;" oninput="window.onPiSlider('affection', this.value)" /></div>
+      <div class="setting-row"><span>Independence <strong id="pi-val-independence" style="color:#00e5ff;">72</strong></span><input type="range" id="pi-independence" min="0" max="100" value="72" style="width:110px;accent-color:#00e5ff;" oninput="window.onPiSlider('independence', this.value)" /></div>
+      <div class="setting-row"><span>Humour <strong id="pi-val-humour" style="color:#00e5ff;">88</strong></span><input type="range" id="pi-humour" min="0" max="100" value="88" style="width:110px;accent-color:#00e5ff;" oninput="window.onPiSlider('humour', this.value)" /></div>
+      <div class="setting-row"><span>Teasing <strong id="pi-val-teasing" style="color:#00e5ff;">88</strong></span><input type="range" id="pi-teasing" min="0" max="100" value="88" style="width:110px;accent-color:#00e5ff;" oninput="window.onPiSlider('teasing', this.value)" /></div>
+      <div class="setting-row"><span>Mild Jealousy (Safe) <strong id="pi-val-mildJealousy" style="color:#00e5ff;">52</strong></span><input type="range" id="pi-mildJealousy" min="0" max="100" value="52" style="width:110px;accent-color:#00e5ff;" oninput="window.onPiSlider('mildJealousy', this.value)" /></div>
+      <div class="setting-row"><span>Strong Opinions <strong id="pi-val-strongOpinions" style="color:#00e5ff;">74</strong></span><input type="range" id="pi-strongOpinions" min="0" max="100" value="74" style="width:110px;accent-color:#00e5ff;" oninput="window.onPiSlider('strongOpinions', this.value)" /></div>
+      <div class="setting-row"><span>Independent Opinions</span><label class="switch"><input type="checkbox" id="pi-opinions-on" checked onchange="window.savePersonalitySetting({independentOpinionsEnabled: this.checked})" /><span class="switch-slider"></span></label></div>
+      <div class="setting-row"><span>Assertive Care (Lectures)</span><label class="switch"><input type="checkbox" id="pi-care-on" checked onchange="window.savePersonalitySetting({assertiveCareEnabled: this.checked})" /><span class="switch-slider"></span></label></div>
+      <div class="setting-row"><span>Gentle Style Adaptation</span><label class="switch"><input type="checkbox" id="pi-adapt-on" checked onchange="window.savePersonalitySetting({adaptationEnabled: this.checked})" /><span class="switch-slider"></span></label></div>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-label">Proactive Interaction &amp; Focus</div>
+      <div class="setting-row"><span>Proactive Check-ins</span><label class="switch"><input type="checkbox" id="pro-enabled" checked onchange="window.saveProactiveSetting({enabled: this.checked})" /><span class="switch-slider"></span></label></div>
+      <div class="setting-row"><span>Interaction Frequency <strong id="pro-val-freq" style="color:#00e5ff;">55</strong></span><input type="range" id="pro-freq" min="0" max="100" value="55" style="width:110px;accent-color:#00e5ff;" oninput="window.onProFreq(this.value)" /></div>
+      <div class="setting-row"><span>Focus Mode (Quiet)</span><label class="switch"><input type="checkbox" id="pro-focus" onchange="window.saveProactiveSetting({focusMode: this.checked})" /><span class="switch-slider"></span></label></div>
+      <div class="setting-row"><span>Do Not Disturb</span><label class="switch"><input type="checkbox" id="pro-dnd" onchange="window.saveProactiveSetting({dnd: this.checked})" /><span class="switch-slider"></span></label></div>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-label">Performance Monitor (Live)</div>
+      <div id="perf-monitor-readout" style="font-size:10px;font-family:var(--mono);color:#94a3b8;line-height:1.55;">Loading runtime metrics...</div>
+      <button type="button" class="tool-btn" style="justify-content:center;padding:4px 8px;font-size:10px;" onclick="window.refreshPerfMonitor()">Refresh Metrics</button>
+    </div>
+
+    <div class="setting-group">
+      <div class="setting-label">Shortcuts</div>
+      <div class="setting-row"><span>Summon / Hide</span><code style="color:#00e5ff;">Ctrl+Shift+A</code></div>
+      <div class="setting-row"><span>Skydive Scan</span><code style="color:#00e5ff;">Ctrl+Shift+S</code></div>
+      <div class="setting-row"><span>Emergency Stop</span><code style="color:#fda4af;">Ctrl+Shift+X</code></div>
+    </div>
+  </aside>
+
+  <script src="/static/avatar/emotionDetector.js"></script>
+  <script type="module" src="/static/avatar/aditiAvatar.js"></script>
+  <script src="/static/voiceEngine.js"></script>
+  <script src="/static/app.js"></script>
+  <script type="module" src="/static/v5/VirtualLifeStudio.js"></script>
+</body>
+</html>

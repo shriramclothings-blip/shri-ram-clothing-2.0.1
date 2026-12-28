@@ -30,11 +30,13 @@ async function fixOnDb(label, url) {
     }
 }
 
+const { getConfiguredDatabaseEntries } = require('./config/dbUrls');
+
 async function run() {
     console.log('Fixing admin on all databases...\n');
-    await fixOnDb('DB1', process.env.DATABASE_URL_1);
-    await fixOnDb('DB2', process.env.DATABASE_URL_2);
-    await fixOnDb('DB3', process.env.DATABASE_URL_3);
+    for (const db of getConfiguredDatabaseEntries()) {
+        await fixOnDb(db.label, db.url);
+    }
     console.log('\n✅ Done. Login: admin@norenfashion.in / Noren@Admin2024');
 }
 

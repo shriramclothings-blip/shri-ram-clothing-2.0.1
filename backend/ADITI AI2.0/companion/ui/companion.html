@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>ADITI AI 4.2 — 3D VRM Desktop Companion</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../../static/vendor/three/three.module.js",
+        "@pixiv/three-vrm": "../../static/vendor/three-vrm/three-vrm.module.js"
+      }
+    }
+  </script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    #vrm-stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+
+    #vrm-stage:active { cursor: grabbing; }
+
+    #speech-bubble {
+      position: fixed;
+      top: 6px;
+      left: 50%;
+      transform: translateX(-50%) translateY(6px);
+      max-width: 92%;
+      padding: 6px 12px;
+      border-radius: 13px;
+      background: rgba(8, 13, 26, 0.9);
+      border: 1px solid rgba(0, 229, 255, 0.6);
+      color: #f1f5f9;
+      font-size: 11px;
+      line-height: 1.32;
+      text-align: center;
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
+      pointer-events: none;
+      opacity: 0;
+      z-index: 50;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+
+    #speech-bubble.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div id="speech-bubble"></div>
+  <div id="vrm-stage"></div>
+
+  <script src="./EmotionController.js"></script>
+  <script src="./CompanionMemoryService.js"></script>
+  <script src="./MovementController.js"></script>
+  <script src="./BehaviourScheduler.js"></script>
+  <script src="./GestureRecognitionService.js"></script>
+  <script src="./AICompanionBridge.js"></script>
+  <script type="module" src="./companionApp.js"></script>
+</body>
+</html>

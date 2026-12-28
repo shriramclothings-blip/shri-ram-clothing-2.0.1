@@ -1,0 +1,146 @@
+{
+  "individual": {},
+  "shared": [
+    {
+      "id": "9082f6d2-4",
+      "layer": "shared",
+      "participants": [
+        "companion_a",
+        "companion_b"
+      ],
+      "text": "Talked about 'Human intelligence and artificial intelligence' (8 turns, style: romantic).",
+      "category": "conversation",
+      "importance": 6,
+      "emotion": "neutral",
+      "pinned": false,
+      "timestamp": 1798184742.8319972
+    },
+    {
+      "id": "1e3bf2b9-6",
+      "layer": "shared",
+      "participants": [
+        "companion_a",
+        "companion_b"
+      ],
+      "text": "Both Alex and Aditi independently chose: Listening to Music.",
+      "category": "activity",
+      "importance": 5,
+      "emotion": "neutral",
+      "pinned": false,
+      "timestamp": 1798184918.0952344
+    },
+    {
+      "id": "c6160584-b",
+      "layer": "shared",
+      "participants": [
+        "companion_a",
+        "companion_b"
+      ],
+      "text": "Talk about how was",
+      "category": "user_note",
+      "importance": 7,
+      "emotion": "neutral",
+      "pinned": false,
+      "timestamp": 1798184945.6835039
+    },
+    {
+      "id": "8b7ce138-2",
+      "layer": "shared",
+      "participants": [
+        "companion_a",
+        "companion_b"
+      ],
+      "text": "Both Alex and Aditi independently chose: Taking a Walk.",
+      "category": "activity",
+      "importance": 5,
+      "emotion": "neutral",
+      "pinned": false,
+      "timestamp": 1798184965.6024008
+    },
+    {
+      "id": "299c6df1-2",
+      "layer": "shared",
+      "participants": [
+        "companion_a",
+        "companion_b"
+      ],
+      "text": "HI",
+      "category": "user_note",
+      "importance": 7,
+      "emotion": "neutral",
+      "pinned": false,
+      "timestamp": 1798184976.8565545
+    },
+    {
+      "id": "2b7e548f-1",
+      "layer": "shared",
+      "participants": [
+        "companion_a",
+        "companion_b"
+      ],
+      "text": "Both Alex and Aditi independently chose: Listening to Music.",
+      "category": "activity",
+      "importance": 5,
+      "emotion": "neutral",
+      "pinned": false,
+      "timestamp": 1798184997.5943227
+    },
+    {
+      "id": "846e6fa0-8",
+      "layer": "shared",
+      "participants": [
+        "companion_a",
+        "companion_b"
+      ],
+      "text": "Both Alex and Aditi independently chose: Listening to Music.",
+      "category": "activity",
+      "importance": 5,
+      "emotion": "neutral",
+      "pinned": false,
+      "timestamp": 1798185061.2874713
+    },
+    {
+      "id": "1c0caf58-8",
+      "layer": "shared",
+      "participants": [
+        "companion_a",
+        "companion_b"
+      ],
+      "text": "Both Alex and Aditi independently chose: Listening to Music.",
+      "category": "activity",
+      "importance": 5,
+      "emotion": "neutral",
+      "pinned": false,
+      "timestamp": 1798185125.2878082
+    },
+    {
+      "id": "43511954-3",
+      "layer": "shared",
+      "participants": [
+        "companion_a",
+        "companion_b"
+      ],
+      "text": "Talked about 'Human intelligence and artificial intelligence' (8 turns, style: friendly).",
+      "category": "conversation",
+      "importance": 6,
+      "emotion": "neutral",
+      "pinned": false,
+      "timestamp": 1798200475.1264973
+    },
+    {
+      "id": "54723fb7-7",
+      "layer": "shared",
+      "participants": [
+        "companion_a",
+        "companion_b"
+      ],
+      "text": "Talked about 'Human intelligence and artificial intelligence' (8 turns, style: friendly).",
+      "category": "conversation",
+      "importance": 6,
+      "emotion": "neutral",
+      "pinned": false,
+      "timestamp": 1798206819.8219333
+    }
+  ],
+  "updated_at": 1798206820.0049984
+}

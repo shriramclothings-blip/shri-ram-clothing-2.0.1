@@ -1,23 +1,17 @@
 const { Pool } = require('pg');
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
+const { getDatabaseUrls, cleanDatabaseUrl } = require('./config/dbUrls');
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  DATABASE MONITORING & AUTO-SYNC SERVICE
 //  Monitors database health and automatically syncs when needed
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const RAW_URLS = [
-  process.env.DATABASE_URL_1,
-  process.env.DATABASE_URL_2,
-  process.env.DATABASE_URL_3,
-].filter(Boolean);
+const RAW_URLS = getDatabaseUrls();
 
 function cleanUrl(raw) {
-  return raw
-    .replace(/[?&]sslmode=[^&]*/g, '')
-    .replace(/[?&]channel_binding=[^&]*/g, '')
-    .replace(/\?&/, '?')
-    .replace(/[?&]+$/, '');
+  return cleanDatabaseUrl(raw);
 }
 
 function makePool(url) {
@@ -54,14 +48,28 @@ class DatabaseMonitor {
       const client = await this.pools[index].connect();
       await client.query('SELECT 1');
       
-      // Get database size and key metrics
-      const sizeResult = await client.query(`
-        SELECT 
-          pg_database_size(current_database()) as db_size,
-          (SELECT COUNT(*) FROM src_users) as user_count,
-          (SELECT COUNT(*) FROM src_orders) as order_count,
-          (SELECT COUNT(*) FROM src_products) as product_count
-      `);
+      // Get database size and key metrics (tolerate fresh/uninitialized replica DBs)
+      let metrics = { db_size: '0', user_count: 0, order_count: 0, product_count: 0, schemaMissing: false };
+      try {
+        const sizeResult = await client.query(`
+          SELECT 
+            pg_database_size(current_database()) as db_size,
+            (SELECT COUNT(*) FROM src_users) as user_count,
+            (SELECT COUNT(*) FROM src_orders) as order_count,
+            (SELECT COUNT(*) FROM src_products) as product_count
+        `);
+        metrics = { ...sizeResult.rows[0], schemaMissing: false };
+      } catch (metricErr) {
+        const dbSizeRes = await client.query('SELECT pg_database_size(current_database()) as db_size').catch(() => ({ rows: [{ db_size: '0' }] }));
+        metrics = {
+          db_size: dbSizeRes.rows[0]?.db_size || '0',
+          user_count: 0,
+          order_count: 0,
+          product_count: 0,
+          schemaMissing: true,
+          metricWarning: metricErr.message.split('\n')[0],
+        };
+      }
       
       client.release();
       
@@ -72,7 +80,7 @@ class DatabaseMonitor {
         responseTime,
         errorCount: 0,
         lastError: null,
-        metrics: sizeResult.rows[0]
+        metrics
       };
       
       return true;

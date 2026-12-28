@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="bgS" x1="64" y1="20" x2="448" y2="492" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#191A1F"/>
+      <stop offset="46%" stop-color="#0B0B0E"/>
+      <stop offset="100%" stop-color="#020203"/>
+    </linearGradient>
+    <linearGradient id="rimS" x1="256" y1="6" x2="256" y2="506" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.48"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+    </linearGradient>
+    <linearGradient id="archSL" x1="136" y1="72" x2="256" y2="432" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#E1E4EB"/>
+      <stop offset="100%" stop-color="#878D99"/>
+    </linearGradient>
+    <linearGradient id="archSR" x1="376" y1="72" x2="256" y2="432" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F2F4F8"/>
+      <stop offset="48%" stop-color="#C0C5D0"/>
+      <stop offset="100%" stop-color="#666B76"/>
+    </linearGradient>
+    <linearGradient id="arcSH" x1="72" y1="336" x2="440" y2="336" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#DFE3EB" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="78%" stop-color="#DFE3EB" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="pearlS" cx="246" cy="236" r="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="68%" stop-color="#E9ECF2"/>
+      <stop offset="100%" stop-color="#9CA2B0"/>
+    </radialGradient>
+  </defs>
+  <rect x="8" y="8" width="496" height="496" rx="112" fill="url(#bgS)" stroke="url(#rimS)" stroke-width="3"/>
+  <path d="M80 364 C176 304 336 304 432 364 C336 320 176 320 80 364 Z" fill="url(#arcSH)"/>
+  <path d="M246 72 C200 88 154 208 108 412 L148 412 C186 228 218 124 246 82 Z" fill="url(#archSL)"/>
+  <path d="M266 72 C312 88 358 208 404 412 L364 412 C326 228 294 124 266 82 Z" fill="url(#archSR)"/>
+  <circle cx="256" cy="248" r="30" fill="url(#pearlS)"/>
+  <circle cx="246" cy="236" r="9" fill="#FFFFFF" opacity="0.92"/>
+</svg>

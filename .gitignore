@@ -41,3 +41,18 @@ backend/uploads/*
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# ADITI AI 2.0 build artifacts, backups & secrets
+backend/ADITI AI2.0/release/
+backend/ADITI AI2.0/backups/
+backend/ADITI AI2.0/__pycache__/
+backend/ADITI AI2.0/**/__pycache__/
+backend/ADITI AI2.0/virtual_life/data/aditi_key_vault*.json
+backend/ADITI AI2.0/node_modules/
+backend/ADITI AI2.0/dist/
+backend/ADITI AI2.0/build/
+# Keep only 2 lightweight VRM models in git / Render (other models stay local)
+backend/ADITI AI2.0/companion/assets/characters/*.vrm
+!backend/ADITI AI2.0/companion/assets/characters/ADITI-avtar.vrm
+!backend/ADITI AI2.0/companion/assets/characters/MAL-1.1.vrm
+RENDER_ENV_COPY_PASTE.txt

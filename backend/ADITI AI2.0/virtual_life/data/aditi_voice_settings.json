@@ -1,0 +1,14 @@
+{
+  "engine": "free_indian",
+  "autoFallback": true,
+  "speed": 1.0,
+  "language": "en",
+  "indianVoice": "en-IN-NeerjaExpressiveNeural",
+  "elevenlabsVoiceId": "Ms9OTvWb99V6DwRHZn6q",
+  "fallbackOrder": [
+    "free_indian",
+    "elevenlabs",
+    "google",
+    "local"
+  ]
+}

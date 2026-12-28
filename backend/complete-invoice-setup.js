@@ -8,11 +8,9 @@ const { Pool } = require('pg');
 const fs = require('fs').promises;
 const path = require('path');
 
-const databases = [
-  { name: 'DATABASE_URL_1', url: process.env.DATABASE_URL_1 },
-  { name: 'DATABASE_URL_2', url: process.env.DATABASE_URL_2 },
-  { name: 'DATABASE_URL_3', url: process.env.DATABASE_URL_3 }
-];
+const { getConfiguredDatabaseEntries } = require('./config/dbUrls');
+
+const databases = getConfiguredDatabaseEntries().map((d) => ({ name: d.key, url: d.url }));
 
 async function setupDatabase(dbName, dbUrl) {
   if (!dbUrl) {

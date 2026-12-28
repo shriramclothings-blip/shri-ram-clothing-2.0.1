@@ -235,11 +235,7 @@ router.get('/db', async (req, res) => {
   const activeIndex = dbModule.activeIndex ?? 0;
 
   // Ping each configured DB node
-  const RAW = [
-    process.env.DATABASE_URL_1,
-    process.env.DATABASE_URL_2,
-    process.env.DATABASE_URL_3,
-  ].filter(Boolean);
+  const RAW = RAW_URLS;
 
   const checks = await Promise.all(
     RAW.map(async (_, i) => {
@@ -313,16 +309,52 @@ router.get('/routes', (req, res) => {
 router.get('/services', async (req, res) => {
   const services = [];
 
-  // 1. Database
+  // 1. Database Failover Pool (all configured nodes)
   const dbStart = Date.now();
   try {
     await pool.query('SELECT 1');
-    services.push({ name: 'PostgreSQL (Primary)', status: 'ok', latencyMs: Date.now() - dbStart });
+    const st = typeof pool.getStatus === 'function' ? pool.getStatus() : null;
+    const total = st?.databases?.length || RAW_URLS?.length || 0;
+    const healthy = st?.databases ? st.databases.filter((d) => d.healthy).length : 1;
+    services.push({
+      name: `PostgreSQL (${healthy}/${total} DBs)`,
+      status: 'ok',
+      latencyMs: Date.now() - dbStart,
+      detail: st ? `Primary DB${st.primaryIndex + 1} · Read DB${st.activeReadIndex + 1}` : null,
+    });
   } catch (e) {
-    services.push({ name: 'PostgreSQL (Primary)', status: 'error', error: e.message, latencyMs: Date.now() - dbStart });
+    services.push({ name: 'PostgreSQL Pool', status: 'error', error: e.message, latencyMs: Date.now() - dbStart });
   }
 
-  // 2. Cloudinary
+  // 2. Redis Cache
+  try {
+    const { redis, isRedisReady } = require('../config/redis');
+    if (process.env.REDIS_URL && redis && isRedisReady()) {
+      const rStart = Date.now();
+      await redis.ping();
+      services.push({ name: 'Redis Cache', status: 'ok', latencyMs: Date.now() - rStart });
+    } else if (process.env.REDIS_URL) {
+      services.push({ name: 'Redis Cache', status: 'error', error: 'Configured but disconnected' });
+    } else {
+      services.push({ name: 'Redis Cache', status: 'unconfigured' });
+    }
+  } catch (e) {
+    services.push({ name: 'Redis Cache', status: 'error', error: e.message });
+  }
+
+  // 3. Auto-Sync Scheduler
+  try {
+    const sched = require('../database-scheduler')();
+    services.push({
+      name: 'DB Auto-Sync Scheduler',
+      status: sched?.isRunning ? 'ok' : 'unconfigured',
+      detail: process.env.AUTO_SYNC_ENABLED === 'false' ? 'Disabled by env' : (sched?.isRunning ? 'Running' : 'Stopped'),
+    });
+  } catch (_) {
+    services.push({ name: 'DB Auto-Sync Scheduler', status: 'unconfigured' });
+  }
+
+  // 4. Cloudinary
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
   if (cloudName) {
     const cStart = Date.now();
@@ -337,34 +369,59 @@ router.get('/services', async (req, res) => {
     services.push({ name: 'Cloudinary CDN', status: 'unconfigured' });
   }
 
-  // 3. Resend Email
+  // 5. Resend Email
   services.push({
     name: 'Resend Email',
     status: process.env.RESEND_API_KEY ? 'configured' : 'unconfigured',
   });
 
-  // 4. VAPID Push
+  // 6. VAPID Push
   services.push({
     name: 'Web Push (VAPID)',
     status: process.env.VAPID_PUBLIC_KEY ? 'configured' : 'unconfigured',
   });
 
-  // 5. Delhivery Shipping
+  // 7. Delhivery Shipping
   services.push({
     name: 'Delhivery Shipping',
     status: process.env.DELHIVERY_API_TOKEN ? 'configured' : 'unconfigured',
   });
 
-  // 6. Google OAuth
+  // 8. Google OAuth
   services.push({
     name: 'Google OAuth',
     status: process.env.GOOGLE_CLIENT_ID ? 'configured' : 'unconfigured',
   });
 
-  // 7. Paytm Payments
+  // 9. Paytm Payments
   services.push({
     name: 'Paytm Payments',
     status: process.env.PAYTM_MID ? 'configured' : 'unconfigured',
+  });
+
+  // 10. Groq AI (ADITI Brain)
+  const aditiService = require('../services/aditiService');
+  services.push({
+    name: 'Groq AI (ADITI)',
+    status: aditiService.getApiKey('groq') ? 'configured' : 'unconfigured',
+  });
+
+  // 11. Gemini AI (Fallback Brain)
+  services.push({
+    name: 'Gemini AI (Fallback)',
+    status: aditiService.getApiKey('google') ? 'configured' : 'unconfigured',
+  });
+
+  // 12. ElevenLabs Voice
+  services.push({
+    name: 'ElevenLabs Voice',
+    status: aditiService.getApiKey('elevenlabs') ? 'configured' : 'unconfigured',
+  });
+
+  // 13. WhatsApp (Baileys)
+  services.push({
+    name: 'WhatsApp (Baileys)',
+    status: process.env.WA_ENABLED !== 'false' ? 'configured' : 'unconfigured',
   });
 
   res.json({ ts: new Date().toISOString(), services });
@@ -373,7 +430,7 @@ router.get('/services', async (req, res) => {
 // ════════════════════════════════════════════════════════════════════════════
 //  POST /api/monitor/db/switch
 //  Force the active DB node to a specific index (1-based from the client).
-//  Body: { node: 1|2|3, confirm: true }
+//  Body: { node: 1|2|3|4|5, confirm: true }
 // ════════════════════════════════════════════════════════════════════════════
 router.post('/db/switch', guardWrite, async (req, res) => {
   const { node, confirm, secret } = req.body || {};
@@ -383,8 +440,8 @@ router.post('/db/switch', guardWrite, async (req, res) => {
   if (!confirm) return res.status(400).json({ ok: false, error: 'Must send confirm:true to execute a DB switch.' });
 
   const targetIndex = parseInt(node, 10) - 1;   // client sends 1-based
-  if (isNaN(targetIndex) || targetIndex < 0 || targetIndex >= (RAW_URLS?.length || 3)) {
-    return res.status(400).json({ ok: false, error: `Invalid node ${node}. Must be 1–${RAW_URLS?.length || 3}.` });
+  if (isNaN(targetIndex) || targetIndex < 0 || targetIndex >= (RAW_URLS?.length || 0)) {
+    return res.status(400).json({ ok: false, error: `Invalid node ${node}. Must be 1–${RAW_URLS?.length || 0}.` });
   }
 
   const result = await forceSwitch(targetIndex);
@@ -450,12 +507,13 @@ router.get('/db/tables', async (req, res) => {
 //  POST /api/monitor/db/copy
 //  Copy all tables from one DB node to another.
 //  Uses Server-Sent Events so the client sees real-time progress.
-//  Body: { from: 1|2|3, to: 1|2|3, confirm: true }
+//  Body: { from: 1|2|3|4|5, to: 1|2|3|4|5, confirm: true }
 // ════════════════════════════════════════════════════════════════════════════
-router.post('/db/copy', guardWrite, async (req, res) => {
-  const { from, to, confirm } = req.body || {};
+async function handleDbCopy(req, res) {
+  const src = req.method === 'GET' ? req.query : (req.body || {});
+  const { from, to, confirm } = src;
 
-  if (!confirm) {
+  if (confirm !== true && confirm !== 'true') {
     return res.status(400).json({ ok: false, error: 'Must send confirm:true. This is a destructive operation.' });
   }
 
@@ -464,7 +522,7 @@ router.post('/db/copy', guardWrite, async (req, res) => {
 
   if (fi === ti) return res.status(400).json({ ok: false, error: 'Source and destination cannot be the same node.' });
 
-  const maxNodes = RAW_URLS?.length || 3;
+  const maxNodes = RAW_URLS?.length || 0;
   if (fi < 0 || fi >= maxNodes) return res.status(400).json({ ok: false, error: `Invalid from node ${from}` });
   if (ti < 0 || ti >= maxNodes) return res.status(400).json({ ok: false, error: `Invalid to node ${to}` });
 
@@ -509,34 +567,84 @@ router.post('/db/copy', guardWrite, async (req, res) => {
   });
 
   res.end();
-});
+}
+router.post('/db/copy', guardWrite, handleDbCopy);
+router.get('/db/copy', guardWrite, handleDbCopy);
 
 // ════════════════════════════════════════════════════════════════════════════
 //  GET /api/monitor/system/health
 //  Returns full system health: process memory, CPU load, env config status,
 //  Node.js version, uptime, and per-pool connection stats.
 // ════════════════════════════════════════════════════════════════════════════
-router.get('/system/health', (req, res) => {
+router.get('/system/health', async (req, res) => {
   const mem   = process.memoryUsage();
   const cpus  = os.cpus();
   const snap  = mon.getSnapshot();
   const pools = getPoolStats();
-
-  // CPU load average (1 / 5 / 15 min)
   const loadAvg = os.loadavg();
+  const dbStatus = typeof pool.getStatus === 'function' ? pool.getStatus() : null;
+  const healthyNodes = dbStatus?.databases ? dbStatus.databases.filter((d) => d.healthy).length : 0;
+
+  let schedulerRunning = false;
+  try {
+    schedulerRunning = Boolean(require('../database-scheduler')()?.isRunning);
+  } catch (_) {}
+
+  let redisReady = false;
+  try {
+    redisReady = require('../config/redis').isRedisReady();
+  } catch (_) {}
+
+  let activeSockets = 0;
+  try {
+    const io = require('../realtime').get?.();
+    if (io) activeSockets = io.engine?.clientsCount || 0;
+  } catch (_) {}
+
+  // Disk usage (best-effort via fs.statfsSync on Node 18+/20+)
+  let disk = { available: false };
+  try {
+    if (typeof require('fs').statfsSync === 'function') {
+      const s = require('fs').statfsSync(process.cwd());
+      const totalB = s.blocks * s.bsize;
+      const freeB = s.bavail * s.bsize;
+      const usedB = totalB - freeB;
+      disk = {
+        available: true,
+        totalGB: +(totalB / 1024 / 1024 / 1024).toFixed(1),
+        freeGB: +(freeB / 1024 / 1024 / 1024).toFixed(1),
+        usedPercent: totalB > 0 ? +((usedB / totalB) * 100).toFixed(1) : 0,
+      };
+    }
+  } catch (_) {}
+
+  const nets = os.networkInterfaces();
+  const netList = Object.entries(nets)
+    .flatMap(([name, addrs]) => (addrs || []).filter((a) => !a.internal && a.family === 'IPv4').map((a) => ({ name, address: a.address })));
 
   // Check which env vars are configured (boolean only — no values)
+  const aditiService = require('../services/aditiService');
   const envChecks = {
     DATABASE_URL_1:      !!process.env.DATABASE_URL_1,
     DATABASE_URL_2:      !!process.env.DATABASE_URL_2,
     DATABASE_URL_3:      !!process.env.DATABASE_URL_3,
+    DATABASE_URL_4:      !!process.env.DATABASE_URL_4,
+    DATABASE_URL_5:      !!process.env.DATABASE_URL_5,
+    REDIS_URL:           !!process.env.REDIS_URL,
     JWT_SECRET:          !!process.env.JWT_SECRET,
+    ADMIN_SECRET_KEY:    !!process.env.ADMIN_SECRET_KEY,
     RESEND_API_KEY:      !!process.env.RESEND_API_KEY,
     CLOUDINARY_CLOUD_NAME: !!process.env.CLOUDINARY_CLOUD_NAME,
     VAPID_PUBLIC_KEY:    !!process.env.VAPID_PUBLIC_KEY,
     GOOGLE_CLIENT_ID:    !!process.env.GOOGLE_CLIENT_ID,
     PAYTM_MID:           !!process.env.PAYTM_MID,
     DELHIVERY_API_TOKEN: !!process.env.DELHIVERY_API_TOKEN,
+    GROQ_API_KEY:        !!aditiService.getApiKey('groq'),
+    GEMINI_API_KEY:      !!aditiService.getApiKey('google'),
+    ELEVENLABS_API_KEY:  !!aditiService.getApiKey('elevenlabs'),
+    WA_ENABLED:          process.env.WA_ENABLED !== 'false',
+    SITE_URL:            !!process.env.SITE_URL,
+    SELLER_PORTAL_URL:   !!process.env.SELLER_PORTAL_URL,
     FRONTEND_URL:        !!process.env.FRONTEND_URL,
     RENDER_EXTERNAL_URL: !!process.env.RENDER_EXTERNAL_URL,
     MONITOR_SECRET:      !!process.env.MONITOR_SECRET,
@@ -573,9 +681,29 @@ router.get('/system/health', (req, res) => {
       freeMemGB: (os.freemem()  / 1024 / 1024 / 1024).toFixed(2) + ' GB',
       loadAvg:   { '1m': loadAvg[0].toFixed(2), '5m': loadAvg[1].toFixed(2), '15m': loadAvg[2].toFixed(2) },
     },
+    disk,
+    network: {
+      activeSockets,
+      interfaces: netList,
+      totalRequests: snap.totalRequests,
+    },
     database: {
+      connected: healthyNodes > 0,
+      healthyNodes,
       configuredNodes: RAW_URLS?.length || 0,
+      primaryNode: dbStatus ? dbStatus.primaryIndex + 1 : null,
+      activeReadNode: dbStatus ? dbStatus.activeReadIndex + 1 : null,
       pools,
+    },
+    scheduler: {
+      running: schedulerRunning,
+    },
+    autoSync: {
+      enabled: process.env.AUTO_SYNC_ENABLED !== 'false',
+    },
+    redis: {
+      configured: !!process.env.REDIS_URL,
+      ready: redisReady,
     },
     monitor: {
       uptime:        snap.uptime,
@@ -586,6 +714,43 @@ router.get('/system/health', (req, res) => {
     },
     envChecks,
   });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+//  POST /api/monitor/verify-secret
+//  Validates MONITOR_SECRET for in-session control unlock
+// ════════════════════════════════════════════════════════════════════════════
+router.post('/verify-secret', (req, res) => {
+  if (!MONITOR_SECRET) return res.json({ ok: true, required: false });
+  const token = req.body?.secret || req.headers['x-monitor-key'];
+  if (token === MONITOR_SECRET) return res.json({ ok: true, required: true });
+  return res.status(401).json({ ok: false, error: 'Invalid MONITOR_SECRET' });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+//  POST /api/monitor/cache/flush
+//  Clears Redis cache keys (safe prefix flush) or reports in-memory clear
+// ════════════════════════════════════════════════════════════════════════════
+router.post('/cache/flush', guardWrite, async (req, res) => {
+  try {
+    const { redis, isRedisReady } = require('../config/redis');
+    let cleared = 0;
+    if (redis && isRedisReady()) {
+      const keys = await redis.keys('noren:cache:*');
+      if (keys.length) {
+        cleared = await redis.del(...keys);
+      }
+    }
+    mon.recordActivity({
+      type: 'event',
+      label: 'Cache Flushed',
+      detail: redis && isRedisReady() ? `Cleared ${cleared} Redis cache key(s)` : 'In-memory cache signal recorded (Redis not active)',
+      level: 'info',
+    });
+    res.json({ ok: true, cleared, redisActive: Boolean(redis && isRedisReady()) });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
 });
 
 // ════════════════════════════════════════════════════════════════════════════

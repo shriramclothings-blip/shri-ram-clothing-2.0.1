@@ -43,24 +43,24 @@ async function checkDatabase(url, name) {
   }
 }
 
+const { getConfiguredDatabaseEntries } = require('./config/dbUrls');
+
 async function checkAll() {
   console.log('🔍 Checking all databases for email portal tables...\n');
-  
-  const db1 = await checkDatabase(process.env.DATABASE_URL_1, 'DATABASE_URL_1');
-  console.log('');
-  const db2 = await checkDatabase(process.env.DATABASE_URL_2, 'DATABASE_URL_2');
-  console.log('');
-  const db3 = await checkDatabase(process.env.DATABASE_URL_3, 'DATABASE_URL_3');
+  const dbs = getConfiguredDatabaseEntries();
+  const counts = [];
+
+  for (const db of dbs) {
+    const count = await checkDatabase(db.url, db.key);
+    counts.push({ key: db.key, count });
+    console.log('');
+  }
   
   console.log('\n' + '='.repeat(60));
-  if (db1 >= 11) console.log('✅ DATABASE_URL_1 is ready');
-  else console.log('❌ DATABASE_URL_1 needs migration');
-  
-  if (db2 >= 11) console.log('✅ DATABASE_URL_2 is ready');
-  else console.log('❌ DATABASE_URL_2 needs migration');
-  
-  if (db3 >= 11) console.log('✅ DATABASE_URL_3 is ready');
-  else console.log('❌ DATABASE_URL_3 needs migration');
+  for (const { key, count } of counts) {
+    if (count >= 11) console.log(`✅ ${key} is ready`);
+    else console.log(`❌ ${key} needs migration`);
+  }
   
   console.log('');
   process.exit(0);

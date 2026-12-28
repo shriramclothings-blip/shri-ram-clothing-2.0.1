@@ -60,18 +60,10 @@ async function migrateAll() {
   console.log('║   SCHEDULED BROADCASTS MIGRATION                           ║');
   console.log('╚════════════════════════════════════════════════════════════╝');
 
+  const { getConfiguredDatabaseEntries } = require('./config/dbUrls');
   const results = [];
-  
-  if (process.env.DATABASE_URL_1) {
-    results.push(await migrateDatabase(process.env.DATABASE_URL_1, 'DATABASE_URL_1'));
-  }
-  
-  if (process.env.DATABASE_URL_2) {
-    results.push(await migrateDatabase(process.env.DATABASE_URL_2, 'DATABASE_URL_2'));
-  }
-  
-  if (process.env.DATABASE_URL_3) {
-    results.push(await migrateDatabase(process.env.DATABASE_URL_3, 'DATABASE_URL_3'));
+  for (const db of getConfiguredDatabaseEntries()) {
+    results.push(await migrateDatabase(db.url, db.key));
   }
 
   console.log('\n' + '='.repeat(60));

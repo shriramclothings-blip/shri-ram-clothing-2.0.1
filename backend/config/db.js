@@ -1,25 +1,18 @@
 const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 
+const { getDatabaseUrls, cleanDatabaseUrl } = require('./dbUrls');
+
 // ═══════════════════════════════════════════════════════════════════════════════
-//  PRODUCTION-READY 3-DATABASE FAILOVER SYSTEM
+//  PRODUCTION-READY MULTI-DATABASE FAILOVER SYSTEM (DB1 / DB2 / DB3 / DB4 / DB5 / ...)
 //  Bulletproof initialization - no crashes on startup
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const RAW_URLS = [
-  process.env.DATABASE_URL_1,
-  process.env.DATABASE_URL_2,
-  process.env.DATABASE_URL_3,
-].filter(Boolean);
+const RAW_URLS = getDatabaseUrls();
 
 // Clean a Neon URL — strip sslmode & channel_binding from query string
 function cleanUrl(raw) {
-  if (!raw) return '';
-  return raw
-    .replace(/[?&]sslmode=[^&]*/g, '')
-    .replace(/[?&]channel_binding=[^&]*/g, '')
-    .replace(/\?&/, '?')
-    .replace(/[?&]+$/, '');
+  return cleanDatabaseUrl(raw);
 }
 
 // Build a fresh Pool for a given index (safe - doesn't connect immediately)
@@ -55,9 +48,9 @@ const SYNC_INTERVAL_MS   = 15 * 60 * 1000;  // Check & replicate DBs every 15 mi
 // Initialize pools safely
 try {
   if (RAW_URLS.length === 0) {
-    console.warn('⚠️  WARNING: No DATABASE_URL_1/2/3 environment variables found');
+    console.warn('⚠️  WARNING: No DATABASE_URL_1/2/3/4/5 environment variables found');
     console.warn('⚠️  Server will start but database operations will fail');
-    console.warn('⚠️  Set DATABASE_URL_1, DATABASE_URL_2, DATABASE_URL_3 to enable database');
+    console.warn('⚠️  Set DATABASE_URL_1..DATABASE_URL_5 to enable database');
   } else {
     pools = RAW_URLS.map((_, i) => makePool(i));
     dbHealthStatus = RAW_URLS.map(() => ({
@@ -450,38 +443,6 @@ const initDB = async () => {
       CREATE INDEX IF NOT EXISTS idx_otp_phone_purpose ON otp_codes(phone_number, purpose);
       CREATE INDEX IF NOT EXISTS idx_otp_expires ON otp_codes(expires_at);
 
-      -- Public order tracking links (token-based, no login required)
-      CREATE TABLE IF NOT EXISTS src_order_tracking_links (
-        id SERIAL PRIMARY KEY,
-        order_id INTEGER REFERENCES src_orders(id) ON DELETE CASCADE NOT NULL,
-        token VARCHAR(64) UNIQUE NOT NULL,
-        utm_slug VARCHAR(20),
-        total_views INTEGER DEFAULT 0,
-        unique_views INTEGER DEFAULT 0,
-        last_viewed_at TIMESTAMP,
-        created_at TIMESTAMP DEFAULT NOW(),
-        updated_at TIMESTAMP DEFAULT NOW()
-      );
-      CREATE INDEX IF NOT EXISTS idx_otl_order_id ON src_order_tracking_links(order_id);
-      CREATE INDEX IF NOT EXISTS idx_otl_token    ON src_order_tracking_links(token);
-
-      -- Order tracking link view events (UTM-integrated analytics)
-      CREATE TABLE IF NOT EXISTS src_order_tracking_views (
-        id SERIAL PRIMARY KEY,
-        tracking_link_id INTEGER REFERENCES src_order_tracking_links(id) ON DELETE CASCADE,
-        order_id INTEGER REFERENCES src_orders(id) ON DELETE CASCADE,
-        ip_address VARCHAR(60),
-        device_type VARCHAR(30),
-        browser VARCHAR(80),
-        os VARCHAR(80),
-        referer TEXT,
-        city VARCHAR(100),
-        country VARCHAR(80),
-        viewed_at TIMESTAMP DEFAULT NOW()
-      );
-      CREATE INDEX IF NOT EXISTS idx_otv_link_id ON src_order_tracking_views(tracking_link_id);
-      CREATE INDEX IF NOT EXISTS idx_otv_order_id ON src_order_tracking_views(order_id);
-
       CREATE TABLE IF NOT EXISTS src_categories (
         id SERIAL PRIMARY KEY,
         name VARCHAR(100) UNIQUE NOT NULL,
@@ -610,6 +571,38 @@ const initDB = async () => {
         quantity INTEGER NOT NULL,
         image_url TEXT
       );
+
+      -- Public order tracking links (token-based, no login required)
+      CREATE TABLE IF NOT EXISTS src_order_tracking_links (
+        id SERIAL PRIMARY KEY,
+        order_id INTEGER REFERENCES src_orders(id) ON DELETE CASCADE NOT NULL,
+        token VARCHAR(64) UNIQUE NOT NULL,
+        utm_slug VARCHAR(20),
+        total_views INTEGER DEFAULT 0,
+        unique_views INTEGER DEFAULT 0,
+        last_viewed_at TIMESTAMP,
+        created_at TIMESTAMP DEFAULT NOW(),
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_otl_order_id ON src_order_tracking_links(order_id);
+      CREATE INDEX IF NOT EXISTS idx_otl_token    ON src_order_tracking_links(token);
+
+      -- Order tracking link view events (UTM-integrated analytics)
+      CREATE TABLE IF NOT EXISTS src_order_tracking_views (
+        id SERIAL PRIMARY KEY,
+        tracking_link_id INTEGER REFERENCES src_order_tracking_links(id) ON DELETE CASCADE,
+        order_id INTEGER REFERENCES src_orders(id) ON DELETE CASCADE,
+        ip_address VARCHAR(60),
+        device_type VARCHAR(30),
+        browser VARCHAR(80),
+        os VARCHAR(80),
+        referer TEXT,
+        city VARCHAR(100),
+        country VARCHAR(80),
+        viewed_at TIMESTAMP DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_otv_link_id ON src_order_tracking_views(tracking_link_id);
+      CREATE INDEX IF NOT EXISTS idx_otv_order_id ON src_order_tracking_views(order_id);
 
       CREATE TABLE IF NOT EXISTS src_reviews (
         id SERIAL PRIMARY KEY,

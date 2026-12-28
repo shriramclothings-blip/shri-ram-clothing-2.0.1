@@ -1,0 +1,27 @@
+{
+  "name": "ADITI AI 5.0 — Full VRM 1.0 Character Library (17 Models)",
+  "version": "4.3.0",
+  "renderer": "three-vrm-webgl",
+  "defaultModel": "ADITI-avtar.vrm",
+  "models": [
+    { "id": "ADITI-avtar.vrm",  "name": "ADITI Classic (Default)", "path": "/companion/assets/characters/ADITI-avtar.vrm",  "spec": "VRM 1.0", "springBoneChains": 21 },
+    { "id": "ADITI-1.2.vrm",    "name": "ADITI 1.2",               "path": "/companion/assets/characters/ADITI-1.2.vrm",    "spec": "VRM 1.0", "springBoneChains": 23 },
+    { "id": "ADITI-1.3.vrm",    "name": "ADITI 1.3",               "path": "/companion/assets/characters/ADITI-1.3.vrm",    "spec": "VRM 1.0", "springBoneChains": 13 },
+    { "id": "ADITI-1.4.vrm",    "name": "ADITI 1.4",               "path": "/companion/assets/characters/ADITI-1.4.vrm",    "spec": "VRM 1.0", "springBoneChains": 19 },
+    { "id": "ADITI-1.5-N.vrm",  "name": "ADITI 1.5-N",             "path": "/companion/assets/characters/ADITI-1.5-N.vrm",  "spec": "VRM 1.0", "springBoneChains": 19 },
+    { "id": "ADITI-1.6.vrm",    "name": "ADITI 1.6",               "path": "/companion/assets/characters/ADITI-1.6.vrm",    "spec": "VRM 1.0", "springBoneChains": 25 },
+    { "id": "ADITI-1.7.vrm",    "name": "ADITI 1.7",               "path": "/companion/assets/characters/ADITI-1.7.vrm",    "spec": "VRM 1.0", "springBoneChains": 22 },
+    { "id": "ADITI-1.8.vrm",    "name": "ADITI 1.8",               "path": "/companion/assets/characters/ADITI-1.8.vrm",    "spec": "VRM 1.0", "springBoneChains": 20 },
+    { "id": "ADITI-1.9.vrm",    "name": "ADITI 1.9",               "path": "/companion/assets/characters/ADITI-1.9.vrm",    "spec": "VRM 1.0", "springBoneChains": 21 },
+    { "id": "ADITI-1.10-N.vrm", "name": "ADITI 1.10-N",            "path": "/companion/assets/characters/ADITI-1.10-N.vrm", "spec": "VRM 1.0", "springBoneChains": 15 },
+    { "id": "ADITI-1.11.vrm",   "name": "ADITI 1.11",              "path": "/companion/assets/characters/ADITI-1.11.vrm",   "spec": "VRM 1.0", "springBoneChains": 15 },
+    { "id": "ADITI-1.12.vrm",   "name": "ADITI 1.12",              "path": "/companion/assets/characters/ADITI-1.12.vrm",   "spec": "VRM 1.0", "springBoneChains": 12 },
+    { "id": "ADITI-1.13.vrm",   "name": "ADITI 1.13",              "path": "/companion/assets/characters/ADITI-1.13.vrm",   "spec": "VRM 1.0", "springBoneChains": 18 },
+    { "id": "ADITI-1.14.vrm",   "name": "ADITI 1.14",              "path": "/companion/assets/characters/ADITI-1.14.vrm",   "spec": "VRM 1.0", "springBoneChains": 16 },
+    { "id": "ADITI-1.15.vrm",   "name": "ADITI 1.15",              "path": "/companion/assets/characters/ADITI-1.15.vrm",   "spec": "VRM 1.0", "springBoneChains": 12 },
+    { "id": "ADITI-1.16.vrm",   "name": "ADITI 1.16",              "path": "/companion/assets/characters/ADITI-1.16.vrm",   "spec": "VRM 1.0", "springBoneChains": 34 },
+    { "id": "MAL-1.1.vrm",      "name": "MAL 1.1 (Male)",          "path": "/companion/assets/characters/MAL-1.1.vrm",      "spec": "VRM 1.0", "springBoneChains": 17, "gender": "male" }
+  ],
+  "expressions": ["happy", "angry", "sad", "relaxed", "surprised", "aa", "ih", "ou", "ee", "oh", "blink", "blinkLeft", "blinkRight", "neutral"],
+  "cheshireBehaviours": ["cheshire_wink", "cheshire_peek", "giggle", "hair_flip", "stretch", "shy_blush", "anime_surprise", "look_around", "sleepy_nod", "spin_twirl", "heart", "peace_sign", "cat_paw", "yawn"]
+}

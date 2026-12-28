@@ -1,7 +1,9 @@
 'use strict';
 
 const { Pool } = require('pg');
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
+const { getDatabaseUrls, cleanDatabaseUrl } = require('./config/dbUrls');
 
 /**
  * Industrial Zero-Downtime Database Synchronization Engine
@@ -13,18 +15,10 @@ require('dotenv').config();
  * - Resets serial/identity sequences after sync so primary keys stay consistent
  */
 
-const RAW_URLS = [
-  process.env.DATABASE_URL_1,
-  process.env.DATABASE_URL_2,
-  process.env.DATABASE_URL_3,
-].filter(Boolean);
+const RAW_URLS = getDatabaseUrls();
 
 function cleanUrl(raw) {
-  return String(raw || '')
-    .replace(/[?&]sslmode=[^&]*/g, '')
-    .replace(/[?&]channel_binding=[^&]*/g, '')
-    .replace(/\?&/, '?')
-    .replace(/[?&]+$/, '');
+  return cleanDatabaseUrl(raw);
 }
 
 function makePool(url) {
@@ -245,7 +239,7 @@ async function syncTable(sourcePool, targetPool, tableName) {
         .catch(() => {});
     }
 
-    return { synced: true, rowsCopied };
+    return { synced: true, rowsCopied: copiedRows };
   } catch (err) {
     return { synced: false, error: err.message, code: err.code };
   } finally {
@@ -254,16 +248,21 @@ async function syncTable(sourcePool, targetPool, tableName) {
   }
 }
 
-async function syncDatabases(sourceIndex = 0, targetIndices = [1, 2]) {
-  console.log('\n🔄 Starting Full Schema-Wide Database Synchronization...');
-  console.log(`   Source: DB${sourceIndex + 1} -> Targets: ${targetIndices.map((i) => `DB${i + 1}`).join(', ')}`);
+async function syncDatabases(sourceIndex = 0, targetIndices = null) {
+  const urls = getDatabaseUrls();
+  const resolvedTargets = Array.isArray(targetIndices) && targetIndices.length > 0
+    ? targetIndices
+    : urls.map((_, i) => i).filter((i) => i !== sourceIndex);
 
-  if (!RAW_URLS[sourceIndex]) {
+  console.log('\n🔄 Starting Full Schema-Wide Database Synchronization...');
+  console.log(`   Source: DB${sourceIndex + 1} -> Targets: ${resolvedTargets.map((i) => `DB${i + 1}`).join(', ')}`);
+
+  if (!urls[sourceIndex]) {
     console.error(`❌ Source database DB${sourceIndex + 1} not configured`);
     return { ok: false, error: 'Source DB not configured' };
   }
 
-  const sourcePool = makePool(RAW_URLS[sourceIndex]);
+  const sourcePool = makePool(urls[sourceIndex]);
   const summary = { ok: true, source: sourceIndex + 1, targets: [] };
 
   try {
@@ -276,9 +275,9 @@ async function syncDatabases(sourceIndex = 0, targetIndices = [1, 2]) {
       srcClient.release();
     }
 
-    for (const targetIndex of targetIndices) {
-      if (targetIndex === sourceIndex || !RAW_URLS[targetIndex]) continue;
-      const targetPool = makePool(RAW_URLS[targetIndex]);
+    for (const targetIndex of resolvedTargets) {
+      if (targetIndex === sourceIndex || !urls[targetIndex]) continue;
+      const targetPool = makePool(urls[targetIndex]);
 
       try {
         try {
@@ -340,7 +339,7 @@ async function syncDatabases(sourceIndex = 0, targetIndices = [1, 2]) {
 if (require.main === module) {
   const args = process.argv.slice(2);
   let sourceIndex = 0;
-  let targetIndices = [1, 2];
+  let targetIndices = null;
   const sArg = args.indexOf('--source');
   if (sArg !== -1 && args[sArg + 1]) sourceIndex = parseInt(args[sArg + 1], 10) - 1;
   const tArg = args.indexOf('--targets');

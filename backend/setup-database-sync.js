@@ -71,12 +71,12 @@ This wizard will:
 
   console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
   console.log('STEP 3: Database Synchronization\n');
-  console.log('⚠️  WARNING: This will REPLACE all data in DB2 and DB3 with data from DB1!');
-  console.log('   - Any data in DB2/DB3 that is not in DB1 will be LOST');
-  console.log('   - This operation can take 10-30 minutes for large databases');
+  console.log('⚠️  WARNING: This will sync data from DB1 to all configured backup databases (DB2, DB3, DB4, ...)!');
+  console.log('   - Existing records with matching primary keys are updated; deleted IDs are removed');
+  console.log('   - This operation can take several minutes for large databases');
   console.log('   - Do NOT interrupt the process once started\n');
   
-  const syncConfirm = await ask('Do you want to sync DB1 → DB2, DB3 now? (yes/no): ');
+  const syncConfirm = await ask('Do you want to sync DB1 → all backup databases now? (yes/no): ');
   
   if (syncConfirm.toLowerCase() === 'yes' || syncConfirm.toLowerCase() === 'y') {
     console.log('\n🔄 Starting full database synchronization...\n');

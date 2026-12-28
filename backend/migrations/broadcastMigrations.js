@@ -2,8 +2,8 @@
  * broadcastMigrations.js
  * ──────────────────────────────────────────────────────────────────────────────
  * Runs critical migrations on EVERY configured Neon database, not just the
- * current primary.  This is essential because the 3-DB failover system means
- * any of the three databases can become active at any time.
+ * current primary.  This is essential because the multi-DB failover system means
+ * any configured database (DB1/DB2/DB3/DB4/...) can become active at any time.
  *
  * Usage (called automatically by autoMigrate.js at server startup):
  *   const { broadcastMigrations } = require('./migrations/broadcastMigrations');
@@ -18,19 +18,13 @@ const fs   = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
 
+const { getDatabaseUrls, cleanDatabaseUrl } = require('../config/dbUrls');
+
 // ── Build a one-off Pool for each raw DB URL ───────────────────────────────────
-const RAW_URLS = [
-  process.env.DATABASE_URL_1,
-  process.env.DATABASE_URL_2,
-  process.env.DATABASE_URL_3,
-].filter(Boolean);
+const RAW_URLS = getDatabaseUrls();
 
 function cleanUrl(raw) {
-  return raw
-    .replace(/[?&]sslmode=[^&]*/g, '')
-    .replace(/[?&]channel_binding=[^&]*/g, '')
-    .replace(/\?&/, '?')
-    .replace(/[?&]+$/, '');
+  return cleanDatabaseUrl(raw);
 }
 
 function makeDirectPool(url) {

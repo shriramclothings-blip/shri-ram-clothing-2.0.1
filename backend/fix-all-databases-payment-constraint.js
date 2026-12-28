@@ -1,16 +1,13 @@
 /**
  * Fix Payment Status Constraint on ALL Databases
- * Runs on DATABASE_URL_1, DATABASE_URL_2, and DATABASE_URL_3
+ * Runs on all configured databases (DATABASE_URL_1, _2, _3, _4, ...)
  */
 
 require('dotenv').config();
 const { Pool } = require('pg');
+const { getConfiguredDatabaseEntries } = require('./config/dbUrls');
 
-const databases = [
-  { name: 'DATABASE_URL_1', url: process.env.DATABASE_URL_1 },
-  { name: 'DATABASE_URL_2', url: process.env.DATABASE_URL_2 },
-  { name: 'DATABASE_URL_3', url: process.env.DATABASE_URL_3 }
-];
+const databases = getConfiguredDatabaseEntries().map((d) => ({ name: d.key, url: d.url }));
 
 async function fixDatabase(dbName, dbUrl) {
   if (!dbUrl) {

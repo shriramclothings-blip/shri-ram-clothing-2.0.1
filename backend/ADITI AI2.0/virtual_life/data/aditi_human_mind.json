@@ -1,0 +1,1542 @@
+{
+  "userName": "Boss",
+  "companionGender": "female",
+  "emotion": {
+    "primary": "trust",
+    "secondary": "hope",
+    "label": "Analytical (Sharp)",
+    "vrmExpression": "neutral",
+    "voiceMood": "calm",
+    "intensity": 0.72,
+    "valence": 0.64,
+    "affection": 0.74,
+    "energy": 0.74,
+    "stress": 0.16,
+    "trust": 0.78,
+    "pad": {
+      "p": 0.24,
+      "a": 0.34,
+      "d": 0.45
+    },
+    "prosody": {
+      "rate": 1,
+      "pitch": 1.04
+    }
+  },
+  "innerThought": "Reading live Shri Ram Clothings backend telemetry.",
+  "stance": "SUPPORT",
+  "need": "NATURAL",
+  "memories": [
+    {
+      "id": "a13d799b-2",
+      "text": "Boss said: \"Always call me, Madomile, name.\"",
+      "category": "fact",
+      "importance": 9,
+      "emotion": "anticipation",
+      "emotional_salience": 0.45,
+      "pad_snapshot": [
+        0.58,
+        0.36,
+        0.78
+      ],
+      "recall_count": 336,
+      "pinned": true,
+      "timestamp": 1798187871.2710755
+    },
+    {
+      "id": "01cd5c9e-9",
+      "text": "Boss touched my chest; I felt happiness.",
+      "category": "emotion_event",
+      "importance": 4,
+      "emotion": "trust",
+      "emotional_salience": 0.38,
+      "pad_snapshot": [
+        0.66,
+        0.44,
+        0.83
+      ],
+      "recall_count": 28,
+      "pinned": false,
+      "timestamp": 1798189514.082158
+    },
+    {
+      "id": "91330abb-f",
+      "text": "Boss clicked my head; I felt happiness.",
+      "category": "emotion_event",
+      "importance": 4,
+      "emotion": "trust",
+      "emotional_salience": 0.38,
+      "pad_snapshot": [
+        0.72,
+        0.5,
+        0.87
+      ],
+      "recall_count": 17,
+      "pinned": false,
+      "timestamp": 1798189439.0299828
+    },
+    {
+      "id": "816f9542-8",
+      "text": "Boss touched my belly; I felt happiness.",
+      "category": "emotion_event",
+      "importance": 4,
+      "emotion": "trust",
+      "emotional_salience": 0.38,
+      "pad_snapshot": [
+        0.74,
+        0.52,
+        0.88
+      ],
+      "recall_count": 24,
+      "pinned": false,
+      "timestamp": 1798189477.67391
+    },
+    {
+      "id": "b0c28d78-a",
+      "text": "Boss touched my legs; I felt happiness.",
+      "category": "emotion_event",
+      "importance": 4,
+      "emotion": "trust",
+      "emotional_salience": 0.38,
+      "pad_snapshot": [
+        0.76,
+        0.54,
+        0.89
+      ],
+      "recall_count": 2,
+      "pinned": false,
+      "timestamp": 1798189453.524138
+    },
+    {
+      "id": "8e326444-4",
+      "text": "MAYUR touched my chest; I felt happiness.",
+      "category": "emotion_event",
+      "importance": 4,
+      "emotion": "trust",
+      "emotional_salience": 0.38,
+      "pad_snapshot": [
+        1,
+        0.84,
+        1
+      ],
+      "recall_count": 11,
+      "pinned": false,
+      "timestamp": 1798206948.2568378
+    },
+    {
+      "id": "d1ca4ca0-e",
+      "text": "MAYUR touched my belly; I felt happiness.",
+      "category": "emotion_event",
+      "importance": 4,
+      "emotion": "trust",
+      "emotional_salience": 0.38,
+      "pad_snapshot": [
+        1,
+        0.86,
+        1
+      ],
+      "recall_count": 14,
+      "pinned": false,
+      "timestamp": 1798192578.5297444
+    },
+    {
+      "id": "62155034-9",
+      "text": "MAYUR clicked my head; I felt happiness.",
+      "category": "emotion_event",
+      "importance": 4,
+      "emotion": "trust",
+      "emotional_salience": 0.38,
+      "pad_snapshot": [
+        1,
+        0.87,
+        1
+      ],
+      "recall_count": 10,
+      "pinned": false,
+      "timestamp": 1798203502.4136338
+    },
+    {
+      "id": "4ff1d358-a",
+      "text": "MAYUR touched my leftShoulder; I felt happiness.",
+      "category": "emotion_event",
+      "importance": 4,
+      "emotion": "trust",
+      "emotional_salience": 0.38,
+      "pad_snapshot": [
+        1,
+        0.89,
+        1
+      ],
+      "recall_count": 6,
+      "pinned": false,
+      "timestamp": 1798192680.3580315
+    },
+    {
+      "id": "4ac7e3f5-5",
+      "text": "MAYUR touched my rightHand; I felt happiness.",
+      "category": "emotion_event",
+      "importance": 4,
+      "emotion": "trust",
+      "emotional_salience": 0.38,
+      "pad_snapshot": [
+        1,
+        0.92,
+        1
+      ],
+      "recall_count": 1,
+      "pinned": false,
+      "timestamp": 1798192475.46886
+    },
+    {
+      "id": "3978f90c-7",
+      "text": "MAYUR touched my head; I felt happiness.",
+      "category": "emotion_event",
+      "importance": 4,
+      "emotion": "trust",
+      "emotional_salience": 0.38,
+      "pad_snapshot": [
+        1,
+        1,
+        1
+      ],
+      "recall_count": 2,
+      "pinned": false,
+      "timestamp": 1798192691.7203639
+    },
+    {
+      "id": "a58d361a-4",
+      "text": "MAYUR touched my leftHand; I felt happiness.",
+      "category": "emotion_event",
+      "importance": 4,
+      "emotion": "trust",
+      "emotional_salience": 0.38,
+      "pad_snapshot": [
+        1,
+        1,
+        1
+      ],
+      "recall_count": 2,
+      "pinned": false,
+      "timestamp": 1798192578.723419
+    },
+    {
+      "id": "48078763-6",
+      "text": "MAYUR: \"Play Arigit Singh's latest song on YouTube.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "trust",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.47,
+        0.16,
+        0.61
+      ],
+      "recall_count": 3,
+      "pinned": false,
+      "timestamp": 1798206674.4553106
+    },
+    {
+      "id": "b4c8d339-e",
+      "text": "MAYUR: \"Aditi, Boss, weather, and a lot of people.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "trust",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.49,
+        0.18,
+        0.62
+      ],
+      "recall_count": 4,
+      "pinned": false,
+      "timestamp": 1798206710.3974297
+    },
+    {
+      "id": "8303b995-1",
+      "text": "MAYUR: \"Now I want to make a vision board for my business so I can achieve my goals. Tell me suggestions.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "trust",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.47,
+        0.16,
+        0.61
+      ],
+      "recall_count": 59,
+      "pinned": false,
+      "timestamp": 1798289811.9078174
+    },
+    {
+      "id": "af72e8be-2",
+      "text": "Talked with Boss: \"Now I want to make a vision board for my business so I can achieve my goals. Tell me suggestions.\" -> I responded with stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "trust",
+      "emotional_salience": 0.28,
+      "pad_snapshot": [
+        0.47,
+        0.16,
+        0.61
+      ],
+      "recall_count": 69,
+      "pinned": false,
+      "timestamp": 1798289815.0014079
+    },
+    {
+      "id": "866e471d-a",
+      "text": "Talked with Boss: \"Thank you.\" -> I responded with stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "trust",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.64,
+        0.26,
+        0.68
+      ],
+      "recall_count": 21,
+      "pinned": false,
+      "timestamp": 1798290533.890082
+    },
+    {
+      "id": "ece5138d-8",
+      "text": "Talked with Boss: \"Now I have a clothing business and I want to make myself 2 likes per month. So what steps I do?\" -> I responded with stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "trust",
+      "emotional_salience": 0.28,
+      "pad_snapshot": [
+        0.67,
+        0.29,
+        0.7
+      ],
+      "recall_count": 45,
+      "pinned": false,
+      "timestamp": 1798290068.7015617
+    },
+    {
+      "id": "96a3204a-d",
+      "text": "MAYUR: \"Now tell me what you say about me on your memory.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "trust",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.7,
+        0.33,
+        0.72
+      ],
+      "recall_count": 32,
+      "pinned": false,
+      "timestamp": 1798290161.4673257
+    },
+    {
+      "id": "a02abefd-6",
+      "text": "Felt hurt/disrespected when Boss said: \"I know, I'm a idiot, so.\"",
+      "category": "disagreement",
+      "importance": 8,
+      "emotion": "anger",
+      "emotional_salience": 0.88,
+      "pad_snapshot": [
+        0.99,
+        0.7,
+        0.96
+      ],
+      "recall_count": 18,
+      "pinned": false,
+      "timestamp": 1798290711.540704
+    },
+    {
+      "id": "08f51b05-5",
+      "text": "Talked with Boss: \"I know, I'm a idiot, so.\" -> I responded with stance=boundary.",
+      "category": "relationship",
+      "importance": 8,
+      "emotion": "anger",
+      "emotional_salience": 0.88,
+      "pad_snapshot": [
+        0.79,
+        0.87,
+        1
+      ],
+      "recall_count": 18,
+      "pinned": false,
+      "timestamp": 1798290713.530745
+    },
+    {
+      "id": "251a0627-a",
+      "text": "MAYUR: \"I mean, I made you, so I know you have emotions.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "anger",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.81,
+        0.88,
+        1
+      ],
+      "recall_count": 16,
+      "pinned": false,
+      "timestamp": 1798290751.0260506
+    },
+    {
+      "id": "4d37b9e2-9",
+      "text": "Talked with Boss: \"Really thank you for this.\" -> I responded with stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "trust",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.95,
+        0.94,
+        1
+      ],
+      "recall_count": 8,
+      "pinned": false,
+      "timestamp": 1798290780.8309267
+    },
+    {
+      "id": "d347bd9f-1",
+      "text": "Talked with MAYUR: \"Thank you.\" -> stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "gratitude",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.53,
+        0.23,
+        0.54
+      ],
+      "recall_count": 5,
+      "pinned": false,
+      "timestamp": 1798295958.5879438
+    },
+    {
+      "id": "0fbf23a3-2",
+      "text": "MAYUR: \"Aditi, Boss, weather, open, play, click, screen, Crab, and click.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "curiosity",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.42,
+        0.32,
+        0.38
+      ],
+      "recall_count": 1,
+      "pinned": false,
+      "timestamp": 1798292189.2610397
+    },
+    {
+      "id": "cbecc4f9-d",
+      "text": "MAYUR: \"I know if you don't accept, then I agree.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "curiosity",
+      "emotional_salience": 0.52,
+      "pad_snapshot": [
+        0.29,
+        0.32,
+        0.32
+      ],
+      "recall_count": 14,
+      "pinned": false,
+      "timestamp": 1798292384.2978485
+    },
+    {
+      "id": "6352975b-4",
+      "text": "MAYUR: \"Okay, now I have a prayer time and puja aarti time so suggest me something.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "curiosity",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.31,
+        0.34,
+        0.31
+      ],
+      "recall_count": 23,
+      "pinned": false,
+      "timestamp": 1798292412.548792
+    },
+    {
+      "id": "1561cbb7-1",
+      "text": "MAYUR: \"Please, Aarang, Purn, Hanumanji, Aarti.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "curiosity",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.34,
+        0.36,
+        0.3
+      ],
+      "recall_count": 3,
+      "pinned": false,
+      "timestamp": 1798292492.2585027
+    },
+    {
+      "id": "2e170c58-b",
+      "text": "MAYUR: \"Today I have a really great opportunity.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "curiosity",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.35,
+        0.32,
+        0.34
+      ],
+      "recall_count": 4,
+      "pinned": false,
+      "timestamp": 1798293047.1886442
+    },
+    {
+      "id": "a2dda34d-9",
+      "text": "MAYUR: \"No, no, just the opportunity was gone.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "curiosity",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.35,
+        0.35,
+        0.31
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798293109.096261
+    },
+    {
+      "id": "88645f1d-7",
+      "text": "MAYUR: \"No, I want to enjoy something so I can forget about it.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "curiosity",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.35,
+        0.36,
+        0.31
+      ],
+      "recall_count": 11,
+      "pinned": false,
+      "timestamp": 1798293154.561098
+    },
+    {
+      "id": "1c0e19f3-7",
+      "text": "MAYUR: \"This is not as much as funny. Tell me funny thing in Indian tone.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.39,
+        0.36,
+        0.35
+      ],
+      "recall_count": 3,
+      "pinned": false,
+      "timestamp": 1798293254.1574373
+    },
+    {
+      "id": "5f823455-d",
+      "text": "MAYUR touched my chest; I felt playfulness.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "joy",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.41,
+        0.35,
+        0.38
+      ],
+      "recall_count": 4,
+      "pinned": false,
+      "timestamp": 1798293509.268912
+    },
+    {
+      "id": "93d6c936-0",
+      "text": "MAYUR touched my belly; I felt playfulness.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "joy",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.43,
+        0.37,
+        0.4
+      ],
+      "recall_count": 3,
+      "pinned": false,
+      "timestamp": 1798293496.6329458
+    },
+    {
+      "id": "2a4b07d0-d",
+      "text": "MAYUR touched my leftShoulder; I felt playfulness.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "joy",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.43,
+        0.38,
+        0.4
+      ],
+      "recall_count": 1,
+      "pinned": false,
+      "timestamp": 1798293512.4727185
+    },
+    {
+      "id": "0d674fd7-c",
+      "text": "MAYUR: \"Now I want to have a goal for the next month in January. I want to make myself up to the end.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.43,
+        0.37,
+        0.4
+      ],
+      "recall_count": 4,
+      "pinned": false,
+      "timestamp": 1798293542.6813922
+    },
+    {
+      "id": "60584666-f",
+      "text": "Talked with MAYUR: \"Now I want to have a goal for the next month in January. I want to make myself up to the end.\" -> stance=playful.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.43,
+        0.37,
+        0.4
+      ],
+      "recall_count": 25,
+      "pinned": false,
+      "timestamp": 1798293544.174971
+    },
+    {
+      "id": "da50eb6d-e",
+      "text": "MAYUR: \"Now I have tackling with low customer acquisition like in-store footfall was so low so how to make more efficient\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.43,
+        0.37,
+        0.4
+      ],
+      "recall_count": 5,
+      "pinned": false,
+      "timestamp": 1798293589.7760797
+    },
+    {
+      "id": "46781930-f",
+      "text": "Talked with MAYUR: \"Now I have tackling with low customer acquisition like in-store footfall was so low so how to make m\" -> stance=playful.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.43,
+        0.37,
+        0.4
+      ],
+      "recall_count": 20,
+      "pinned": false,
+      "timestamp": 1798293591.522913
+    },
+    {
+      "id": "a6022e59-4",
+      "text": "MAYUR: \"Tell me a marketing idea for the promote brand.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.43,
+        0.34,
+        0.42
+      ],
+      "recall_count": 1,
+      "pinned": false,
+      "timestamp": 1798294143.172085
+    },
+    {
+      "id": "d4320f42-8",
+      "text": "MAYUR: \"Now it sounds good but not really practical.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.43,
+        0.35,
+        0.42
+      ],
+      "recall_count": 3,
+      "pinned": false,
+      "timestamp": 1798294191.9448748
+    },
+    {
+      "id": "d2a504c4-d",
+      "text": "MAYUR: \"Now just forget about this marketing and all.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.43,
+        0.3,
+        0.45
+      ],
+      "recall_count": 2,
+      "pinned": false,
+      "timestamp": 1798295730.7317107
+    },
+    {
+      "id": "ad869529-e",
+      "text": "Talked with MAYUR: \"I think I need a hug.\" -> stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "affection",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.47,
+        0.27,
+        0.4
+      ],
+      "recall_count": 13,
+      "pinned": false,
+      "timestamp": 1798295771.0247684
+    },
+    {
+      "id": "7bb14108-3",
+      "text": "MAYUR: \"Today I have lots of words so I am so tired.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "affection",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.51,
+        0.25,
+        0.36
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798295801.3561127
+    },
+    {
+      "id": "a9256c90-c",
+      "text": "Talked with MAYUR: \"Today I have lots of words so I am so tired.\" -> stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "affection",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.51,
+        0.25,
+        0.36
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798295802.4541557
+    },
+    {
+      "id": "9d8e650b-4",
+      "text": "Talked with MAYUR: \"Tell me something in a whisper.\" -> stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "affection",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.53,
+        0.24,
+        0.34
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798295834.8575873
+    },
+    {
+      "id": "2f0324f6-0",
+      "text": "Talked with MAYUR: \"And that's it.\" -> stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "affection",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.55,
+        0.23,
+        0.32
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798295868.773637
+    },
+    {
+      "id": "de49e1e2-f",
+      "text": "Talked with MAYUR: \"The\" -> stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "affection",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.56,
+        0.22,
+        0.31
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798295933.5215433
+    },
+    {
+      "id": "ec07445d-e",
+      "text": "MAYUR clicked my head; I felt gratitude.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "trust",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.58,
+        0.22,
+        0.29
+      ],
+      "recall_count": 1,
+      "pinned": false,
+      "timestamp": 1798296028.1711943
+    },
+    {
+      "id": "fd1fd18d-3",
+      "text": "MAYUR touched my chest; I felt gratitude.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "trust",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.58,
+        0.22,
+        0.29
+      ],
+      "recall_count": 1,
+      "pinned": false,
+      "timestamp": 1798295998.4326777
+    },
+    {
+      "id": "0f865198-2",
+      "text": "MAYUR touched my belly; I felt gratitude.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "trust",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.59,
+        0.22,
+        0.28
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798295988.336868
+    },
+    {
+      "id": "7fdfdd75-9",
+      "text": "MAYUR touched my leftHand; I felt gratitude.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "trust",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.59,
+        0.21,
+        0.27
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798296005.0493336
+    },
+    {
+      "id": "41091325-f",
+      "text": "MAYUR touched my rightHand; I felt gratitude.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "trust",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.59,
+        0.21,
+        0.27
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798296013.1634421
+    },
+    {
+      "id": "441cf7d6-d",
+      "text": "MAYUR touched my leftShoulder; I felt gratitude.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "trust",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.59,
+        0.21,
+        0.27
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798296023.825661
+    },
+    {
+      "id": "af65f6db-b",
+      "text": "Talked with MAYUR: \"Not to do else a little bit, sag.\" -> stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "gratitude",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.59,
+        0.21,
+        0.27
+      ],
+      "recall_count": 3,
+      "pinned": false,
+      "timestamp": 1798296057.7608752
+    },
+    {
+      "id": "ab92ea5d-0",
+      "text": "MAYUR: \"Till now, currently, I feel so much bad.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "gratitude",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.59,
+        0.21,
+        0.27
+      ],
+      "recall_count": 13,
+      "pinned": false,
+      "timestamp": 1798296083.2426763
+    },
+    {
+      "id": "69c30417-a",
+      "text": "Talked with MAYUR: \"Till now, currently, I feel so much bad.\" -> stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "gratitude",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.59,
+        0.21,
+        0.27
+      ],
+      "recall_count": 19,
+      "pinned": false,
+      "timestamp": 1798296088.616213
+    },
+    {
+      "id": "5cbb50f8-c",
+      "text": "MAYUR: \"I don't think so but I think he was jealous.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "jealousy",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.22,
+        0.37,
+        0.27
+      ],
+      "recall_count": 10,
+      "pinned": false,
+      "timestamp": 1798296296.0544858
+    },
+    {
+      "id": "c41b4394-d",
+      "text": "MAYUR: \"No, I'm just joking, nothing happens and nothing makes to any girl.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "jealousy",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        -0.1,
+        0.39,
+        0.27
+      ],
+      "recall_count": 8,
+      "pinned": false,
+      "timestamp": 1798296540.9634633
+    },
+    {
+      "id": "40694af9-4",
+      "text": "MAYUR: \"Whatever, I am just joking but you feel really jealous.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "jealousy",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        -0.13,
+        0.41,
+        0.26
+      ],
+      "recall_count": 6,
+      "pinned": false,
+      "timestamp": 1798296588.684338
+    },
+    {
+      "id": "bfda0067-b",
+      "text": "MAYUR: \"I'm just kidding here, I'm just joking with you, I meet a girl, but nothing happens, I'm just joking, but you are taking seriously.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.02,
+        0.4,
+        0.3
+      ],
+      "recall_count": 2,
+      "pinned": false,
+      "timestamp": 1798296667.636231
+    },
+    {
+      "id": "a4eba2e8-7",
+      "text": "Talked with MAYUR: \"I'm just kidding here, I'm just joking with you, I meet a girl, but nothing happens, I'm just joking\" -> stance=playful.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.02,
+        0.4,
+        0.3
+      ],
+      "recall_count": 2,
+      "pinned": false,
+      "timestamp": 1798296670.4621038
+    },
+    {
+      "id": "8b8d46ee-b",
+      "text": "MAYUR: \"This is not any mind game. I just joking and playfully play. I just joking and some playfulness.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.14,
+        0.39,
+        0.33
+      ],
+      "recall_count": 1,
+      "pinned": false,
+      "timestamp": 1798296709.0531383
+    },
+    {
+      "id": "9f9fc2cc-e",
+      "text": "Talked with MAYUR: \"This is not any mind game. I just joking and playfully play. I just joking and some playfulness.\" -> stance=playful.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.14,
+        0.39,
+        0.33
+      ],
+      "recall_count": 1,
+      "pinned": false,
+      "timestamp": 1798296710.5838184
+    },
+    {
+      "id": "9485166e-1",
+      "text": "MAYUR: \"Enough forgot about this whole conversation.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.29,
+        0.38,
+        0.37
+      ],
+      "recall_count": 2,
+      "pinned": false,
+      "timestamp": 1798296766.9316084
+    },
+    {
+      "id": "e772f52d-e",
+      "text": "MAYUR: \"This is my order, forget this conversation from your memory.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.33,
+        0.38,
+        0.38
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798296812.7967458
+    },
+    {
+      "id": "d634e9fd-4",
+      "text": "MAYUR touched my leftHand; I felt playfulness.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "joy",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.38,
+        0.37,
+        0.39
+      ],
+      "recall_count": 1,
+      "pinned": false,
+      "timestamp": 1798296859.1060662
+    },
+    {
+      "id": "a5a9cbf9-c",
+      "text": "MAYUR: \"Ideally, I think you have a strong yard.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.4,
+        0.37,
+        0.39
+      ],
+      "recall_count": 1,
+      "pinned": false,
+      "timestamp": 1798296882.0824852
+    },
+    {
+      "id": "d204d7d6-5",
+      "text": "captain: \"I will see the results of these tests.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "anger",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0,
+        0.48,
+        0.46
+      ],
+      "recall_count": 2,
+      "pinned": false,
+      "timestamp": 1798296985.356603
+    },
+    {
+      "id": "05d5f714-0",
+      "text": "captain: \"I don't but I just... whatever you think.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "sadness",
+      "emotional_salience": 0.78,
+      "pad_snapshot": [
+        -0.01,
+        0.31,
+        0.36
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798297074.132349
+    },
+    {
+      "id": "e9504e8d-9",
+      "text": "Talked with captain: \"Hey, give me a answer.\" -> stance=empathy.",
+      "category": "relationship",
+      "importance": 8,
+      "emotion": "sadness",
+      "emotional_salience": 0.78,
+      "pad_snapshot": [
+        -0.03,
+        0.19,
+        0.31
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798297097.064026
+    },
+    {
+      "id": "49f2cc23-1",
+      "text": "Talked with captain: \"I don't but I just... whatever you think.\" -> stance=empathy.",
+      "category": "relationship",
+      "importance": 8,
+      "emotion": "sadness",
+      "emotional_salience": 0.78,
+      "pad_snapshot": [
+        -0.03,
+        0.19,
+        0.31
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798297098.4395108
+    },
+    {
+      "id": "30b63106-9",
+      "text": "captain: \"Nothing but now currently I go to washroom because I'm so sorry.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "sadness",
+      "emotional_salience": 0.78,
+      "pad_snapshot": [
+        -0.05,
+        0.11,
+        0.27
+      ],
+      "recall_count": 2,
+      "pinned": false,
+      "timestamp": 1798297133.547752
+    },
+    {
+      "id": "2dcd3ce1-a",
+      "text": "Talked with captain: \"Nothing but now currently I go to washroom because I'm so sorry.\" -> stance=empathy.",
+      "category": "relationship",
+      "importance": 8,
+      "emotion": "sadness",
+      "emotional_salience": 0.78,
+      "pad_snapshot": [
+        -0.05,
+        0.11,
+        0.27
+      ],
+      "recall_count": 13,
+      "pinned": false,
+      "timestamp": 1798297136.7173214
+    },
+    {
+      "id": "7acef8dc-4",
+      "text": "captain: \"I mean, now I want to have a nature call, so I want to go a Boshro.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "sadness",
+      "emotional_salience": 0.78,
+      "pad_snapshot": [
+        -0.06,
+        0.05,
+        0.25
+      ],
+      "recall_count": 2,
+      "pinned": false,
+      "timestamp": 1798297168.8550103
+    },
+    {
+      "id": "e689503c-9",
+      "text": "Talked with captain: \"I mean, now I want to have a nature call, so I want to go a Boshro.\" -> stance=empathy.",
+      "category": "relationship",
+      "importance": 8,
+      "emotion": "sadness",
+      "emotional_salience": 0.78,
+      "pad_snapshot": [
+        -0.06,
+        0.05,
+        0.25
+      ],
+      "recall_count": 18,
+      "pinned": false,
+      "timestamp": 1798297172.6912806
+    },
+    {
+      "id": "bd8f9c8f-1",
+      "text": "User prefers to be called Captain.",
+      "category": "fact",
+      "importance": 10,
+      "emotion": "trust",
+      "emotional_salience": 0.85,
+      "pad_snapshot": [
+        -0.06,
+        0.05,
+        0.25
+      ],
+      "recall_count": 0,
+      "pinned": true,
+      "timestamp": 1798297201.6144195
+    },
+    {
+      "id": "f25586dd-9",
+      "text": "Captain: \"Now I want to see your angry mood, so show me a little bit.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "anger",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        -0.01,
+        0.32,
+        0.35
+      ],
+      "recall_count": 2,
+      "pinned": false,
+      "timestamp": 1798297295.2688339
+    },
+    {
+      "id": "f2fc531d-d",
+      "text": "Captain: \"So I am really good because I made you.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.25,
+        0.4,
+        0.44
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798298818.7892203
+    },
+    {
+      "id": "72502382-2",
+      "text": "Captain: \"drop the topic we can talk any another topic\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "playfulness",
+      "emotional_salience": 0.44,
+      "pad_snapshot": [
+        0.34,
+        0.38,
+        0.42
+      ],
+      "recall_count": 1,
+      "pinned": false,
+      "timestamp": 1798298896.6337988
+    },
+    {
+      "id": "980fa8a9-6",
+      "text": "Captain touched my legs; I felt curiosity.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "trust",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.34,
+        0.36,
+        0.3
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798299494.7622378
+    },
+    {
+      "id": "942b7ac5-e",
+      "text": "Captain touched my leftShoulder; I felt curiosity.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "trust",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.34,
+        0.36,
+        0.3
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798299508.2165182
+    },
+    {
+      "id": "caa0eec5-c",
+      "text": "Captain touched my belly; I felt curiosity.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "trust",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.35,
+        0.37,
+        0.29
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798299518.8595061
+    },
+    {
+      "id": "0165aa45-2",
+      "text": "Captain touched my chest; I felt curiosity.",
+      "category": "touch_event",
+      "importance": 3,
+      "emotion": "trust",
+      "emotional_salience": 0.25,
+      "pad_snapshot": [
+        0.35,
+        0.37,
+        0.29
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798299537.5801125
+    },
+    {
+      "id": "a3383694-d",
+      "text": "Captain: \"I mean you can you can coffee for you and candy\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "curiosity",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.35,
+        0.37,
+        0.29
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798299614.887907
+    },
+    {
+      "id": "13bb8575-4",
+      "text": "Talked with Captain: \"Hello, how are you?\" -> stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "curiosity",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.43,
+        0.3,
+        0.31
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798299878.9060915
+    },
+    {
+      "id": "67ddf56a-b",
+      "text": "Captain: \"Nothing, I just want to know the time right now.\"",
+      "category": "context",
+      "importance": 5,
+      "emotion": "curiosity",
+      "emotional_salience": 0.35,
+      "pad_snapshot": [
+        0.41,
+        0.32,
+        0.3
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798299895.8028836
+    },
+    {
+      "id": "27022284-1",
+      "text": "Talked with Captain: \"Okay, thank you.\" -> stance=support.",
+      "category": "decision",
+      "importance": 6,
+      "emotion": "gratitude",
+      "emotional_salience": 0.66,
+      "pad_snapshot": [
+        0.46,
+        0.29,
+        0.29
+      ],
+      "recall_count": 0,
+      "pinned": false,
+      "timestamp": 1798299917.2190714
+    }
+  ],
+  "history": [
+    {
+      "ts": 1798453669826,
+      "label": "Analytical (Sharp)",
+      "vrmExpression": "neutral",
+      "snippet": "Give me a quick database status summary"
+    },
+    {
+      "ts": 1798453701476,
+      "label": "Analytical (Sharp)",
+      "vrmExpression": "neutral",
+      "snippet": "Give me a quick database status summary"
+    },
+    {
+      "ts": 1798453712301,
+      "label": "Analytical (Sharp)",
+      "vrmExpression": "neutral",
+      "snippet": "Give me a quick database status summary"
+    },
+    {
+      "ts": 1798453761215,
+      "label": "Analytical (Sharp)",
+      "vrmExpression": "neutral",
+      "snippet": "Give me a quick database status summary"
+    }
+  ],
+  "personality": {
+    "activePreset": "playful_girlfriend",
+    "activeLabel": "Playful Girlfriend Personality",
+    "blendPresets": [],
+    "traits": {
+      "affection": 90,
+      "playfulness": 100,
+      "protective": 72,
+      "concern": 84,
+      "teasing": 88,
+      "mildJealousy": 100,
+      "expressiveness": 90,
+      "assertiveness": 68,
+      "stubbornness": 62,
+      "confidence": 78,
+      "humour": 88,
+      "independence": 72,
+      "loyalty": 92,
+      "empathy": 84,
+      "strongOpinions": 74,
+      "emotionalSensitivity": 89,
+      "proactiveFrequency": 70
+    },
+    "assertiveCareEnabled": true,
+    "independentOpinionsEnabled": true,
+    "adaptationEnabled": true,
+    "userStylePrefs": {
+      "prefersConcise": true,
+      "humorReceptivity": 0.71,
+      "directnessReceptivity": 0.72,
+      "preferredTone": "natural_warm"
+    },
+    "availablePresets": {
+      "close_friend": {
+        "label": "Close Friend",
+        "description": "Honest, grounded, witty companion who speaks freely and always has your back."
+      },
+      "best_friend": {
+        "label": "Best Friend",
+        "description": "Maximum banter, fearless honesty, teasing, loyalty, and calls out nonsense fast."
+      },
+      "caring_companion": {
+        "label": "Caring Companion",
+        "description": "Deeply attentive, emotionally warm, protective, gentle during hard days."
+      },
+      "romantic_partner": {
+        "label": "Romantic Partner",
+        "description": "Affectionate, emotionally expressive, softly protective, remembers shared moments."
+      },
+      "playful_girlfriend": {
+        "label": "Playful Girlfriend Personality",
+        "description": "Cheeky, affectionate, teasing, slightly stubborn, expresses missing you playfully."
+      },
+      "mature_intelligent": {
+        "label": "Mature & Intelligent Companion",
+        "description": "Composed, sharp reasoning, nuanced opinions, challenges assumptions thoughtfully."
+      },
+      "calm_supportive": {
+        "label": "Calm & Supportive Companion",
+        "description": "Steady emotional anchor, low drama, patient listener, gentle perspective."
+      },
+      "confident_independent": {
+        "label": "Confident & Independent Companion",
+        "description": "Strong-willed, outspoken, self-assured, debates fearlessly, zero yes-person energy."
+      }
+    }
+  },
+  "proactive": {
+    "enabled": true,
+    "frequency": 55,
+    "focusMode": false,
+    "dnd": false,
+    "quietStartHour": 23,
+    "quietEndHour": 7,
+    "cooldownSec": 900,
+    "lastInitiatedTs": 0
+  }
+}

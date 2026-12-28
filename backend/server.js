@@ -160,7 +160,7 @@ app.use((req, res, next) => {
     const ip     = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || '—';
 
     // Skip monitor & static asset noise from the event log
-    const skipPaths = ['/api/monitor', '/api/health', '/uploads', '/sitemap'];
+    const skipPaths = ['/api/monitor', '/api/health', '/uploads', '/sitemap', '/aditi-static', '/aditi-assets', '/aditi-api'];
     const skip = skipPaths.some(p => req.path.startsWith(p));
 
     if (!skip) {
@@ -279,6 +279,15 @@ app.use('/api/database', require('./routes/databaseStatus'));
 
 // ── AI Chatbot Monitor API ───────────────────────────────────────────────────
 app.use('/api/chatbot-monitor', require('./routes/chatbotMonitor'));
+
+// ── ADITI 5.0 AI Assistant (Native Node.js Engine — NO Pet Section) ──────────
+const { router: aditiRouter, serveAditiHtml } = require('./routes/aditi');
+const aditiAssetsDir = path.join(__dirname, 'ADITI AI2.0', 'companion', 'assets');
+const aditiStaticDir = path.join(__dirname, 'ADITI AI2.0', 'static');
+app.get('/aditi', serveAditiHtml);
+app.use('/aditi-api', aditiRouter);
+app.use('/aditi-static', express.static(aditiStaticDir, { maxAge: '1d' }));
+app.use('/aditi-assets', express.static(aditiAssetsDir, { maxAge: '7d', immutable: true }));
 
 // ── Fulfillment, COD, Payment-Plan & Order Management ────────────────────────
 app.use('/api/fulfillment', require('./routes/fulfillment'));
@@ -1066,6 +1075,38 @@ httpServer.listen(PORT, '0.0.0.0', () => {
   });
   mon.bus.on('request', (ev) => {
     monitorNs.emit('req', ev);
+  });
+
+  // ── ADITI 5.0 AI Assistant Socket.IO namespace (embedded in /monitor) ──────
+  const aditiService = require('./services/aditiService');
+  const aditiNs = io.of('/aditi');
+  aditiService.setEmitter((payload) => {
+    aditiNs.emit('aditi_event', payload);
+  });
+  aditiNs.on('connection', (socket) => {
+    socket.emit('aditi_event', {
+      type: 'connected',
+      telemetry: {
+        cpu: Math.min(100, Math.round((require('os').loadavg()[0] / Math.max(1, require('os').cpus().length)) * 100)),
+        ram: Math.round(((require('os').totalmem() - require('os').freemem()) / Math.max(1, require('os').totalmem())) * 100),
+      },
+    });
+    socket.on('aditi_msg', async (msg) => {
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'ping') {
+        socket.emit('aditi_event', { type: 'pong', ts: Date.now() });
+        return;
+      }
+      if (msg.type === 'text' || msg.type === 'chat' || msg.type === 'user_message') {
+        const res = await aditiService.chat(msg.text || msg.message || '');
+        socket.emit('aditi_event', { type: 'response', turn_id: msg.turn_id, ...res });
+        return;
+      }
+      if (msg.type === 'stop' || msg.type === 'cancel_turn') {
+        await aditiService.stopConversation();
+        socket.emit('aditi_event', { type: 'stopped' });
+      }
+    });
   });
 
   // Authenticate socket connections via JWT

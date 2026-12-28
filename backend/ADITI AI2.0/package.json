@@ -1,0 +1,99 @@
+{
+  "name": "aditi-ai-desktop",
+  "version": "5.0.0",
+  "description": "ADITI 5.0 - Advanced Virtual Life, Multi-Agent AI & Human Behaviour Simulation Engine",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "icons": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_ico_from_master.ps1",
+    "seed": "python scripts/export_vault_seed.py",
+    "pack": "npx --yes electron-builder --win portable --x64",
+    "dist": "npx --yes electron-builder --win portable nsis --x64",
+    "build": "cmd /c Compile_ADITI_App.bat"
+  },
+  "keywords": [
+    "jarvis",
+    "ai",
+    "assistant",
+    "desktop",
+    "voice"
+  ],
+  "author": "Mayur",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.4.11"
+  },
+  "dependencies": {
+    "@pixiv/three-vrm": "^3.7.0",
+    "three": "^0.188.0"
+  },
+  "build": {
+    "appId": "com.mayur.aditi5",
+    "productName": "ADITI 5.0",
+    "copyright": "Copyright © Mayur",
+    "compression": "normal",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json",
+      "companion/**/*",
+      "!companion/assets/characters/**/*",
+      "static/**/*",
+      "!static/latest_screenshot.png",
+      "assets/**/*",
+      "!assets/aditi_logo_master.png",
+      "node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "dist/aditi_backend",
+        "to": "backend",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "virtual_life/data/aditi_key_vault_seed.json",
+        "to": "seed/aditi_key_vault_seed.json"
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": true,
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "ADITI-5.0-Portable.exe",
+      "requestExecutionLevel": "user"
+    },
+    "nsis": {
+      "artifactName": "ADITI-5.0-Setup.exe",
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ADITI 5.0",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

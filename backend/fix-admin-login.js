@@ -7,18 +7,12 @@ const { Pool } = require('pg');
 //  Run this to ensure admin exists and can log in from any database
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const RAW_URLS = [
-  process.env.DATABASE_URL_1,
-  process.env.DATABASE_URL_2,
-  process.env.DATABASE_URL_3,
-].filter(Boolean);
+const { getDatabaseUrls, cleanDatabaseUrl } = require('./config/dbUrls');
+
+const RAW_URLS = getDatabaseUrls();
 
 function cleanUrl(raw) {
-  return raw
-    .replace(/[?&]sslmode=[^&]*/g, '')
-    .replace(/[?&]channel_binding=[^&]*/g, '')
-    .replace(/\?&/, '?')
-    .replace(/[?&]+$/, '');
+  return cleanDatabaseUrl(raw);
 }
 
 function makePool(url) {
@@ -106,7 +100,7 @@ async function fixAdminLogin() {
   
   if (RAW_URLS.length === 0) {
     console.error('❌ No database URLs found in .env');
-    console.error('   Please ensure DATABASE_URL_1, DATABASE_URL_2, DATABASE_URL_3 are set');
+    console.error('   Please ensure DATABASE_URL_1..DATABASE_URL_5 are set');
     process.exit(1);
   }
   

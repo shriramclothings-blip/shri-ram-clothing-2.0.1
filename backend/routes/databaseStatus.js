@@ -1,9 +1,12 @@
 const express = require('express');
 const router = express.Router();
+const { Pool } = require('pg');
 const { pool } = require('../config/db');
+const { getConfiguredDatabaseEntries, cleanDatabaseUrl } = require('../config/dbUrls');
 const DatabaseMonitor = require('../database-monitor');
 
 let monitor = null;
+const syncHistory = [];
 
 // Initialize monitor on first use
 function getMonitor() {
@@ -11,6 +14,21 @@ function getMonitor() {
     monitor = new DatabaseMonitor();
   }
   return monitor;
+}
+
+function isAuthorized(req) {
+  const secret = req.body?.secret || req.headers['x-monitor-key'] || req.query?.key;
+  if (process.env.MONITOR_SECRET && secret === process.env.MONITOR_SECRET) return true;
+  if (!process.env.MONITOR_SECRET) return true;
+  const authHdr = req.headers.authorization?.split(' ')[1];
+  if (authHdr) {
+    try {
+      const jwt = require('jsonwebtoken');
+      const payload = jwt.verify(authHdr, process.env.JWT_SECRET);
+      if (payload?.role && ['super_admin', 'admin'].includes(payload.role)) return true;
+    } catch {}
+  }
+  return false;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -67,19 +85,8 @@ router.get('/compare', async (req, res) => {
 // ══════════════════════════════════════════════════════════════════════════════
 router.post('/sync', async (req, res) => {
   try {
-    const { secret, sourceIndex = 0 } = req.body || {};
-    let authorized = Boolean(process.env.MONITOR_SECRET && secret === process.env.MONITOR_SECRET);
-    if (!authorized) {
-      const authHdr = req.headers.authorization?.split(' ')[1];
-      if (authHdr) {
-        try {
-          const jwt = require('jsonwebtoken');
-          const payload = jwt.verify(authHdr, process.env.JWT_SECRET);
-          if (payload?.role && ['super_admin', 'admin'].includes(payload.role)) authorized = true;
-        } catch {}
-      }
-    }
-    if (!authorized) {
+    const { sourceIndex = 0 } = req.body || {};
+    if (!isAuthorized(req)) {
       return res.status(403).json({
         success: false,
         error: 'Unauthorized - invalid secret or admin token'
@@ -95,18 +102,40 @@ router.post('/sync', async (req, res) => {
         syncStatus: mon.syncStatus
       });
     }
+
+    const histEntry = {
+      id: `sync_${Date.now()}`,
+      startedAt: new Date().toISOString(),
+      source: `DB${parseInt(sourceIndex, 10) + 1}`,
+      status: 'running',
+      durationMs: null,
+      result: null,
+    };
+    syncHistory.unshift(histEntry);
+    if (syncHistory.length > 30) syncHistory.length = 30;
     
     // Trigger sync in background
     res.json({
       success: true,
       message: 'Sync started',
-      syncStatus: mon.syncStatus
+      syncStatus: mon.syncStatus,
+      entryId: histEntry.id,
     });
     
     // Run sync asynchronously
-    mon.triggerSync(sourceIndex).catch(err => {
-      console.error('Background sync error:', err);
-    });
+    const started = Date.now();
+    mon.triggerSync(parseInt(sourceIndex, 10))
+      .then((ok) => {
+        histEntry.status = ok ? 'completed' : 'skipped';
+        histEntry.durationMs = Date.now() - started;
+        histEntry.result = mon.syncStatus.lastResult || null;
+      })
+      .catch(err => {
+        histEntry.status = 'failed';
+        histEntry.durationMs = Date.now() - started;
+        histEntry.error = err.message;
+        console.error('Background sync error:', err);
+      });
     
   } catch (error) {
     res.status(500).json({
@@ -121,16 +150,17 @@ router.post('/sync', async (req, res) => {
 // ══════════════════════════════════════════════════════════════════════════════
 router.get('/health/:dbIndex', async (req, res) => {
   try {
-    const dbIndex = parseInt(req.params.dbIndex) - 1;
+    const mon = getMonitor();
+    const dbIndex = parseInt(req.params.dbIndex, 10) - 1;
+    const totalDbs = mon.pools.length;
     
-    if (dbIndex < 0 || dbIndex > 2) {
+    if (isNaN(dbIndex) || dbIndex < 0 || dbIndex >= totalDbs) {
       return res.status(400).json({
         success: false,
-        error: 'Invalid database index (must be 1, 2, or 3)'
+        error: `Invalid database index (must be 1–${totalDbs})`
       });
     }
     
-    const mon = getMonitor();
     const healthy = await mon.checkHealth(dbIndex);
     
     res.json({
@@ -173,6 +203,106 @@ router.get('/active', async (req, res) => {
       error: error.message
     });
   }
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// GET /api/database/history - Recent manual sync history & last sync result
+// ══════════════════════════════════════════════════════════════════════════════
+router.get('/history', (_req, res) => {
+  const mon = getMonitor();
+  res.json({
+    success: true,
+    syncStatus: mon.syncStatus,
+    history: syncHistory,
+    timestamp: new Date(),
+  });
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// GET /api/database/scheduler - Auto-sync scheduler state & settings
+// ══════════════════════════════════════════════════════════════════════════════
+router.get('/scheduler', async (_req, res) => {
+  try {
+    const getScheduler = require('../database-scheduler');
+    const sched = getScheduler();
+    const status = await sched.getStatus();
+    res.json({
+      success: true,
+      autoSyncEnabled: process.env.AUTO_SYNC_ENABLED !== 'false',
+      ...status,
+      timestamp: new Date(),
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// POST /api/database/scheduler/toggle - Start or stop auto-sync scheduler
+// ══════════════════════════════════════════════════════════════════════════════
+router.post('/scheduler/toggle', async (req, res) => {
+  if (!isAuthorized(req)) {
+    return res.status(403).json({ success: false, error: 'Unauthorized — invalid MONITOR_SECRET' });
+  }
+  try {
+    const getScheduler = require('../database-scheduler');
+    const sched = getScheduler();
+    if (req.body?.action === 'stop' || (req.body?.action !== 'start' && sched.isRunning)) {
+      sched.stop();
+      return res.json({ success: true, running: false, message: 'Auto-sync scheduler paused' });
+    }
+    sched.start().catch(() => {});
+    return res.json({ success: true, running: true, message: 'Auto-sync scheduler started' });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// GET /api/database/schema - Table & migration count across every DB node
+// ══════════════════════════════════════════════════════════════════════════════
+router.get('/schema', async (_req, res) => {
+  const entries = getConfiguredDatabaseEntries();
+  const nodes = await Promise.all(
+    entries.map(async (entry) => {
+      const p = new Pool({
+        connectionString: cleanDatabaseUrl(entry.url),
+        ssl: { rejectUnauthorized: false },
+        max: 1,
+        connectionTimeoutMillis: 8000,
+      });
+      try {
+        const tbl = await p.query("SELECT COUNT(*)::int AS cnt FROM pg_tables WHERE schemaname = 'public'");
+        const mig = await p.query('SELECT COUNT(*)::int AS cnt FROM src_migrations').catch(() => ({ rows: [{ cnt: 0 }] }));
+        const size = await p.query('SELECT pg_size_pretty(pg_database_size(current_database())) AS pretty');
+        return {
+          node: entry.index,
+          label: entry.label,
+          healthy: true,
+          tables: tbl.rows[0].cnt,
+          migrations: mig.rows[0].cnt,
+          size: size.rows[0].pretty,
+        };
+      } catch (err) {
+        return { node: entry.index, label: entry.label, healthy: false, error: err.message.split('\n')[0] };
+      } finally {
+        await p.end().catch(() => {});
+      }
+    })
+  );
+  res.json({ success: true, nodes, timestamp: new Date() });
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// POST /api/database/migrate - Broadcast idempotent migrations to all DBs
+// ══════════════════════════════════════════════════════════════════════════════
+router.post('/migrate', async (req, res) => {
+  if (!isAuthorized(req)) {
+    return res.status(403).json({ success: false, error: 'Unauthorized — invalid MONITOR_SECRET' });
+  }
+  res.json({ success: true, message: 'Broadcast migrations started across all healthy databases.' });
+  const { broadcastMigrations } = require('../migrations/broadcastMigrations');
+  broadcastMigrations().catch((err) => console.error('Broadcast migration error:', err.message));
 });
 
 module.exports = router;

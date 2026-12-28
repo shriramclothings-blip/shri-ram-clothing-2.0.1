@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <defs>
+    <linearGradient id="archL" x1="68" y1="36" x2="128" y2="216" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="45%" stop-color="#E2E5EC"/>
+      <stop offset="100%" stop-color="#8B909C"/>
+    </linearGradient>
+    <linearGradient id="archR" x1="188" y1="36" x2="128" y2="216" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F2F4F8"/>
+      <stop offset="45%" stop-color="#C2C7D2"/>
+      <stop offset="100%" stop-color="#686D78"/>
+    </linearGradient>
+    <linearGradient id="arcH" x1="36" y1="168" x2="220" y2="168" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#DFE3EB" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="78%" stop-color="#DFE3EB" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="pearlM" cx="123" cy="118" r="17" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="68%" stop-color="#EAEDF3"/>
+      <stop offset="100%" stop-color="#9EA4B2"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Subtle platinum horizon arc behind open-apex titanium A -->
+  <path d="M40 182 C88 152 168 152 216 182 C168 160 88 160 40 182 Z" fill="url(#arcH)"/>
+
+  <!-- Left open-apex sculptural arch -->
+  <path d="M123 36 C100 44 77 104 54 206 L74 206 C93 114 109 62 123 41 Z" fill="url(#archL)"/>
+
+  <!-- Right open-apex sculptural arch -->
+  <path d="M133 36 C156 44 179 104 202 206 L182 206 C163 114 147 62 133 41 Z" fill="url(#archR)"/>
+
+  <!-- Luminous alabaster center pearl -->
+  <circle cx="128" cy="124" r="15" fill="url(#pearlM)"/>
+  <circle cx="123" cy="118" r="4.5" fill="#FFFFFF" opacity="0.92"/>
+</svg>

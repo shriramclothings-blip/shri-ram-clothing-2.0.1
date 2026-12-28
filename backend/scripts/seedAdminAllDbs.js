@@ -7,12 +7,13 @@ const ADMIN_EMAIL    = 'admin@shriramclothings.com';
 const ADMIN_PASSWORD = 'Admin@2024';
 const ADMIN_NAME     = 'Super Admin';
 
-// ─── All 3 database URLs ───────────────────────────────────────────────────────
-const DB_URLS = [
-  { label: 'DB1 (Primary)',   url: process.env.DATABASE_URL_1 },
-  { label: 'DB2 (Secondary)', url: process.env.DATABASE_URL_2 },
-  { label: 'DB3 (Backup)',    url: process.env.DATABASE_URL_3 },
-].filter(d => d.url);
+const { getConfiguredDatabaseEntries } = require('../config/dbUrls');
+
+// ─── All configured database URLs ──────────────────────────────────────────────
+const DB_URLS = getConfiguredDatabaseEntries().map((d) => ({
+  label: d.label,
+  url: d.url,
+}));
 
 function buildPool(url) {
   const clean = url
@@ -92,7 +93,7 @@ async function main() {
   console.log('═══════════════════════════════════════════════');
 
   if (DB_URLS.length === 0) {
-    console.error('❌ No DATABASE_URL_1/2/3 found in .env');
+    console.error('❌ No DATABASE_URL_1..DATABASE_URL_5 found in .env');
     process.exit(1);
   }
 

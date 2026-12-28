@@ -1,5 +1,5 @@
 /**
- * Creates super admin on ALL 3 databases
+ * Creates super admin on ALL configured databases (DB1/DB2/DB3/DB4/...)
  */
 require('dotenv').config();
 const { Pool } = require('pg');
@@ -38,12 +38,10 @@ async function createOnDb(dbName, url) {
     }
 }
 
+const { getConfiguredDatabaseEntries } = require('./config/dbUrls');
+
 async function run() {
-    const dbs = [
-        ['DB1', process.env.DATABASE_URL_1],
-        ['DB2', process.env.DATABASE_URL_2],
-        ['DB3', process.env.DATABASE_URL_3],
-    ].filter(([, url]) => url);
+    const dbs = getConfiguredDatabaseEntries().map((d) => [d.label, d.url]);
 
     console.log(`\nCreating super admin on ${dbs.length} database(s)...\n`);
     for (const [name, url] of dbs) {

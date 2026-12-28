@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>ADITI AI 3.0 — Skydive & Romeo Overlay</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent;
+      pointer-events: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    #overlay-root {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    #annotations-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    /* Romeo Virtual AI Cursor */
+    #ai-cursor {
+      position: fixed;
+      left: 0;
+      top: 0;
+      transform: translate(-100px, -100px);
+      transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 9999;
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      will-change: transform, opacity;
+    }
+
+    #ai-cursor.visible { opacity: 1; }
+
+    .cursor-pointer-wrap {
+      position: relative;
+      width: 30px;
+      height: 30px;
+      filter: drop-shadow(0 0 8px rgba(0, 229, 255, 0.9)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.65));
+    }
+
+    .cursor-halo {
+      position: absolute;
+      left: -8px;
+      top: -8px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(0, 229, 255, 0.8);
+      animation: halo-pulse 1.8s infinite ease-out;
+    }
+
+    .cursor-tag {
+      margin-top: 16px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(8, 13, 26, 0.9);
+      border: 1px solid rgba(0, 229, 255, 0.65);
+      color: #e6fcff;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.55), 0 0 16px rgba(0, 229, 255, 0.35);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .cursor-tag .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #00e5ff;
+      box-shadow: 0 0 8px #00e5ff;
+    }
+
+    /* Click Ripple */
+    .click-ripple {
+      position: fixed;
+      width: 12px;
+      height: 12px;
+      margin-left: -6px;
+      margin-top: -6px;
+      border-radius: 50%;
+      border: 2.5px solid #00e5ff;
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.8);
+      pointer-events: none;
+      animation: ripple-expand 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Skydive Annotation Primitives */
+    .ann-box {
+      position: fixed;
+      border: 2px solid #00e5ff;
+      border-radius: 10px;
+      background: rgba(0, 229, 255, 0.08);
+      box-shadow: 0 0 22px rgba(0, 229, 255, 0.45), inset 0 0 16px rgba(0, 229, 255, 0.14);
+      animation: ann-pop 0.25s ease-out;
+    }
+
+    .ann-circle {
+      position: fixed;
+      border: 2.5px solid #00e5ff;
+      border-radius: 50%;
+      background: rgba(0, 229, 255, 0.06);
+      box-shadow: 0 0 26px rgba(0, 229, 255, 0.55), inset 0 0 20px rgba(168, 85, 247, 0.2);
+      animation: ann-pulse 1.8s infinite ease-in-out;
+    }
+
+    .ann-label {
+      position: absolute;
+      left: 0;
+      top: -28px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: rgba(7, 12, 24, 0.92);
+      border: 1px solid rgba(0, 229, 255, 0.7);
+      color: #f0fdff;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+    }
+
+    .ann-badge {
+      position: fixed;
+      padding: 8px 14px;
+      border-radius: 12px;
+      background: rgba(7, 12, 24, 0.92);
+      border: 1px solid rgba(0, 229, 255, 0.6);
+      color: #f8fafc;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6), 0 0 20px rgba(0, 229, 255, 0.28);
+      animation: ann-pop 0.25s ease-out;
+    }
+
+    @keyframes halo-pulse {
+      0% { transform: scale(0.7); opacity: 0.95; }
+      100% { transform: scale(2.2); opacity: 0; }
+    }
+
+    @keyframes ripple-expand {
+      0% { transform: scale(0.5); opacity: 1; }
+      100% { transform: scale(5.2); opacity: 0; }
+    }
+
+    @keyframes ann-pop {
+      0% { transform: scale(0.86); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    @keyframes ann-pulse {
+      0%, 100% { transform: scale(1); opacity: 0.95; }
+      50% { transform: scale(1.06); opacity: 0.7; }
+    }
+  </style>
+</head>
+<body>
+  <div id="overlay-root">
+    <div id="annotations-layer"></div>
+    <svg id="arrow-layer" style="position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;"></svg>
+
+    <div id="ai-cursor">
+      <div class="cursor-pointer-wrap">
+        <div class="cursor-halo"></div>
+        <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+          <defs>
+            <linearGradient id="cGrad" x1="0" y1="0" x2="24" y2="24">
+              <stop offset="0%" stop-color="#e0fbff"/>
+              <stop offset="50%" stop-color="#00e5ff"/>
+              <stop offset="100%" stop-color="#a855f7"/>
+            </linearGradient>
+          </defs>
+          <path d="M4 3L23 12.2L14.2 14.8L11.2 23.5L4 3Z" fill="url(#cGrad)" stroke="#050812" stroke-width="1.4" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="cursor-tag"><span class="dot"></span><span id="cursor-label">ADITI AI</span></div>
+    </div>
+  </div>
+
+  <script>
+    const cursorEl = document.getElementById('ai-cursor');
+    const cursorLabel = document.getElementById('cursor-label');
+    const annLayer = document.getElementById('annotations-layer');
+    const arrowLayer = document.getElementById('arrow-layer');
+    let hideCursorTimer = null;
+    let autoClearTimer = null;
+
+    function scaleCoords(evt) {
+      const sw = evt.screenWidth || window.innerWidth;
+      const sh = evt.screenHeight || window.innerHeight;
+      const sx = window.innerWidth / sw;
+      const sy = window.innerHeight / sh;
+      return {
+        x: Math.round((evt.x || 0) * sx),
+        y: Math.round((evt.y || 0) * sy),
+        w: Math.round((evt.width || 160) * sx),
+        h: Math.round((evt.height || 56) * sy)
+      };
+    }
+
+    function clearAnnotations() {
+      annLayer.innerHTML = '';
+      arrowLayer.innerHTML = '';
+    }
+
+    function handleEvent(evt) {
+      if (!evt || !evt.type) return;
+
+      if (evt.type === 'clear') {
+        clearAnnotations();
+        return;
+      }
+
+      if (evt.type === 'cursor_hide') {
+        cursorEl.classList.remove('visible');
+        return;
+      }
+
+      if (evt.type === 'cursor_move') {
+        const { x, y } = scaleCoords(evt);
+        cursorEl.style.transform = `translate(${x}px, ${y}px)`;
+        cursorLabel.textContent = evt.label || 'ADITI AI';
+        cursorEl.classList.add('visible');
+        clearTimeout(hideCursorTimer);
+        hideCursorTimer = setTimeout(() => cursorEl.classList.remove('visible'), 6500);
+        return;
+      }
+
+      if (evt.type === 'cursor_click') {
+        const { x, y } = scaleCoords(evt);
+        const ripple = document.createElement('div');
+        ripple.className = 'click-ripple';
+        ripple.style.left = `${x}px`;
+        ripple.style.top = `${y}px`;
+        if (evt.button === 'right') ripple.style.borderColor = '#a855f7';
+        document.body.appendChild(ripple);
+        setTimeout(() => ripple.remove(), 700);
+        return;
+      }
+
+      if (evt.type === 'annotate') {
+        const { x, y, w, h } = scaleCoords(evt);
+        const color = evt.color || '#00e5ff';
+        const style = (evt.style || 'box').toLowerCase();
+
+        if (style === 'arrow') {
+          const x2 = x + w;
+          const y2 = y + h;
+          const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          line.setAttribute('x1', x);
+          line.setAttribute('y1', y);
+          line.setAttribute('x2', x2);
+          line.setAttribute('y2', y2);
+          line.setAttribute('stroke', color);
+          line.setAttribute('stroke-width', '3');
+          line.setAttribute('stroke-linecap', 'round');
+          line.style.filter = `drop-shadow(0 0 6px ${color})`;
+          arrowLayer.appendChild(line);
+
+          const angle = Math.atan2(y2 - y, x2 - x);
+          const head = 13;
+          const p1x = x2 - head * Math.cos(angle - Math.PI / 6);
+          const p1y = y2 - head * Math.sin(angle - Math.PI / 6);
+          const p2x = x2 - head * Math.cos(angle + Math.PI / 6);
+          const p2y = y2 - head * Math.sin(angle + Math.PI / 6);
+          const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+          poly.setAttribute('points', `${x2},${y2} ${p1x},${p1y} ${p2x},${p2y}`);
+          poly.setAttribute('fill', color);
+          arrowLayer.appendChild(poly);
+        } else if (style === 'badge') {
+          const el = document.createElement('div');
+          el.className = 'ann-badge';
+          el.style.left = `${x}px`;
+          el.style.top = `${y}px`;
+          el.style.borderColor = color;
+          el.textContent = evt.label || 'ADITI';
+          annLayer.appendChild(el);
+        } else {
+          const el = document.createElement('div');
+          el.className = style === 'circle' ? 'ann-circle' : 'ann-box';
+          el.style.left = `${x}px`;
+          el.style.top = `${y}px`;
+          el.style.width = `${Math.max(24, w)}px`;
+          el.style.height = `${Math.max(24, h)}px`;
+          el.style.borderColor = color;
+          if (evt.label) {
+            const lbl = document.createElement('div');
+            lbl.className = 'ann-label';
+            lbl.style.borderColor = color;
+            lbl.textContent = evt.label;
+            el.appendChild(lbl);
+          }
+          annLayer.appendChild(el);
+        }
+
+        clearTimeout(autoClearTimer);
+        autoClearTimer = setTimeout(clearAnnotations, 9000);
+      }
+    }
+
+    if (window.electronAPI && window.electronAPI.onOverlayEvent) {
+      window.electronAPI.onOverlayEvent(handleEvent);
+    }
+  </script>
+</body>
+</html>

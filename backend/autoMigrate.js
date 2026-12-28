@@ -130,9 +130,9 @@ async function autoMigrate() {
     }
 
     // ── CRITICAL: Broadcast new-feature tables to ALL databases ───────────
-    // The 3-DB failover means any of DB1/DB2/DB3 can become active at any
-    // time. New tables (recommendation engine, homepage CMS, outfit combos,
-    // etc.) must exist on EVERY database or the app crashes on failover.
+    // The multi-DB failover means any of DB1/DB2/DB3/DB4/... can become active
+    // at any time. New tables (recommendation engine, homepage CMS, outfit
+    // combos, etc.) must exist on EVERY database or the app crashes on failover.
     try {
       const { broadcastMigrations } = require('./migrations/broadcastMigrations');
       await broadcastMigrations();

@@ -1,0 +1,157 @@
+/* ADITI 5.0 — Cinematic Full-Body Avatar Stage Styles */
+
+.stage-editorial-title {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -56%);
+  font-size: clamp(72px, 11vw, 156px);
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.042);
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+  white-space: nowrap;
+}
+
+.aditi-avatar-stage {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 520px;
+  height: clamp(320px, 46vh, 470px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.aditi-avatar-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  transform: translateZ(0);
+}
+
+.avatar-emotion-badge,
+.avatar-gesture-badge,
+.avatar-frame-btn {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(10, 10, 10, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  font-size: 9.5px;
+  font-weight: 400;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-family: var(--font-sans, 'Geist', sans-serif);
+  color: rgba(255, 255, 255, 0.84);
+  z-index: 20;
+  transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.avatar-emotion-badge {
+  top: 10px;
+  right: 12px;
+  pointer-events: none;
+}
+
+.avatar-gesture-badge {
+  top: 42px;
+  right: 12px;
+  pointer-events: none;
+  color: rgba(255, 255, 255, 0.68);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.avatar-frame-btn {
+  top: 10px;
+  left: 12px;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.82);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.avatar-frame-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+}
+
+.badge-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.avatar-emotion-badge.emotion-happy { color: #38bdf8; border-color: rgba(56, 189, 248, 0.45); }
+.avatar-emotion-badge.emotion-happy .badge-dot { background: #38bdf8; }
+.avatar-emotion-badge.emotion-caring { color: #f472b6; border-color: rgba(244, 114, 182, 0.45); }
+.avatar-emotion-badge.emotion-caring .badge-dot { background: #f472b6; }
+.avatar-emotion-badge.emotion-excited { color: #facc15; border-color: rgba(250, 204, 21, 0.45); }
+.avatar-emotion-badge.emotion-excited .badge-dot { background: #facc15; }
+.avatar-emotion-badge.emotion-laughing { color: #4ade80; border-color: rgba(74, 222, 128, 0.45); }
+.avatar-emotion-badge.emotion-laughing .badge-dot { background: #4ade80; }
+.avatar-emotion-badge.emotion-thinking { color: #c084fc; border-color: rgba(192, 132, 252, 0.45); }
+.avatar-emotion-badge.emotion-thinking .badge-dot { background: #c084fc; }
+.avatar-emotion-badge.emotion-surprised { color: #fb923c; border-color: rgba(251, 146, 60, 0.45); }
+.avatar-emotion-badge.emotion-surprised .badge-dot { background: #fb923c; }
+.avatar-emotion-badge.emotion-shy { color: #fb7185; border-color: rgba(251, 113, 133, 0.45); }
+.avatar-emotion-badge.emotion-shy .badge-dot { background: #fb7185; }
+.avatar-emotion-badge.emotion-angry { color: #f87171; border-color: rgba(248, 113, 113, 0.45); }
+.avatar-emotion-badge.emotion-angry .badge-dot { background: #f87171; }
+.avatar-emotion-badge.emotion-sad { color: #94a3b8; border-color: rgba(148, 163, 184, 0.35); }
+.avatar-emotion-badge.emotion-sad .badge-dot { background: #94a3b8; }
+
+.gesture-quick-row {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.gesture-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.68);
+  font-family: var(--font-sans, 'Geist', sans-serif);
+  font-size: 9.5px;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gesture-chip:hover {
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.36);
+  background: rgba(255, 255, 255, 0.08);
+  transform: translateY(-1px);
+}
+
+.hidden-stage {
+  display: none !important;
+}

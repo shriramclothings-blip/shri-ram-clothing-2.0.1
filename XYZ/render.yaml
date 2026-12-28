@@ -18,6 +18,10 @@ services:
         sync: false
       - key: DATABASE_URL_3
         sync: false
+      - key: DATABASE_URL_4
+        sync: false
+      - key: DATABASE_URL_5
+        sync: false
       - key: DATABASE_SSL
         value: "true"
 

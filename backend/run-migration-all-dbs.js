@@ -7,20 +7,13 @@ const { Pool } = require('pg');
 
 const MIGRATION_FILE = path.join(__dirname, 'migrations', '010_create_shipment_portal_tables.sql');
 
+const { getDatabaseUrls, cleanDatabaseUrl } = require('./config/dbUrls');
+
 // Get all database URLs
-const dbUrls = [
-  process.env.DATABASE_URL_1,
-  process.env.DATABASE_URL_2,
-  process.env.DATABASE_URL_3,
-].filter(Boolean);
+const dbUrls = getDatabaseUrls();
 
 function cleanUrl(raw) {
-  if (!raw) return '';
-  return raw
-    .replace(/[?&]sslmode=[^&]*/g, '')
-    .replace(/[?&]channel_binding=[^&]*/g, '')
-    .replace(/\?&/, '?')
-    .replace(/[?&]+$/, '');
+  return cleanDatabaseUrl(raw);
 }
 
 function splitStatements(sql) {
