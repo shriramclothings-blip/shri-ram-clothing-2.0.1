@@ -182,10 +182,13 @@ async function ensurePrivateFileTables({ force = false } = {}) {
       if (!force) {
         try {
           await pool.query('SELECT 1 FROM private_file_requests LIMIT 1');
-          await pool.query('SELECT 1 FROM private_file_settings LIMIT 1');
+          await pool.query('SELECT 1 FROM private_file_requirements LIMIT 1');
+          await pool.query('SELECT 1 FROM private_file_submissions LIMIT 1');
           await pool.query('SELECT 1 FROM private_file_uploads LIMIT 1');
           await pool.query('SELECT 1 FROM private_file_activity_logs LIMIT 1');
           await pool.query('SELECT 1 FROM private_file_templates LIMIT 1');
+          await pool.query('SELECT 1 FROM private_file_settings LIMIT 1');
+          await pool.query('SELECT 1 FROM private_file_upload_chunks LIMIT 1');
           await pool.query('INSERT INTO private_file_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING');
           _initializedNodes.add(nodeKey);
           return true;

@@ -174,6 +174,7 @@ export default function PrivateFileUpload() {
     if (additions.length) {
       setQueue((prev) => [...prev, ...additions]);
     }
+    if (!forcedReqId) setSelectedReqId('');
   };
 
   const removeQueuedFile = (id) => {
@@ -519,6 +520,16 @@ export default function PrivateFileUpload() {
                 <div style={{ fontSize: 11.5, color: '#71717a', marginBottom: 14 }}>
                   Allowed: {(request.allowed_extensions || []).map((e) => e.toUpperCase()).join(', ')}
                 </div>
+
+                {selectedReqId && (() => {
+                  const activeReq = (request.requirements || []).find((x) => x.id === selectedReqId);
+                  return activeReq ? (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 12, padding: '4px 10px', background: '#ffffff', border: '1px solid #0a0a0a', borderRadius: 3, fontSize: 11.5, color: '#0a0a0a' }}>
+                      <span>Attaching to: <strong>{activeReq.label}</strong></span>
+                      <button type="button" onClick={() => setSelectedReqId('')} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex' }} title="Clear selection"><X size={12} /></button>
+                    </div>
+                  ) : null;
+                })()}
 
                 {/* Hidden inputs for gallery/file picker and mobile camera capture */}
                 <input

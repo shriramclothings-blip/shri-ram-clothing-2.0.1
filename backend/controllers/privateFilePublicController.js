@@ -183,8 +183,8 @@ exports.getUploadContext = async (req, res) => {
       });
     }
 
-    // Track first / subsequent open (avoid counting background refreshes as spam)
-    const shouldLogOpen = req.query.track !== '0';
+    // Track first / subsequent open (skip for already-completed requests and silent refreshes)
+    const shouldLogOpen = req.query.track !== '0' && !resolved.completed;
     if (shouldLogOpen) {
       const wasNeverOpened = !r.first_opened_at;
       const nextStatus =
@@ -862,6 +862,12 @@ exports.streamSignedFile = async (req, res) => {
 
     if (!isUuid(fileId) || !exp || !sig) {
       return res.status(403).json({ message: 'Invalid or missing signed URL parameters.' });
+    }
+
+    // Reject expired URLs immediately before hitting the database
+    const expNum = Number(exp);
+    if (!expNum || !Number.isFinite(expNum) || expNum < Math.floor(Date.now() / 1000)) {
+      return res.status(403).json({ message: 'Signed URL has expired.' });
     }
 
     const fRes = await pool.query(

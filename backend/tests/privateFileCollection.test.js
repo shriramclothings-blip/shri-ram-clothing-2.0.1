@@ -187,6 +187,27 @@ async function run() {
     assert.ok(routes.adminRouter && routes.publicRouter && routes.streamRouter);
   });
 
+  // ── 9. Migration SQL parser check ──────────────────────────────────────────
+  await test('Migration SQL splits cleanly into all 32 statements', () => {
+    const { splitSqlStatements } = require('../services/privateFileMigration');
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'migrations', 'add_private_file_collection.sql'), 'utf8');
+    const stmts = splitSqlStatements(sql);
+    assert.strictEqual(stmts.length, 32, `Expected 32 statements, got ${stmts.length}`);
+  });
+
+  // ── 10. Expired signed stream rejected with 403 before DB lookup ───────────
+  await test('streamSignedFile rejects expired signed URLs immediately with 403', async () => {
+    const { streamSignedFile } = require('../controllers/privateFilePublicController');
+    let statusCode = 0;
+    let body = null;
+    await streamSignedFile(
+      { params: { fileId: '00000000-0000-0000-0000-000000000000' }, query: { exp: '1', sig: 'bad', disposition: 'attachment' } },
+      { status(c) { statusCode = c; return this; }, json(b) { body = b; return this; } }
+    );
+    assert.strictEqual(statusCode, 403);
+    assert.match(body?.message || '', /expired/i);
+  });
+
   console.log(`\n✅ All ${passed} automated tests passed!`);
 }
 

@@ -163,8 +163,9 @@ exports.listRequests = async (req, res) => {
       return `$${params.length}`;
     };
 
-    if (search.trim()) {
-      const q = addParam(`%${search.trim()}%`);
+    const searchText = Array.isArray(search) ? String(search[0] || '') : String(search || '');
+    if (searchText.trim()) {
+      const q = addParam(`%${searchText.trim()}%`);
       where.push(`(
         r.customer_name ILIKE ${q}
         OR r.customer_mobile ILIKE ${q}
@@ -396,8 +397,7 @@ exports.createRequest = async (req, res) => {
     });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
-    console.error('[PFC Admin createRequest]', err);
-    res.status(500).json({ message: 'Failed to create collection request.' });
+    return handleAdminError(res, 'create collection request', err);
   } finally {
     client.release();
   }
@@ -555,8 +555,7 @@ exports.updateRequest = async (req, res) => {
     const settings = await getSettings();
     res.json({ request: serializeAdminRequest(updRes.rows[0], req, settings) });
   } catch (err) {
-    console.error('[PFC Admin updateRequest]', err);
-    res.status(500).json({ message: 'Failed to update request.' });
+    return handleAdminError(res, 'update request', err);
   }
 };
 
@@ -680,8 +679,7 @@ exports.linkAction = async (req, res) => {
     const settings = await getSettings();
     res.json({ request: serializeAdminRequest(updatedRow, req, settings) });
   } catch (err) {
-    console.error('[PFC Admin linkAction]', err);
-    res.status(500).json({ message: 'Failed to perform link action.' });
+    return handleAdminError(res, 'perform link action', err);
   }
 };
 
@@ -713,8 +711,7 @@ exports.getQrCode = async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="${row.request_code}-qr.png"`);
     return res.send(buf);
   } catch (err) {
-    console.error('[PFC Admin getQrCode]', err);
-    res.status(500).json({ message: 'Failed to generate QR code.' });
+    return handleAdminError(res, 'generate QR code', err);
   }
 };
 
@@ -839,8 +836,7 @@ exports.requestMoreDocuments = async (req, res) => {
     res.json({ request: serializeAdminRequest(updReq.rows[0], req, settings) });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
-    console.error('[PFC Admin requestMoreDocuments]', err);
-    res.status(500).json({ message: 'Failed to request additional documents.' });
+    return handleAdminError(res, 'request additional documents', err);
   } finally {
     client.release();
   }
@@ -857,8 +853,9 @@ exports.listAllFiles = async (req, res) => {
       return `$${params.length}`;
     };
 
-    if (search.trim()) {
-      const q = add(`%${search.trim()}%`);
+    const searchText = Array.isArray(search) ? String(search[0] || '') : String(search || '');
+    if (searchText.trim()) {
+      const q = add(`%${searchText.trim()}%`);
       where.push(`(f.original_filename ILIKE ${q} OR r.request_code ILIKE ${q} OR r.customer_name ILIKE ${q} OR r.customer_mobile ILIKE ${q} OR COALESCE(r.order_ref_id,'') ILIKE ${q})`);
     }
     if (verification_status) where.push(`f.verification_status = ${add(verification_status)}`);
@@ -970,8 +967,7 @@ exports.updateFile = async (req, res) => {
     const settings = await getSettings();
     res.json({ file: attachSignedUrls(upd.rows[0], settings.signed_url_ttl_seconds) });
   } catch (err) {
-    console.error('[PFC Admin updateFile]', err);
-    res.status(500).json({ message: 'Failed to update file.' });
+    return handleAdminError(res, 'update file', err);
   }
 };
 
@@ -1012,8 +1008,7 @@ exports.deleteFile = async (req, res) => {
 
     res.json({ deleted: true, id: fileId });
   } catch (err) {
-    console.error('[PFC Admin deleteFile]', err);
-    res.status(500).json({ message: 'Failed to delete file.' });
+    return handleAdminError(res, 'delete file', err);
   }
 };
 
@@ -1072,8 +1067,7 @@ exports.downloadRequestZip = async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.send(zipBuf);
   } catch (err) {
-    console.error('[PFC Admin downloadRequestZip]', err);
-    res.status(500).json({ message: 'Failed to generate ZIP archive.' });
+    return handleAdminError(res, 'generate ZIP archive', err);
   }
 };
 
@@ -1126,7 +1120,7 @@ exports.createTemplate = async (req, res) => {
     res.status(201).json({ template: r.rows[0] });
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ message: 'A template with this name already exists.' });
-    res.status(500).json({ message: 'Failed to create template.' });
+    return handleAdminError(res, 'create template', err);
   }
 };
 
@@ -1137,7 +1131,7 @@ exports.deleteTemplate = async (req, res) => {
     await pool.query(`DELETE FROM private_file_templates WHERE id = $1 AND is_system = FALSE`, [id]);
     res.json({ deleted: true });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to delete template.' });
+    return handleAdminError(res, 'delete template', err);
   }
 };
 
@@ -1253,8 +1247,7 @@ exports.purgeExpiredFiles = async (req, res) => {
 
     res.json({ purged_count: purgedCount, freed_bytes: freedBytes });
   } catch (err) {
-    console.error('[PFC Admin purgeExpiredFiles]', err);
-    res.status(500).json({ message: 'Failed to purge files.' });
+    return handleAdminError(res, 'purge files', err);
   }
 };
 
@@ -1345,8 +1338,7 @@ exports.updateSettings = async (req, res) => {
 
     res.json({ settings: r.rows[0] });
   } catch (err) {
-    console.error('[PFC Admin updateSettings]', err);
-    res.status(500).json({ message: 'Failed to update settings.' });
+    return handleAdminError(res, 'update settings', err);
   }
 };
 
@@ -1377,7 +1369,6 @@ exports.deleteRequest = async (req, res) => {
 
     res.json({ deleted: true, id });
   } catch (err) {
-    console.error('[PFC Admin deleteRequest]', err);
-    res.status(500).json({ message: 'Failed to delete request.' });
+    return handleAdminError(res, 'delete request', err);
   }
 };
