@@ -100,6 +100,7 @@ export const ERP_NAV_GROUPS = [
     key: 'security',
     label: 'Security & Audit',
     items: [
+      { key: 'private-file-collection', label: 'Private File Collection', icon: 'FolderLock', componentKey: 'private-file-collection', roles: ['admin', 'super_admin', 'business_owner', 'store_admin'], description: 'Private, admin-controlled customer document collection links, uploads, verification & storage.' },
       { key: 'login-sessions', label: 'Login Sessions', icon: 'ShieldCheck', componentKey: 'login-sessions', roles: ['admin', 'super_admin'], description: 'Full login audit — IP, location, device, browser, and session status for every user.' },
       { key: 'account-recovery', label: 'Account Recovery', icon: 'ShieldAlert', componentKey: 'account-recovery', roles: ['admin', 'super_admin'], description: 'Help users regain access — force-reset passwords, send OTPs, generate magic links and recovery keys. Manage recovery queries.' },
       { key: 'utm-tracker',    label: 'UTM Tracking', icon: 'Link2',       componentKey: 'utm-tracker',    roles: ['admin', 'super_admin'], description: 'UTM link management, analytics, and tracking.' },
@@ -156,6 +157,8 @@ export const ADMIN_ROUTE_ALIASES = {
   orders: 'orders',
   'sales-orders': 'sales',
   users: 'user-management',
+  'private-files': 'private-file-collection',
+  'private-file-collection': 'private-file-collection',
   // WhatsApp module alias
   'whatsapp-manager': 'whatsapp',
   // UTM module aliases

@@ -24,6 +24,9 @@ export default function PushPrompt() {
     }
   }, [subscribed, visible]);
 
+  // Never display public push prompt on isolated private upload routes
+  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/upload/')) return null;
+
   // Don't render until support is known and user is logged in
   if (supported === null || !visible || !user) return null;
 

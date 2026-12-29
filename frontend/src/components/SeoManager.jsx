@@ -348,6 +348,17 @@ export default function SeoManager() {
 
   useEffect(() => {
     const cleanPath = location.pathname;
+    if (cleanPath.startsWith('/upload/')) {
+      document.title = 'Secure Document Upload — Shri Ram Clothings';
+      setMeta('meta[name="robots"]', { name: 'robots' }, { content: 'noindex,nofollow,noarchive,nosnippet' });
+      setMeta('meta[name="googlebot"]', { name: 'googlebot' }, { content: 'noindex,nofollow,noarchive,nosnippet' });
+      removeSchema('src-product-schema');
+      removeSchema('src-product-images');
+      removeSchema('src-breadcrumb-schema');
+      removeSchema('src-homepage-images');
+      removeSchema('src-item-list');
+      return;
+    }
     const search    = location.search;
     const params    = new URLSearchParams(search);
     const gender    = params.get('gender')   || '';

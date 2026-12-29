@@ -18,6 +18,7 @@ Allow: /cookies
 Allow: /disclaimer
 Allow: /legal
 Disallow: /admin/
+Disallow: /upload/
 Disallow: /influencer/
 Disallow: /cart
 Disallow: /checkout

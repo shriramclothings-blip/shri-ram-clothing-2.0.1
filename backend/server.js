@@ -73,7 +73,8 @@ app.use(cors({
     'Content-Type','Authorization','X-Session-Id','x-session-id','X-Requested-With','Accept',
     'X-Inf-Session','x-inf-session','X-Inf-Ref','x-inf-ref','Idempotency-Key','idempotency-key',
     'X-POS-Installation-Id','x-pos-installation-id','X-POS-Device-Code','x-pos-device-code',
-    'X-POS-Device-Key','x-pos-device-key','X-POS-Download-Id'
+    'X-POS-Device-Key','x-pos-device-key','X-POS-Download-Id',
+    'X-Upload-Session','x-upload-session'
   ],
   exposedHeaders: ['Content-Disposition','X-POS-Download-Id'],
 }));
@@ -291,6 +292,12 @@ app.use('/aditi-assets', express.static(aditiAssetsDir, { maxAge: '7d', immutabl
 
 // ── Fulfillment, COD, Payment-Plan & Order Management ────────────────────────
 app.use('/api/fulfillment', require('./routes/fulfillment'));
+
+// ── Private File Collection & Customer Document Transfer (strictly isolated) ──
+const privateFileRoutes = require('./routes/privateFiles');
+app.use('/api/admin/private-files', privateFileRoutes.adminRouter);
+app.use('/api/public-upload',       privateFileRoutes.publicRouter);
+app.use('/api/private-files',       privateFileRoutes.streamRouter);
 
 // ════════════════════════════════════════════════════════════════════════════
 //  SEO: SITEMAP INDEX + PRODUCT / STATIC SITEMAPS  (v3 — with image tags)
@@ -650,6 +657,8 @@ Allow: /sitemap-seller.xml
 Allow: /og/
 Allow: /api/products
 Disallow: /api/admin/
+Disallow: /api/public-upload/
+Disallow: /api/private-files/
 Disallow: /api/auth/
 Disallow: /api/users/
 Disallow: /api/orders/
@@ -918,6 +927,11 @@ initDB()
         if (migErr.message && migErr.message.includes('quota')) {
           console.error('❌ DATABASE QUOTA EXCEEDED - Please upgrade your Neon plan or switch database');
         }
+      });
+      // Ensure Private File Collection tables exist (idempotent, independent tables)
+      const { ensurePrivateFileTables } = require('./services/privateFileMigration');
+      ensurePrivateFileTables().catch(pfcErr => {
+        console.warn('⚠️  Private File Collection init warning:', pfcErr.message);
       });
     }, 1000); // Run 1 second after DB connects
   })
@@ -1517,6 +1531,12 @@ httpServer.listen(PORT, '0.0.0.0', () => {
   cron.schedule('0 */6 * * *', () => {
     console.log('⏰ Running cart reminder cron...');
     sendCartReminders();
+  });
+
+  // ── Cron: Private File Collection expiry, warning & retention sweep (every 15 mins) ──
+  const { runMaintenanceJob: runPfcMaintenance } = require('./services/privateFileService');
+  cron.schedule('*/15 * * * *', () => {
+    runPfcMaintenance().catch(() => {});
   });
 
   // ── Cron: Delhivery tracking sync every 3 hours ──

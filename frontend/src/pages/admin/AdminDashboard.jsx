@@ -5,7 +5,7 @@ import AdminPushSubscription from '../../components/AdminPushSubscription';
 import {
   BadgePercent, BarChart3, Bell, Boxes, BriefcaseBusiness, Building2,
   CalendarClock, Cloud, Cpu, Crown, DollarSign, Eye, FileClock,
-  FolderOpen, KeyRound, Layout, LayoutDashboard, LogOut, Mail,
+  FolderOpen, FolderLock, KeyRound, Layout, LayoutDashboard, LogOut, Mail,
   MapPinned, Menu, MessageCircle, MessageSquare, Monitor, Package, Phone,
   ReceiptText, ScanLine, Settings, ShieldCheck, ShoppingCart, Sparkles,
   Star, Store, Tag, Truck, Undo2, UsersRound, Video, Wallet, Warehouse,
@@ -89,6 +89,7 @@ const AdminVisualBuilder       = lazy(() => import('./AdminVisualBuilder'));
 const AdminMediaLibrary        = lazy(() => import('./AdminMediaLibrary'));
 const AdminRecommendationStudio= lazy(() => import('./AdminRecommendationStudio'));
 const AdminSizeTemplates       = lazy(() => import('./AdminSizeTemplates'));
+const AdminPrivateFileCollection = lazy(() => import('./privateFiles/AdminPrivateFileCollection'));
 import { ADMIN_ROUTE_ALIASES, ERP_MODULE_MAP, getVisibleNavGroups, canAccessModule } from './erpConfig';
 
 const iconMap = {
@@ -97,7 +98,7 @@ const iconMap = {
   BriefcaseBusiness, CalendarClock, DollarSign, Wallet, Bell, Settings,
   Building2, Store, ShieldCheck, KeyRound, FileClock, Crown, Layout,
   MapPinned, MessageSquare, MessageCircle, Video, Phone, Star, Tag,
-  Cloud, Eye, Mail, Link2, Monitor, Sparkles, Megaphone, ShieldAlert, Ruler, CreditCard,
+  Cloud, Eye, Mail, Link2, Monitor, Sparkles, Megaphone, ShieldAlert, Ruler, CreditCard, FolderLock,
 };
 
 const MOBILE_TABS = [
@@ -206,6 +207,7 @@ function renderSection(section, user, navigate) {
     case 'shipping-management': return <AdminShippingManagement />;
     case 'invoices':          return <AdminInvoiceManagement />;
     case 'login-sessions':    return <AdminLoginSessions />;
+    case 'private-file-collection': return <AdminPrivateFileCollection />;
     case 'utm-tracker':       return <AdminUTMTracker />;
     case 'utm-live-map':      return <AdminLiveVisitorMap />;
     case 'ai-assistant':      return <AdminAIAssistant />;
