@@ -208,6 +208,35 @@ async function run() {
     assert.match(body?.message || '', /expired/i);
   });
 
+  // ── 11. Email template rendering & XSS escaping ────────────────────────────
+  await test('Email template renders cleanly and escapes untrusted HTML', () => {
+    const { buildPrivateFileRequestEmail } = require('../services/privateFileEmailTemplates');
+    const out = buildPrivateFileRequestEmail({
+      customerName: 'Aarav <script>alert(1)</script>',
+      title: 'Payment Verification',
+      requestCode: 'PFC-20261229-TEST01',
+      orderRefId: 'SRC-1001',
+      instructions: 'Please upload clear screenshots.',
+      requirements: [
+        { label: 'Payment screenshot', description: 'Show UPI ref', is_required: true },
+        { label: 'Bank statement', is_required: false },
+      ],
+      uploadUrl: 'https://shriramclothings.in/upload/sampletoken1234567890abcdef',
+      expiresAt: new Date(Date.now() + 86400000).toISOString(),
+      maxFiles: 6,
+      maxFileSizeMb: 20,
+      passwordProtected: true,
+      isAdditional: true,
+      reason: 'Previous image was blurry.',
+    });
+    assert.match(out.subject, /Additional Documents Required/i);
+    assert.match(out.html, /shriramclothings\.in\/upload\/sampletoken1234567890abcdef/);
+    assert.match(out.html, /Password Protected Link/i);
+    assert.match(out.html, /Previous image was blurry/i);
+    assert.strictEqual(out.html.includes('<script>alert(1)</script>'), false);
+    assert.ok(out.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  });
+
   console.log(`\n✅ All ${passed} automated tests passed!`);
 }
 

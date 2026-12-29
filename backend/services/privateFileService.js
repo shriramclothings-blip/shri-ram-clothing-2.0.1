@@ -4,7 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const { pool } = require('../config/db');
 const { sendMail } = require('./mailService');
-const { sendPushToAdmins } = require('../controllers/notificationController');
+const { sendPushToAdmins, sendPushToUser } = require('../controllers/notificationController');
+const { buildPrivateFileRequestEmail } = require('./privateFileEmailTemplates');
 const { signFileAccess, decryptToken, buildPublicUploadUrl } = require('../utils/privateFileSecurity');
 const { CHUNKS_ROOT, deletePrivateFileObject } = require('./privateFileStorageService');
 
@@ -311,6 +312,9 @@ function serializeAdminRequest(row, req = null, settings = null) {
     open_count: Number(row.open_count || 0),
     submitted_at: row.submitted_at,
     completed_at: row.completed_at,
+    last_emailed_at: row.last_emailed_at || null,
+    email_sent_count: Number(row.email_sent_count || 0),
+    last_notified_at: row.last_notified_at || null,
     current_batch_number: Number(row.current_batch_number || 1),
     total_files_count: Number(row.total_files_count || 0),
     total_storage_bytes: Number(row.total_storage_bytes || 0),
@@ -417,11 +421,237 @@ async function runMaintenanceJob() {
   }
 }
 
+/**
+ * Matches a collection request's customer email / mobile / customer_ref_id
+ * to an existing registered account in src_users so we can send them an
+ * in-app notification + Web Push notification.
+ */
+async function findMatchingCustomerUser(requestRow) {
+  try {
+    const email = String(requestRow.customer_email || '').trim().toLowerCase();
+    if (email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      const r = await pool.query(
+        `SELECT id, name, email FROM src_users WHERE LOWER(email) = $1 AND is_banned = FALSE LIMIT 1`,
+        [email]
+      );
+      if (r.rows.length) return r.rows[0];
+    }
+
+    const refId = String(requestRow.customer_ref_id || '').trim();
+    if (refId) {
+      if (/^\d+$/.test(refId)) {
+        const r = await pool.query(
+          `SELECT id, name, email FROM src_users WHERE id = $1::int AND is_banned = FALSE LIMIT 1`,
+          [parseInt(refId, 10)]
+        );
+        if (r.rows.length) return r.rows[0];
+      } else {
+        const r = await pool.query(
+          `SELECT id, name, email FROM src_users WHERE UPPER(user_code) = UPPER($1) AND is_banned = FALSE LIMIT 1`,
+          [refId]
+        );
+        if (r.rows.length) return r.rows[0];
+      }
+    }
+
+    const digits = String(requestRow.customer_mobile || '').replace(/\D/g, '');
+    if (digits.length >= 10) {
+      const last10 = digits.slice(-10);
+      const r = await pool.query(
+        `SELECT id, name, email FROM src_users
+         WHERE RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $1
+           AND is_banned = FALSE
+         LIMIT 1`,
+        [last10]
+      );
+      if (r.rows.length) return r.rows[0];
+    }
+  } catch (err) {
+    console.warn('[PFC Customer Lookup] warning:', err.message);
+  }
+  return null;
+}
+
+/**
+ * Automatically emails the private upload link using the official Resend mailService
+ * AND sends an in-app + Web Push notification to the matching registered customer user.
+ */
+async function notifyCustomerLink({
+  requestRow,
+  req = null,
+  type = 'initial', // 'initial' | 'additional' | 'resend'
+  reason = '',
+  requirements = null,
+  sendEmail = null,
+  sendNotification = null,
+  actorId = null,
+  actorName = 'Admin',
+}) {
+  const result = {
+    upload_url: null,
+    email_attempted: false,
+    email_sent: false,
+    email_recipient: null,
+    email_note: null,
+    notification_sent: false,
+    matched_user_id: null,
+  };
+
+  try {
+    if (!requestRow || requestRow.revoked_at || requestRow.status === 'revoked' || requestRow.status === 'draft') {
+      result.email_note = 'Link is revoked or still a draft.';
+      return result;
+    }
+
+    const settings = await getSettings();
+    const shouldEmail = sendEmail !== null ? Boolean(sendEmail) : (settings.auto_email_on_create !== false);
+    const shouldNotify = sendNotification !== null ? Boolean(sendNotification) : (settings.auto_notify_customer_user !== false);
+
+    const rawToken = requestRow.token_encrypted ? decryptToken(requestRow.token_encrypted) : null;
+    if (!rawToken) {
+      result.email_note = 'Active link token unavailable. Regenerate the link first.';
+      return result;
+    }
+
+    const uploadUrl = buildPublicUploadUrl(rawToken, req);
+    const uploadPath = `/upload/${rawToken}`;
+    result.upload_url = uploadUrl;
+
+    // Resolve matching registered user (for in-app/push notification and email fallback if customer_email omitted)
+    const matchedUser = await findMatchingCustomerUser(requestRow);
+    const recipientEmail = String(requestRow.customer_email || matchedUser?.email || '').trim();
+
+    // Load requirements checklist if not passed explicitly
+    let reqList = Array.isArray(requirements) ? requirements : null;
+    if (!reqList) {
+      const rqRes = await pool.query(
+        `SELECT label, description, is_required, is_additional, round_number
+         FROM private_file_requirements
+         WHERE request_id = $1
+         ORDER BY round_number DESC, sort_order ASC, created_at ASC`,
+        [requestRow.id]
+      ).catch(() => ({ rows: [] }));
+      reqList = rqRes.rows;
+    }
+
+    // 1. Send formatted HTML Email via existing Resend mailService
+    if (shouldEmail) {
+      if (!recipientEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail)) {
+        result.email_note = 'No valid customer email address provided.';
+      } else {
+        result.email_attempted = true;
+        result.email_recipient = recipientEmail;
+        const { subject, html } = buildPrivateFileRequestEmail({
+          customerName: requestRow.customer_name || matchedUser?.name || 'Customer',
+          title: requestRow.title,
+          requestCode: requestRow.request_code,
+          orderRefId: requestRow.order_ref_id,
+          instructions: requestRow.instructions,
+          requirements: reqList,
+          uploadUrl,
+          expiresAt: requestRow.expires_at,
+          maxFiles: requestRow.max_files,
+          maxFileSizeMb: requestRow.max_file_size_mb,
+          allowedExtensions: requestRow.allowed_extensions,
+          passwordProtected: Boolean(requestRow.password_protected),
+          isAdditional: type === 'additional',
+          reason,
+        });
+
+        const sent = await sendMail(recipientEmail, subject, html);
+        result.email_sent = Boolean(sent);
+
+        if (sent) {
+          await pool.query(
+            `UPDATE private_file_requests
+             SET last_emailed_at = NOW(),
+                 email_sent_count = COALESCE(email_sent_count, 0) + 1,
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [requestRow.id]
+          ).catch(() => {});
+
+          await logActivity({
+            requestId: requestRow.id,
+            actorType: actorId ? 'admin' : 'system',
+            actorId,
+            actorName,
+            eventType: type === 'additional' ? 'additional_email_sent' : 'customer_email_sent',
+            description: `Private upload link emailed to ${recipientEmail} (${type}).`,
+            metadata: { recipient: recipientEmail, type },
+          });
+        } else {
+          result.email_note = process.env.RESEND_API_KEY
+            ? 'Email service failed to deliver. Check Resend configuration/logs.'
+            : 'RESEND_API_KEY is not configured on the server.';
+
+          await logActivity({
+            requestId: requestRow.id,
+            actorType: 'system',
+            eventType: 'customer_email_failed',
+            description: `Could not deliver upload link email to ${recipientEmail}: ${result.email_note}`,
+            metadata: { recipient: recipientEmail, type },
+          });
+        }
+      }
+    }
+
+    // 2. Send in-app + Web Push notification to matching registered user
+    if (shouldNotify && matchedUser) {
+      result.matched_user_id = matchedUser.id;
+      const pushTitle = type === 'additional'
+        ? `Additional Documents Needed — ${requestRow.title}`
+        : `Document Upload Request — ${requestRow.title}`;
+      const pushBody = type === 'additional'
+        ? `Shri Ram Clothings requested updated documents (${requestRow.request_code}).${reason ? ` ${reason}` : ''}`
+        : `Please upload the requested documents using your private link (${requestRow.request_code}).`;
+
+      await pool.query(
+        `INSERT INTO src_notifications (user_id, message, type) VALUES ($1, $2, $3)`,
+        [matchedUser.id, `${pushTitle}: ${pushBody} Open: ${uploadUrl}`, 'private_file_request']
+      ).catch(() => {});
+
+      await sendPushToUser(matchedUser.id, {
+        title: pushTitle,
+        body: pushBody,
+        icon: '/logo.png',
+        badge: '/logo.png',
+        data: { url: uploadPath },
+        tag: `pfc-cust-${requestRow.request_code}-${type}`,
+      }).catch(() => {});
+
+      await pool.query(
+        `UPDATE private_file_requests SET last_notified_at = NOW(), updated_at = NOW() WHERE id = $1`,
+        [requestRow.id]
+      ).catch(() => {});
+
+      result.notification_sent = true;
+
+      await logActivity({
+        requestId: requestRow.id,
+        actorType: actorId ? 'admin' : 'system',
+        actorId,
+        actorName,
+        eventType: 'customer_notified',
+        description: `In-app & push notification sent to registered user ${matchedUser.email || `#${matchedUser.id}`}.`,
+        metadata: { user_id: matchedUser.id, type },
+      });
+    }
+  } catch (err) {
+    console.warn('[PFC Customer Notify] warning:', err.message);
+    result.email_note = result.email_note || err.message;
+  }
+
+  return result;
+}
+
 module.exports = {
   ALL_STATUSES,
   getSettings,
   logActivity,
   notifyAdmins,
+  notifyCustomerLink,
+  findMatchingCustomerUser,
   recalculateRequestCounters,
   attachSignedUrls,
   serializeAdminRequest,

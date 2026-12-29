@@ -24,6 +24,7 @@ const {
   ALL_STATUSES,
   getSettings,
   logActivity,
+  notifyCustomerLink,
   recalculateRequestCounters,
   attachSignedUrls,
   serializeAdminRequest,
@@ -258,6 +259,7 @@ exports.createRequest = async (req, res) => {
       expires_in_hours = null,
       password = '',
       save_as_draft = false,
+      send_email = null,
       template_id = null,
     } = req.body || {};
 
@@ -392,8 +394,28 @@ exports.createRequest = async (req, res) => {
       userAgent: req.headers['user-agent'],
     });
 
+    // Automatically email private link & notify matching customer user (unless saved as draft or disabled)
+    let delivery = null;
+    if (!save_as_draft) {
+      delivery = await notifyCustomerLink({
+        requestRow,
+        req,
+        type: 'initial',
+        requirements: cleanReqs,
+        sendEmail: typeof send_email === 'boolean' ? send_email : null,
+        sendNotification: typeof send_email === 'boolean' ? send_email : null,
+        actorId: req.user?.id || null,
+        actorName: req.user?.name || 'Admin',
+      });
+    }
+
+    const freshRow = delivery && (delivery.email_sent || delivery.notification_sent)
+      ? (await pool.query(`SELECT * FROM private_file_requests WHERE id = $1`, [requestRow.id])).rows[0] || requestRow
+      : requestRow;
+
     res.status(201).json({
-      request: serializeAdminRequest({ ...requestRow, created_by_name: req.user?.name }, req, settings),
+      request: serializeAdminRequest({ ...freshRow, created_by_name: req.user?.name }, req, settings),
+      delivery,
     });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -676,8 +698,33 @@ exports.linkAction = async (req, res) => {
       userAgent: req.headers['user-agent'],
     });
 
+    let delivery = null;
+    if (action === 'activate' && curr.status === 'draft') {
+      delivery = await notifyCustomerLink({
+        requestRow: updatedRow,
+        req,
+        type: 'initial',
+        actorId: req.user?.id || null,
+        actorName: req.user?.name || 'Admin',
+      });
+    } else if (action === 'regenerate' && req.body?.send_email === true) {
+      delivery = await notifyCustomerLink({
+        requestRow: updatedRow,
+        req,
+        type: 'resend',
+        sendEmail: true,
+        sendNotification: true,
+        actorId: req.user?.id || null,
+        actorName: req.user?.name || 'Admin',
+      });
+    }
+
+    const freshRow = delivery && (delivery.email_sent || delivery.notification_sent)
+      ? (await pool.query(`SELECT * FROM private_file_requests WHERE id = $1`, [id])).rows[0] || updatedRow
+      : updatedRow;
+
     const settings = await getSettings();
-    res.json({ request: serializeAdminRequest(updatedRow, req, settings) });
+    res.json({ request: serializeAdminRequest(freshRow, req, settings), delivery });
   } catch (err) {
     return handleAdminError(res, 'perform link action', err);
   }
@@ -715,6 +762,65 @@ exports.getQrCode = async (req, res) => {
   }
 };
 
+// ── 7b. Send / Resend Link Email & Notification to Customer ──────────────────
+exports.sendCustomerLinkEmail = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isUuid(id)) return res.status(400).json({ message: 'Invalid request ID.' });
+
+    const r = await pool.query(`SELECT * FROM private_file_requests WHERE id = $1`, [id]);
+    if (!r.rows.length) return res.status(404).json({ message: 'Request not found.' });
+    const curr = r.rows[0];
+
+    if (curr.status === 'draft') {
+      return res.status(400).json({ message: 'Activate this draft request before emailing the link.' });
+    }
+    if (curr.revoked_at || curr.status === 'revoked') {
+      return res.status(400).json({ message: 'Cannot email a revoked link. Regenerate a new link first.' });
+    }
+
+    const overrideEmail = String(req.body?.email || '').trim();
+    const requestForSend = overrideEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(overrideEmail)
+      ? { ...curr, customer_email: overrideEmail }
+      : curr;
+
+    if (overrideEmail && overrideEmail !== curr.customer_email) {
+      await pool.query(`UPDATE private_file_requests SET customer_email = $2, updated_at = NOW() WHERE id = $1`, [id, overrideEmail]);
+    }
+
+    const delivery = await notifyCustomerLink({
+      requestRow: requestForSend,
+      req,
+      type: req.body?.type === 'additional' ? 'additional' : 'resend',
+      reason: String(req.body?.reason || '').trim(),
+      sendEmail: true,
+      sendNotification: true,
+      actorId: req.user?.id || null,
+      actorName: req.user?.name || 'Admin',
+    });
+
+    if (!delivery.email_sent && !delivery.notification_sent) {
+      return res.status(400).json({
+        message: delivery.email_note || 'No customer email or matching registered account found.',
+        delivery,
+      });
+    }
+
+    const fresh = await pool.query(`SELECT * FROM private_file_requests WHERE id = $1`, [id]);
+    const settings = await getSettings();
+    res.json({
+      request: serializeAdminRequest(fresh.rows[0], req, settings),
+      delivery,
+      message: [
+        delivery.email_sent ? `Email sent to ${delivery.email_recipient}` : null,
+        delivery.notification_sent ? 'In-app & push notification delivered' : null,
+      ].filter(Boolean).join(' · '),
+    });
+  } catch (err) {
+    return handleAdminError(res, 'send link email', err);
+  }
+};
+
 // ── 8. Request More Documents ────────────────────────────────────────────────
 exports.requestMoreDocuments = async (req, res) => {
   const client = await pool.connect();
@@ -728,6 +834,7 @@ exports.requestMoreDocuments = async (req, res) => {
       reason = '',
       due_at = null,
       replace_file_id = null,
+      send_email = true,
     } = req.body || {};
 
     const existing = await client.query(`SELECT * FROM private_file_requests WHERE id = $1`, [id]);
@@ -832,8 +939,27 @@ exports.requestMoreDocuments = async (req, res) => {
       userAgent: req.headers['user-agent'],
     });
 
+    let delivery = null;
+    if (send_email !== false) {
+      delivery = await notifyCustomerLink({
+        requestRow: updReq.rows[0],
+        req,
+        type: 'additional',
+        reason: String(reason || '').trim(),
+        requirements: items,
+        sendEmail: true,
+        sendNotification: true,
+        actorId: req.user?.id || null,
+        actorName: req.user?.name || 'Admin',
+      });
+    }
+
+    const freshRow = delivery && (delivery.email_sent || delivery.notification_sent)
+      ? (await pool.query(`SELECT * FROM private_file_requests WHERE id = $1`, [id])).rows[0] || updReq.rows[0]
+      : updReq.rows[0];
+
     const settings = await getSettings();
-    res.json({ request: serializeAdminRequest(updReq.rows[0], req, settings) });
+    res.json({ request: serializeAdminRequest(freshRow, req, settings), delivery });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     return handleAdminError(res, 'request additional documents', err);
@@ -1296,7 +1422,9 @@ exports.updateSettings = async (req, res) => {
          whatsapp_share_template = $18,
          email_share_subject_template = $19,
          email_share_body_template = $20,
-         updated_by = $21,
+         auto_email_on_create = $21,
+         auto_notify_customer_user = $22,
+         updated_by = $23,
          updated_at = NOW()
        WHERE id = 1
        RETURNING *`,
@@ -1321,6 +1449,8 @@ exports.updateSettings = async (req, res) => {
         String(body.whatsapp_share_template ?? curr.whatsapp_share_template ?? '').trim(),
         String(body.email_share_subject_template ?? curr.email_share_subject_template ?? '').trim(),
         String(body.email_share_body_template ?? curr.email_share_body_template ?? '').trim(),
+        body.auto_email_on_create !== undefined ? Boolean(body.auto_email_on_create) : (curr.auto_email_on_create !== false),
+        body.auto_notify_customer_user !== undefined ? Boolean(body.auto_notify_customer_user) : (curr.auto_notify_customer_user !== false),
         req.user?.id || null,
       ]
     );

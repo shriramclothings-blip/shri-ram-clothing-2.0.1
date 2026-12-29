@@ -73,6 +73,7 @@ adminRouter.patch('/requests/:id', adminCtrl.updateRequest);
 adminRouter.delete('/requests/:id', adminCtrl.deleteRequest);
 adminRouter.post('/requests/:id/link-action', adminCtrl.linkAction);
 adminRouter.get('/requests/:id/qr', adminCtrl.getQrCode);
+adminRouter.post('/requests/:id/send-email', adminCtrl.sendCustomerLinkEmail);
 adminRouter.post('/requests/:id/request-more', adminCtrl.requestMoreDocuments);
 adminRouter.get('/requests/:id/download-all', adminCtrl.downloadRequestZip);
 

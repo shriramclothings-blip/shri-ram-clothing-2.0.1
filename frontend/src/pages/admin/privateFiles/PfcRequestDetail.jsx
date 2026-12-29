@@ -39,6 +39,7 @@ export default function PfcRequestDetail({ requestId, onBack, onDeleted }) {
   const [moreReason, setMoreReason] = useState('');
   const [moreInstructions, setMoreInstructions] = useState('');
   const [moreDueAt, setMoreDueAt] = useState('');
+  const [moreSendEmail, setMoreSendEmail] = useState(true);
   const [extendHours, setExtendHours] = useState(48);
   const [extendCustom, setExtendCustom] = useState('');
   const [revokeReason, setRevokeReason] = useState('');
@@ -118,6 +119,19 @@ export default function PfcRequestDetail({ requestId, onBack, onDeleted }) {
       toast.error('Failed to save notes');
     } finally {
       setSavingNotes(false);
+    }
+  };
+
+  const sendEmailNow = async () => {
+    setBusy(true);
+    try {
+      const res = await api.post(`/admin/private-files/requests/${requestId}/send-email`, { type: 'resend' });
+      toast.success(res.data?.message || 'Email & notification sent');
+      await load();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to send email to customer');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -203,8 +217,9 @@ export default function PfcRequestDetail({ requestId, onBack, onDeleted }) {
         instructions: moreInstructions.trim(),
         due_at: moreDueAt ? new Date(moreDueAt).toISOString() : null,
         replace_file_id: replaceTarget?.id || null,
+        send_email: moreSendEmail,
       });
-      toast.success('Additional document request added');
+      toast.success(moreSendEmail ? 'Additional document request added & customer notified' : 'Additional document request added');
       setShowMoreModal(false);
       setReplaceTarget(null);
       setMoreDocs([{ label: '', description: '', is_required: true }]);
@@ -350,6 +365,11 @@ export default function PfcRequestDetail({ requestId, onBack, onDeleted }) {
               <Power size={13} /> Activate Link
             </button>
           )}
+          {request.upload_url && (
+            <button onClick={sendEmailNow} disabled={busy} style={{ ...darkActionBtn, background: '#fafafa', color: '#0a0a0a', borderColor: '#fafafa', fontWeight: 600 }}>
+              <Mail size={13} /> Send Email &amp; Notify
+            </button>
+          )}
           {request.share_helpers?.whatsapp_url && (
             <a href={request.share_helpers.whatsapp_url} target="_blank" rel="noreferrer" style={{ ...darkActionBtn, textDecoration: 'none' }}>
               <Share2 size={13} /> Share on WhatsApp
@@ -357,7 +377,7 @@ export default function PfcRequestDetail({ requestId, onBack, onDeleted }) {
           )}
           {request.share_helpers?.mailto_url && (
             <a href={request.share_helpers.mailto_url} style={{ ...darkActionBtn, textDecoration: 'none' }}>
-              <Mail size={13} /> Share via Email
+              <Mail size={13} /> Open Mail App
             </a>
           )}
           {request.upload_url && (
@@ -410,6 +430,8 @@ export default function PfcRequestDetail({ requestId, onBack, onDeleted }) {
             <span style={{ color: '#71717a' }}>Order ID</span><span style={{ fontFamily: 'monospace' }}>{request.order_ref_id || '—'}</span>
             <span style={{ color: '#71717a' }}>Created</span><span>{formatDateTime(request.created_at)}</span>
             <span style={{ color: '#71717a' }}>Link Opened</span><span>{request.open_count > 0 ? `${request.open_count}× (Last: ${formatDateTime(request.last_opened_at)})` : 'Not opened yet'}</span>
+            <span style={{ color: '#71717a' }}>Email Sent</span><span>{request.email_sent_count > 0 ? `${request.email_sent_count}× (Last: ${formatDateTime(request.last_emailed_at)})` : 'Not emailed yet'}</span>
+            <span style={{ color: '#71717a' }}>User Notified</span><span>{request.last_notified_at ? formatDateTime(request.last_notified_at) : '—'}</span>
             <span style={{ color: '#71717a' }}>Limits</span><span>{request.max_files} files · {request.max_file_size_mb} MB max</span>
             <span style={{ color: '#71717a' }}>Storage Used</span><span>{request.total_files_count} files · {formatBytes(request.total_storage_bytes)}</span>
           </div>
@@ -743,6 +765,10 @@ export default function PfcRequestDetail({ requestId, onBack, onDeleted }) {
               <label style={mono.label}>New Deadline (Optional — extends link if later)</label>
               <input type="datetime-local" value={moreDueAt} onChange={(e) => setMoreDueAt(e.target.value)} style={mono.input} />
             </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#18181b', cursor: 'pointer' }}>
+              <input type="checkbox" checked={moreSendEmail} onChange={(e) => setMoreSendEmail(e.target.checked)} />
+              Email &amp; notify customer about updated requirements
+            </label>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
               <button onClick={() => setShowMoreModal(false)} style={mono.btnSecondary}>Cancel</button>
               <button onClick={submitRequestMore} disabled={busy} style={mono.btnPrimary}>Send Requirement Update</button>

@@ -157,6 +157,18 @@ async function runSchemaOnPool(targetPool, label = 'active DB') {
   // Verify the core table actually exists before declaring success
   await targetPool.query('SELECT 1 FROM private_file_requests LIMIT 1');
   await targetPool.query('SELECT 1 FROM private_file_settings LIMIT 1');
+
+  // Idempotent column upgrades for existing live installations
+  const upgradeCols = [
+    `ALTER TABLE private_file_requests ADD COLUMN IF NOT EXISTS last_emailed_at TIMESTAMPTZ`,
+    `ALTER TABLE private_file_requests ADD COLUMN IF NOT EXISTS email_sent_count INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE private_file_requests ADD COLUMN IF NOT EXISTS last_notified_at TIMESTAMPTZ`,
+    `ALTER TABLE private_file_settings ADD COLUMN IF NOT EXISTS auto_email_on_create BOOLEAN NOT NULL DEFAULT TRUE`,
+    `ALTER TABLE private_file_settings ADD COLUMN IF NOT EXISTS auto_notify_customer_user BOOLEAN NOT NULL DEFAULT TRUE`,
+  ];
+  for (const colSql of upgradeCols) {
+    await targetPool.query(colSql).catch(() => {});
+  }
   return { executed, warnings };
 }
 
@@ -189,6 +201,12 @@ async function ensurePrivateFileTables({ force = false } = {}) {
           await pool.query('SELECT 1 FROM private_file_templates LIMIT 1');
           await pool.query('SELECT 1 FROM private_file_settings LIMIT 1');
           await pool.query('SELECT 1 FROM private_file_upload_chunks LIMIT 1');
+          // Ensure newly added auto-email/notification columns exist on live DBs
+          await pool.query('ALTER TABLE private_file_requests ADD COLUMN IF NOT EXISTS last_emailed_at TIMESTAMPTZ').catch(() => {});
+          await pool.query('ALTER TABLE private_file_requests ADD COLUMN IF NOT EXISTS email_sent_count INTEGER NOT NULL DEFAULT 0').catch(() => {});
+          await pool.query('ALTER TABLE private_file_requests ADD COLUMN IF NOT EXISTS last_notified_at TIMESTAMPTZ').catch(() => {});
+          await pool.query('ALTER TABLE private_file_settings ADD COLUMN IF NOT EXISTS auto_email_on_create BOOLEAN NOT NULL DEFAULT TRUE').catch(() => {});
+          await pool.query('ALTER TABLE private_file_settings ADD COLUMN IF NOT EXISTS auto_notify_customer_user BOOLEAN NOT NULL DEFAULT TRUE').catch(() => {});
           await pool.query('INSERT INTO private_file_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING');
           _initializedNodes.add(nodeKey);
           return true;

@@ -304,7 +304,21 @@ export function PfcSettings() {
 
       <div style={{ ...mono.card, padding: 18 }}>
         <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 12 }}>
-          Admin Notifications (Reuses Existing Email, Push & In-App Infrastructure)
+          Customer Auto-Email &amp; Notification Delivery
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10, marginBottom: 18, paddingBottom: 14, borderBottom: '1px solid #e4e4e7' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#18181b', cursor: 'pointer' }}>
+            <input type="checkbox" checked={form.auto_email_on_create !== false} onChange={(e) => setForm({ ...form, auto_email_on_create: e.target.checked })} />
+            Automatically email private link to customer email on creation
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#18181b', cursor: 'pointer' }}>
+            <input type="checkbox" checked={form.auto_notify_customer_user !== false} onChange={(e) => setForm({ ...form, auto_notify_customer_user: e.target.checked })} />
+            Send in-app &amp; push notification to matching registered user
+          </label>
+        </div>
+
+        <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 12 }}>
+          Admin Notifications (Reuses Existing Email, Push &amp; In-App Infrastructure)
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, marginBottom: 14 }}>
           {[

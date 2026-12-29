@@ -28,6 +28,7 @@ export default function PfcCreateRequest({ onCreated, onCancel }) {
     expires_in_hours: 72,
     expires_at: '',
     password: '',
+    send_email: true,
     allowed_extensions: [...ALL_EXTENSIONS],
   });
 
@@ -46,6 +47,7 @@ export default function PfcCreateRequest({ onCreated, onCancel }) {
           max_files: Number(s.default_max_files || 10),
           max_file_size_mb: Number(s.default_max_file_size_mb || 25),
           expires_in_hours: Number(s.default_expiry_hours || 72),
+          send_email: s.auto_email_on_create !== false,
           allowed_extensions: Array.isArray(s.allowed_extensions) && s.allowed_extensions.length
             ? s.allowed_extensions
             : [...ALL_EXTENSIONS],
@@ -161,11 +163,25 @@ export default function PfcCreateRequest({ onCreated, onCancel }) {
         expires_in_hours: form.expiry_mode === 'preset' ? Number(form.expires_in_hours) : null,
         expires_at: form.expiry_mode === 'custom' ? new Date(form.expires_at).toISOString() : null,
         password: form.password.trim() || '',
+        send_email: !saveAsDraft && Boolean(form.send_email),
         save_as_draft: saveAsDraft,
         template_id: selectedTemplateId || null,
       };
       const res = await api.post('/admin/private-files/requests', payload);
-      toast.success(saveAsDraft ? 'Draft request saved' : 'Private collection link generated');
+      const delivery = res.data?.delivery;
+      if (saveAsDraft) {
+        toast.success('Draft request saved');
+      } else if (delivery?.email_sent && delivery?.notification_sent) {
+        toast.success(`Link generated, emailed to ${delivery.email_recipient} & customer notified`);
+      } else if (delivery?.email_sent) {
+        toast.success(`Link generated & emailed to ${delivery.email_recipient}`);
+      } else if (delivery?.notification_sent) {
+        toast.success('Link generated & customer notified (in-app/push)');
+      } else if (form.send_email && form.customer_email.trim() && delivery?.email_note) {
+        toast.success(`Link generated (email note: ${delivery.email_note})`);
+      } else {
+        toast.success('Private collection link generated');
+      }
       onCreated(res.data.request);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to create request');
@@ -545,10 +561,20 @@ export default function PfcCreateRequest({ onCreated, onCancel }) {
       </div>
 
       {/* Actions */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-        <div style={{ fontSize: 12, color: '#71717a' }}>
-          Links are never sent automatically. Copy or share manually after creation.
-        </div>
+      <div style={{ ...mono.cardMuted, padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#0a0a0a', cursor: 'pointer', fontWeight: 500 }}>
+          <input
+            type="checkbox"
+            checked={Boolean(form.send_email)}
+            onChange={(e) => setForm({ ...form, send_email: e.target.checked })}
+          />
+          <span>
+            Automatically email private link &amp; notify customer
+            {form.customer_email.trim()
+              ? <span style={{ color: '#52525b', fontWeight: 400 }}> ({form.customer_email.trim()})</span>
+              : <span style={{ color: '#71717a', fontWeight: 400 }}> (will notify matching registered user if email is empty)</span>}
+          </span>
+        </label>
         <div style={{ display: 'flex', gap: 10 }}>
           {onCancel && (
             <button type="button" onClick={onCancel} style={mono.btnSecondary}>Cancel</button>
