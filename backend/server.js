@@ -960,6 +960,11 @@ httpServer.listen(PORT, '0.0.0.0', () => {
   // Start broadcast scheduler after server is ready
   setTimeout(() => {
     try {
+      // Always attempt Private File Collection table check on active failover DB even if primary DB1 was degraded
+      const { ensurePrivateFileTables } = require('./services/privateFileMigration');
+      ensurePrivateFileTables().catch(pfcErr => {
+        console.warn('⚠️  Private File Collection deferred init warning:', pfcErr.message);
+      });
       if (dbInitialized) {
         broadcastScheduler.start();
       } else {

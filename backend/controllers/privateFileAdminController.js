@@ -28,6 +28,25 @@ const {
   attachSignedUrls,
   serializeAdminRequest,
 } = require('../services/privateFileService');
+const {
+  ensurePrivateFileTables,
+  resetPrivateFileMigrationCache,
+  isMissingTableError,
+} = require('../services/privateFileMigration');
+
+async function handleAdminError(res, label, err) {
+  console.error(`[PFC Admin ${label}]`, err?.code || '', err?.message || err);
+  if (isMissingTableError(err)) {
+    resetPrivateFileMigrationCache();
+    await ensurePrivateFileTables({ force: true }).catch(() => {});
+  }
+  const code = err?.code || '';
+  const detail = err?.message ? String(err.message).split('\n')[0].slice(0, 180) : 'Unexpected database error';
+  return res.status(500).json({
+    message: `Failed to ${label}: ${detail}`,
+    code: code || undefined,
+  });
+}
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -115,8 +134,7 @@ exports.getOverview = async (req, res) => {
       })),
     });
   } catch (err) {
-    console.error('[PFC Admin getOverview]', err);
-    res.status(500).json({ message: 'Failed to load overview.' });
+    return handleAdminError(res, 'load overview', err);
   }
 };
 
@@ -213,8 +231,7 @@ exports.listRequests = async (req, res) => {
       })),
     });
   } catch (err) {
-    console.error('[PFC Admin listRequests]', err);
-    res.status(500).json({ message: 'Failed to load requests.' });
+    return handleAdminError(res, 'load requests', err);
   }
 };
 
@@ -449,8 +466,7 @@ exports.getRequestDetail = async (req, res) => {
       activity: logsRes.rows,
     });
   } catch (err) {
-    console.error('[PFC Admin getRequestDetail]', err);
-    res.status(500).json({ message: 'Failed to load request details.' });
+    return handleAdminError(res, 'load request details', err);
   }
 };
 
@@ -887,8 +903,7 @@ exports.listAllFiles = async (req, res) => {
       })),
     });
   } catch (err) {
-    console.error('[PFC Admin listAllFiles]', err);
-    res.status(500).json({ message: 'Failed to load files.' });
+    return handleAdminError(res, 'load files', err);
   }
 };
 
@@ -1068,7 +1083,7 @@ exports.listTemplates = async (req, res) => {
     const r = await pool.query(`SELECT * FROM private_file_templates ORDER BY is_system DESC, name ASC`);
     res.json({ items: r.rows });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to load templates.' });
+    return handleAdminError(res, 'load templates', err);
   }
 };
 
@@ -1187,8 +1202,7 @@ exports.getStorageAnalytics = async (req, res) => {
       runtime: getStorageStatus(),
     });
   } catch (err) {
-    console.error('[PFC Admin getStorageAnalytics]', err);
-    res.status(500).json({ message: 'Failed to load storage analytics.' });
+    return handleAdminError(res, 'load storage analytics', err);
   }
 };
 
@@ -1250,7 +1264,7 @@ exports.getSettings = async (req, res) => {
     const settings = await getSettings();
     res.json({ settings, all_extensions: ALL_ALLOWED_EXTENSIONS, runtime: getStorageStatus() });
   } catch (err) {
-    res.status(500).json({ message: 'Failed to load settings.' });
+    return handleAdminError(res, 'load settings', err);
   }
 };
 

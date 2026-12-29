@@ -57,6 +57,7 @@ const BROADCAST_MIGRATIONS = [
   'add_centralized_id_card_system.sql',
   'add_employee_privilege_program.sql',
   'add_employee_communications.sql',
+  'add_private_file_collection.sql',
   'fix_online_urls.sql',
 ];
 

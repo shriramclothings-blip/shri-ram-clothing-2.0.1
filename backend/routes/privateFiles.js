@@ -5,6 +5,7 @@ const multer = require('multer');
 const { auth, requireRole } = require('../middleware/auth');
 const { sanitize } = require('../middleware/sanitize');
 const { createLimiter } = require('../middleware/rateLimiter');
+const { requirePrivateFileTables } = require('../services/privateFileMigration');
 const adminCtrl = require('../controllers/privateFileAdminController');
 const publicCtrl = require('../controllers/privateFilePublicController');
 
@@ -62,7 +63,7 @@ function handleMulter(middleware) {
 
 // ── Admin Router (/api/admin/private-files) ──────────────────────────────────
 const adminRouter = express.Router();
-adminRouter.use(...adminGuard, sanitize);
+adminRouter.use(...adminGuard, sanitize, requirePrivateFileTables);
 
 adminRouter.get('/overview', adminCtrl.getOverview);
 adminRouter.get('/requests', adminCtrl.listRequests);
@@ -91,6 +92,7 @@ adminRouter.put('/settings', adminCtrl.updateSettings);
 
 // ── Customer Token-Based Upload Router (/api/public-upload) ──────────────────
 const publicRouter = express.Router();
+publicRouter.use(requirePrivateFileTables);
 
 publicRouter.get('/:token', publicReadLimit, publicCtrl.getUploadContext);
 publicRouter.post('/:token/unlock', publicAuthLimit, publicCtrl.unlockWithPassword);
@@ -113,6 +115,6 @@ publicRouter.post('/:token/submit', publicUploadLimit, publicCtrl.submitBatch);
 
 // ── Signed Stream Router (/api/private-files) ────────────────────────────────
 const streamRouter = express.Router();
-streamRouter.get('/stream/:fileId', publicReadLimit, publicCtrl.streamSignedFile);
+streamRouter.get('/stream/:fileId', publicReadLimit, requirePrivateFileTables, publicCtrl.streamSignedFile);
 
 module.exports = { adminRouter, publicRouter, streamRouter };

@@ -20,8 +20,8 @@ export function PfcStorageManagement({ onOpenRequest }) {
     try {
       const res = await api.get('/admin/private-files/storage');
       setData(res.data);
-    } catch {
-      toast.error('Failed to load storage analytics');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to load storage analytics');
     } finally {
       setLoading(false);
     }
@@ -202,7 +202,7 @@ export function PfcSettings() {
         setForm(res.data.settings);
         setRuntime(res.data.runtime);
       })
-      .catch(() => toast.error('Failed to load settings'));
+      .catch((err) => toast.error(err.response?.data?.message || 'Failed to load settings'));
   }, []);
 
   if (!form) return <div className="skeleton" style={{ height: 280, borderRadius: 6 }} />;

@@ -275,8 +275,8 @@ function RequestsTableSection({ bucket, title, onOpenRequest }) {
       const res = await api.get('/admin/private-files/requests', { params });
       setItems(res.data.items || []);
       setTotal(res.data.total || 0);
-    } catch {
-      toast.error('Failed to load collection requests');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to load collection requests');
     } finally {
       setLoading(false);
     }
@@ -437,8 +437,8 @@ function SubmittedFilesSection({ onOpenRequest }) {
       });
       setItems(res.data.items || []);
       setTotal(res.data.total || 0);
-    } catch {
-      toast.error('Failed to load uploaded files');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to load uploaded files');
     } finally {
       setLoading(false);
     }

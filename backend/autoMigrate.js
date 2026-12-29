@@ -121,6 +121,7 @@ async function autoMigrate() {
       'add_qr_only_shipping_labels.sql',
       'add_centralized_id_card_system.sql',
       'add_employee_privilege_program.sql',
+      'add_private_file_collection.sql',
     ];
 
     for (const m of MIGRATIONS) {
