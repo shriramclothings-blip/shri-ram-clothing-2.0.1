@@ -11,13 +11,16 @@ import 'screens/pos_billing_screen.dart';
 import 'screens/products_screen.dart';
 import 'screens/scanner_screen.dart';
 import 'screens/shipment_portal_screen.dart';
+import 'screens/staff_call_screen.dart';
 import 'services/api_client.dart';
 import 'services/notification_service.dart';
+import 'services/staff_call_service.dart';
 import 'services/update_service.dart';
 import 'theme/brand_theme.dart';
 import 'widgets/state_views.dart';
 
 final GlobalKey<ScaffoldMessengerState> rootMessengerKey = GlobalKey<ScaffoldMessengerState>();
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,9 +29,17 @@ Future<void> main() async {
 
   runApp(const ShriRamAdminApp());
 
+  StaffCallService.onOpenIncomingScreen = () {
+    final nav = rootNavigatorKey.currentState;
+    if (nav != null) {
+      nav.push(MaterialPageRoute(builder: (_) => const StaffCallScreen()));
+    }
+  };
+
   if (ApiClient.isAuthenticated) {
     NotificationService.ensureFirebaseRegistered();
     NotificationService.startPollingLoop();
+    StaffCallService.connect();
     UpdateService.checkForUpdates(silent: true);
   }
 }
@@ -41,6 +52,7 @@ class ShriRamAdminApp extends StatelessWidget {
     return MaterialApp(
       title: "Shri Ram Clothing's Admin",
       debugShowCheckedModeBanner: false,
+      navigatorKey: rootNavigatorKey,
       scaffoldMessengerKey: rootMessengerKey,
       theme: BrandTheme.buildTheme(),
       home: ValueListenableBuilder<int>(

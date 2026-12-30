@@ -80,6 +80,7 @@ const AdminSellerPayouts       = lazy(() => import('./erp/seller/AdminSellerPayo
 const AdminSellerAudit         = lazy(() => import('./erp/seller/AdminSellerAudit'));
 const AdminSocialWorkspace     = lazy(() => import('./social/AdminSocialWorkspace'));
 const AdminPOSDevices          = lazy(() => import('./erp/AdminPOSDevices'));
+const AdminCounterCalls        = lazy(() => import('./AdminCounterCalls'));
 const AdminPOSComplete         = lazy(() => import('./erp/AdminPOSComplete'));
 const AdminInvoiceManagement   = lazy(() => import('./InvoiceManagement'));
 const FulfillmentCenter        = lazy(() => import('./erp/FulfillmentCenter'));
@@ -151,6 +152,7 @@ function renderSection(section, user, navigate) {
     case 'pos-devices':       return <AdminPOSDevices initialTab="devices" initialFilter="all" />;
     case 'pos-pending':       return <AdminPOSDevices initialTab="devices" initialFilter="pending" />;
     case 'pos-counters':      return <AdminPOSDevices initialTab="counters" />;
+    case 'counter-calls':     return <AdminCounterCalls />;
     case 'pos-analytics':     return <AdminPOSDevices initialTab="analytics" />;
     case 'pos-releases':      return <AdminPOSDevices initialTab="releases" />;
     case 'inventory':         return <AdminInventory />;

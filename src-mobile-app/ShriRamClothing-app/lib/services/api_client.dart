@@ -30,6 +30,7 @@ class MobileUser {
   final String role;
   final bool isOwner;
   final String? avatarUrl;
+  final String? employeeCode;
   final Set<String> permissions;
 
   const MobileUser({
@@ -41,6 +42,7 @@ class MobileUser {
     required this.permissions,
     this.phone,
     this.avatarUrl,
+    this.employeeCode,
   });
 
   factory MobileUser.fromJson(Map<String, dynamic> j) => MobileUser(
@@ -51,6 +53,7 @@ class MobileUser {
         role: (j['role'] as String?) ?? 'staff',
         isOwner: j['isOwner'] == true,
         avatarUrl: j['avatarUrl'] as String?,
+        employeeCode: (j['employee_code'] ?? j['employeeCode']) as String?,
         permissions: ((j['permissions'] as List?) ?? const [])
             .map((e) => e.toString())
             .toSet(),
@@ -64,6 +67,7 @@ class MobileUser {
         'role': role,
         'isOwner': isOwner,
         'avatarUrl': avatarUrl,
+        'employee_code': employeeCode,
         'permissions': permissions.toList(),
       };
 
@@ -151,11 +155,32 @@ class ApiClient {
     String? deviceId,
   }) async {
     await saveServerUrl(server);
+    final identifier = email.trim();
+    if (!identifier.contains('@')) {
+      // Employee ID login (e.g. SRCL-00101)
+      final res = await _rawJsonUri(
+        'POST',
+        buildPortalUri('/api/staff-calls/employee-login'),
+        body: {
+          'identifier': identifier,
+          'password': password,
+        },
+        useAuth: false,
+        allowRefresh: false,
+      );
+      final map = Map<String, dynamic>.from(res as Map);
+      await _persistAuthEnvelope({
+        'accessToken': (map['token'] ?? map['accessToken'] ?? '').toString(),
+        'refreshToken': (map['refreshToken'] ?? '').toString(),
+        'user': map['user'],
+      });
+      return;
+    }
     final res = await _rawJsonRequest(
       'POST',
       '/auth/login',
       body: {
-        'email': email.trim(),
+        'email': identifier,
         'password': password,
         if (deviceId != null) 'deviceId': deviceId,
       },

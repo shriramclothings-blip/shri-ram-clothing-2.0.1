@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
 import '../services/notification_service.dart';
+import '../services/staff_call_service.dart';
 import '../theme/brand_theme.dart';
 import '../widgets/state_views.dart';
 
@@ -44,6 +45,7 @@ class _LoginScreenState extends State<LoginScreen> {
       );
       await NotificationService.ensureFirebaseRegistered();
       NotificationService.startPollingLoop();
+      StaffCallService.connect();
     } catch (e) {
       if (mounted) {
         setState(() => _error = e.toString());
@@ -133,14 +135,15 @@ class _LoginScreenState extends State<LoginScreen> {
                           ],
                           TextFormField(
                             controller: _emailCtrl,
-                            keyboardType: TextInputType.emailAddress,
-                            autofillHints: const [AutofillHints.email],
+                            keyboardType: TextInputType.text,
+                            autofillHints: const [AutofillHints.username],
                             decoration: const InputDecoration(
-                              labelText: 'Email Address',
-                              prefixIcon: Icon(Icons.mail_outline, color: BrandTheme.goldMuted),
+                              labelText: 'Employee ID or Email Address',
+                              hintText: 'e.g. SRCL-00101 or staff@shriramclothings.in',
+                              prefixIcon: Icon(Icons.badge_outlined, color: BrandTheme.goldMuted),
                             ),
                             validator: (v) {
-                              if (v == null || !v.contains('@')) return 'Enter a valid email address';
+                              if (v == null || v.trim().length < 3) return 'Enter your Employee ID or email';
                               return null;
                             },
                           ),

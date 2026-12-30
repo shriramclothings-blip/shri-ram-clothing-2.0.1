@@ -212,6 +212,7 @@ app.use('/api/recommendations', require('./routes/recommendations'));
 app.use('/api/cart', require('./routes/cart'));
 app.use('/api/orders', require('./routes/orders'));
 app.use('/api/youpi', require('./routes/youpi'));
+app.use('/api/staff-calls', require('./routes/staffCalls'));
 app.use('/api/shipments', require('./routes/shipments'));
 app.use('/api/shipping', require('./routes/shipping'));
 app.use('/api/users', require('./routes/users'));
@@ -1072,6 +1073,14 @@ httpServer.listen(PORT, '0.0.0.0', () => {
     require('./realtime').set(io);
   } catch (err) {
     console.warn('Failed to set realtime io instance:', err.message);
+  }
+
+  // ── Counter Staff Assistance & Live WebRTC Voice Call Namespace ───────────
+  try {
+    const staffCallService = require('./services/staffCallService');
+    staffCallService.attachSocketNamespace(io);
+  } catch (err) {
+    console.warn('Failed to attach /staff-calls namespace:', err.message);
   }
 
   // ── Monitor room — unauthenticated dashboard clients join __monitor__ ──────

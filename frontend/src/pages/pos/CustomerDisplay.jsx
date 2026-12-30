@@ -1,20 +1,50 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  ShoppingBag, Sparkles, QrCode, CheckCircle2, Plus, Minus, Trash2, Search,
-  Banknote, CreditCard, Smartphone, Split, Bell, Clock, ShieldCheck, Tag,
-  Copy, Check, Delete, ArrowRight, Lock,
+  ShoppingBag,
+  Sparkles,
+  QrCode,
+  CheckCircle2,
+  Plus,
+  Minus,
+  Trash2,
+  Search,
+  Banknote,
+  CreditCard,
+  Smartphone,
+  Split,
+  Bell,
+  Clock,
+  Copy,
+  Check,
+  Delete,
+  ArrowRight,
+  ArrowLeft,
+  RotateCcw,
+  RefreshCw,
+  Lock,
+  Phone,
+  PhoneOff,
+  Mic,
+  MicOff,
+  Ban,
+  X,
 } from 'lucide-react';
 import {
-  getLastCfdState, subscribeCfdState, sendCfdCustomerAction, playCfdChime,
+  getLastCfdState,
+  subscribeCfdState,
+  sendCfdCustomerAction,
+  playCfdChime,
 } from '../../utils/cfdBridge';
+import { StaffCallVoiceSession } from '../../utils/staffCallClient';
 import api from '../../utils/api';
 
 const GOLD = '#c9a96e';
-const DARK = '#151513';
-const PANEL = '#1d1d1a';
+const DARK = '#121210';
+const PANEL = '#1b1b18';
+const CARD = '#21211d';
 const CREAM = '#faf9f6';
-const BORDER = 'rgba(201,169,110,0.28)';
-const MUTED = '#a69f92';
+const BORDER = 'rgba(201,169,110,0.24)';
+const MUTED = '#9e978a';
 
 function inr(n) {
   const num = Number(n || 0);
@@ -26,26 +56,45 @@ function fmtTimer(sec) {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
+function getProdImg(item) {
+  if (!item) return '';
+  if (item.image_url) return item.image_url;
+  const first = item.images?.[0];
+  if (!first) return '';
+  return typeof first === 'string' ? first : (first.image_url || '');
+}
+
 export default function CustomerDisplay() {
   const [state, setState] = useState(null);
   const [publicProducts, setPublicProducts] = useState([]);
-  const [activeTab, setActiveTab] = useState('auto');
-  const [clock, setClock] = useState('');
+  const [activeTab, setActiveTab] = useState('catalogue'); // 'catalogue' | 'bag' | 'pay'
+  const [payViewMethod, setPayViewMethod] = useState('upi');
   const [catFilter, setCatFilter] = useState('All');
   const [searchQ, setSearchQ] = useState('');
   const [utrInput, setUtrInput] = useState('');
   const [showUtrPad, setShowUtrPad] = useState(false);
   const [copiedVpa, setCopiedVpa] = useState(false);
   const [qrCountdown, setQrCountdown] = useState(0);
-  const [promoIdx, setPromoIdx] = useState(0);
   const [helpSent, setHelpSent] = useState(false);
-  const [thankYouLeft, setThankYouLeft] = useState(12);
+  const [thankYouLeft, setThankYouLeft] = useState(10);
+  const [confirmRestart, setConfirmRestart] = useState(false);
+  const [cancelDismissedSession, setCancelDismissedSession] = useState(null);
+
+  const [voiceStatus, setVoiceStatus] = useState('idle');
+  const [voiceCall, setVoiceCall] = useState(null);
+  const [voiceMuted, setVoiceMuted] = useState(false);
+  const [voiceElapsed, setVoiceElapsed] = useState(0);
+  const voiceRef = useRef(null);
+  const remoteAudioRef = useRef(null);
   const prevPaidRef = useRef(false);
+  const prevCartLenRef = useRef(0);
+  const prevForcedRef = useRef('auto');
+  const prevSessionIdRef = useRef(null);
 
   useEffect(() => {
     const last = getLastCfdState();
     if (last) setState(last);
-    api.get('/products?limit=48&status=approved')
+    api.get('/products?limit=60&status=approved')
       .then((r) => setPublicProducts(r.data?.products || r.data || []))
       .catch(() => {});
 
@@ -54,11 +103,46 @@ export default function CustomerDisplay() {
       if (next?.youpiSession?.timeRemainingSeconds != null) {
         setQrCountdown(Number(next.youpiSession.timeRemainingSeconds || 0));
       }
-      if (next?.forcedMode && next.forcedMode !== 'auto') setActiveTab(next.forcedMode);
+
+      const nextForced = next?.forcedMode || 'auto';
+      if (nextForced !== prevForcedRef.current) {
+        if (nextForced === 'upi_qr' && next?.youpiSession) {
+          setCancelDismissedSession(null);
+          setPayViewMethod('upi');
+          setActiveTab('pay');
+        } else if (nextForced === 'catalogue') {
+          setActiveTab('catalogue');
+        }
+        prevForcedRef.current = nextForced;
+      }
+
+      const nextSessId = next?.youpiSession?.sessionId || null;
+      if (nextSessId && nextSessId !== prevSessionIdRef.current) {
+        const active = ['ACTIVE', 'PROCESSING', 'QUEUED', 'MANUAL_REVIEW', 'OBSERVED_SUCCESS'].includes(next?.youpiSession?.status);
+        if (active) {
+          setCancelDismissedSession(null);
+          setPayViewMethod('upi');
+          setActiveTab('pay');
+        }
+      }
+      prevSessionIdRef.current = nextSessId;
+
+      if (next?.paymentMethod && ['upi', 'cash', 'card', 'split'].includes(next.paymentMethod)) {
+        setPayViewMethod(next.paymentMethod);
+      }
+
+      const nextLen = Array.isArray(next?.cart) ? next.cart.length : 0;
+      if (prevCartLenRef.current === 0 && nextLen > 0 && !next?.completedSale) {
+        setActiveTab((cur) => (cur === 'pay' ? 'pay' : 'bag'));
+      } else if (prevCartLenRef.current > 0 && nextLen === 0 && !next?.completedSale) {
+        setActiveTab('catalogue');
+      }
+      prevCartLenRef.current = nextLen;
+
       const isPaid = Boolean(next?.completedSale || ['RECONCILED', 'SUCCESS'].includes(next?.youpiSession?.status));
       if (isPaid && !prevPaidRef.current) {
         if (next?.soundEnabled !== false) playCfdChime('success');
-        setThankYouLeft(12);
+        setThankYouLeft(10);
       }
       prevPaidRef.current = isPaid;
     });
@@ -67,20 +151,26 @@ export default function CustomerDisplay() {
   }, []);
 
   useEffect(() => {
-    const tick = () => setClock(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }));
-    tick();
-    const ct = setInterval(tick, 10000);
-    const pt = setInterval(() => setPromoIdx((i) => i + 1), 5000);
     const qt = setInterval(() => setQrCountdown((c) => (c > 0 ? c - 1 : 0)), 1000);
-    return () => { clearInterval(ct); clearInterval(pt); clearInterval(qt); };
+    return () => clearInterval(qt);
   }, []);
+
+  useEffect(() => {
+    if (!confirmRestart) return;
+    const t = setTimeout(() => setConfirmRestart(false), 4500);
+    return () => clearTimeout(t);
+  }, [confirmRestart]);
 
   const isCompleted = Boolean(state?.completedSale);
   useEffect(() => {
     if (!isCompleted) return;
     const t = setInterval(() => {
       setThankYouLeft((prev) => {
-        if (prev <= 1) { sendCfdCustomerAction({ type: 'RESET_THANK_YOU' }); return 0; }
+        if (prev <= 1) {
+          sendCfdCustomerAction({ type: 'RESET_THANK_YOU' });
+          setActiveTab('catalogue');
+          return 0;
+        }
         return prev - 1;
       });
     }, 1000);
@@ -90,28 +180,21 @@ export default function CustomerDisplay() {
   const cart = Array.isArray(state?.cart) ? state.cart : [];
   const products = (Array.isArray(state?.products) && state.products.length) ? state.products : publicProducts;
   const totals = state?.totals || { rawSubtotal: 0, totalDiscount: 0, netPayable: 0 };
-  const customer = state?.customer || { name: 'Valued Guest' };
+  const customer = state?.customer || { name: 'Walk-in Guest' };
   const touchEnabled = state?.touchEnabled !== false;
-  const youpi = state?.youpiSession || null;
+  const rawYoupi = state?.youpiSession || null;
+  const youpi = (rawYoupi && rawYoupi.sessionId !== cancelDismissedSession) ? rawYoupi : null;
   const paymentMethod = state?.paymentMethod || 'cash';
   const splitPayments = Array.isArray(state?.splitPayments) ? state.splitPayments : [];
   const totalItems = cart.reduce((s, it) => s + Number(it.quantity || it.qty || 1), 0);
 
-  const promos = useMemo(() => {
-    const list = [];
-    if (state?.promoMessage) list.push(state.promoMessage);
-    list.push(
-      'Direct UPI Payments — Instant & 0% Fee',
-      'Shop Online Anytime at shriramclothings.in',
-      'Tap "Browse Catalogue" to Pick Items Directly'
-    );
-    return list;
-  }, [state?.promoMessage]);
+  const splitAllocated = splitPayments.reduce((s, sp) => s + (Number(sp.amount) || 0), 0);
+  const splitRemaining = Math.max(0, Number(totals.netPayable || 0) - splitAllocated);
 
   const categories = useMemo(() => {
     const s = new Set(['All']);
     products.forEach((p) => { if (p.category_name || p.category) s.add(p.category_name || p.category); });
-    return Array.from(s).slice(0, 12);
+    return Array.from(s).slice(0, 14);
   }, [products]);
 
   const filteredProducts = useMemo(() => {
@@ -121,31 +204,58 @@ export default function CustomerDisplay() {
       if (catFilter !== 'All' && cat !== catFilter) return false;
       if (!q) return true;
       return String(p.title || p.name || '').toLowerCase().includes(q) || String(p.sku || '').toLowerCase().includes(q);
-    }).slice(0, 48);
+    }).slice(0, 80);
   }, [products, catFilter, searchQ]);
 
-  const effectiveView = useMemo(() => {
-    if (isCompleted) return 'thank_you';
-    if (state?.forcedMode === 'upi_qr' && youpi) return 'pay';
-    if (activeTab === 'catalogue') return 'catalogue';
-    if (activeTab === 'pay') return 'pay';
-    if (activeTab === 'bag') return cart.length ? 'bag' : 'welcome';
-    if (youpi && ['ACTIVE', 'PROCESSING', 'QUEUED', 'MANUAL_REVIEW', 'OBSERVED_SUCCESS'].includes(youpi.status)) return 'pay';
-    if (cart.length > 0) return 'bag';
-    return 'welcome';
-  }, [isCompleted, state?.forcedMode, youpi, activeTab, cart.length]);
+  const effectiveView = isCompleted ? 'thank_you' : activeTab;
 
-  const handleCallStaff = () => {
-    playCfdChime('alert');
-    sendCfdCustomerAction({ type: 'CALL_STAFF', customerName: customer?.name || 'Guest' });
-    setHelpSent(true);
-    setTimeout(() => setHelpSent(false), 5000);
+  const handleCancelPayment = () => {
+    playCfdChime('tap');
+    if (youpi?.sessionId) setCancelDismissedSession(youpi.sessionId);
+    sendCfdCustomerAction({ type: 'CANCEL_PAYMENT', sessionId: youpi?.sessionId || null });
+    setShowUtrPad(false);
+    setUtrInput('');
+    setActiveTab(cart.length > 0 ? 'bag' : 'catalogue');
+  };
+
+  const handleCancelOrderAndRestart = () => {
+    if (!confirmRestart) {
+      setConfirmRestart(true);
+      return;
+    }
+    playCfdChime('tap');
+    if (youpi?.sessionId) setCancelDismissedSession(youpi.sessionId);
+    sendCfdCustomerAction({ type: 'CANCEL_ORDER', sessionId: youpi?.sessionId || null });
+    setConfirmRestart(false);
+    setShowUtrPad(false);
+    setUtrInput('');
+    setSearchQ('');
+    setCatFilter('All');
+    setActiveTab('catalogue');
   };
 
   const handleSelectPayment = (method) => {
     playCfdChime('tap');
+    setPayViewMethod(method);
+    setShowUtrPad(false);
     sendCfdCustomerAction({ type: 'SELECT_PAYMENT', method });
-    if (method === 'upi') setActiveTab('pay');
+    if (method === 'upi') {
+      setCancelDismissedSession(null);
+      if (!youpi && totals.netPayable > 0) {
+        sendCfdCustomerAction({ type: 'REGENERATE_UPI', amount: totals.netPayable });
+      }
+    }
+    setActiveTab('pay');
+  };
+
+  const handleRegenerateUpi = (amountOverride = null) => {
+    playCfdChime('tap');
+    setCancelDismissedSession(null);
+    setShowUtrPad(false);
+    setUtrInput('');
+    sendCfdCustomerAction({ type: 'REGENERATE_UPI', amount: amountOverride || totals.netPayable });
+    setPayViewMethod('upi');
+    setActiveTab('pay');
   };
 
   const handleSubmitUtr = () => {
@@ -156,259 +266,503 @@ export default function CustomerDisplay() {
     setUtrInput('');
   };
 
+  const handleCallStaff = async () => {
+    playCfdChime('alert');
+    sendCfdCustomerAction({ type: 'CALL_STAFF', customerName: customer?.name || 'Guest' });
+    setHelpSent(true);
+    setVoiceElapsed(0);
+    setVoiceMuted(false);
+    try {
+      const session = new StaffCallVoiceSession({
+        onStatus: (st) => {
+          setVoiceStatus(st);
+          if (st === 'connected') playCfdChime('success');
+          if (st === 'ended') setTimeout(() => { setVoiceStatus('idle'); setVoiceCall(null); setHelpSent(false); }, 2500);
+        },
+        onCallUpdate: (c) => setVoiceCall(c),
+        onRemoteStream: (stream) => {
+          if (remoteAudioRef.current) {
+            remoteAudioRef.current.srcObject = stream;
+            remoteAudioRef.current.play?.().catch(() => {});
+          }
+        },
+      });
+      voiceRef.current = session;
+      await session.startCustomerCall({
+        counterKey: state?.counterKey || 'main-counter',
+        counterLabel: state?.branding?.counterLabel || 'Web POS Counter',
+        customerName: customer?.name || 'Walk-in Guest',
+        cartSnapshot: cart,
+        cartTotal: totals.netPayable,
+        paymentMethod,
+      });
+    } catch {
+      setTimeout(() => setHelpSent(false), 5000);
+    }
+  };
+
+  useEffect(() => {
+    if (voiceStatus !== 'connected') return;
+    const t = setInterval(() => setVoiceElapsed((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [voiceStatus]);
+
+  useEffect(() => {
+    if (voiceRef.current && ['ringing', 'connecting', 'connected'].includes(voiceStatus)) {
+      voiceRef.current.pushLiveCart({
+        cartSnapshot: cart,
+        cartTotal: totals.netPayable,
+        paymentMethod,
+        activityLabel: `Updated bag: ${totalItems} item(s) · ₹${Number(totals.netPayable || 0).toLocaleString('en-IN')}`,
+      });
+    }
+  }, [cart, totals.netPayable, paymentMethod, voiceStatus, totalItems]);
+
+  const paymentOptions = [
+    { id: 'upi', label: 'UPI QR', sub: '0% Fee · Auto-Detect', Icon: Smartphone },
+    { id: 'card', label: 'Card', sub: 'Debit · Credit · Tap', Icon: CreditCard },
+    { id: 'cash', label: 'Cash', sub: 'Pay at Counter', Icon: Banknote },
+    { id: 'split', label: 'Split', sub: 'Cash + UPI + Card', Icon: Split },
+  ];
+
   return (
     <div style={{
       width: '100vw', height: '100vh', overflow: 'hidden',
-      background: `radial-gradient(circle at top right, #26241d 0%, ${DARK} 52%, #0e0e0c 100%)`,
+      background: `radial-gradient(circle at top right, #23211a 0%, ${DARK} 55%, #0c0c0a 100%)`,
       color: CREAM, fontFamily: "'Inter', sans-serif",
       display: 'flex', flexDirection: 'column', userSelect: 'none',
     }}>
-      {/* Top Bar */}
-      <header style={{ height: 72, flexShrink: 0, padding: '0 24px', background: 'rgba(18,18,16,0.94)', borderBottom: `1.5px solid ${BORDER}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <img src="/logo.png" alt="SR" onError={(e) => { e.currentTarget.style.display = 'none'; }} style={{ width: 42, height: 42, borderRadius: 10, objectFit: 'contain', background: '#fff', padding: 3, border: `1.5px solid ${GOLD}` }} />
-          <div>
-            <div style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 22, fontWeight: 700, letterSpacing: '0.09em', lineHeight: 1.05 }}>SHRI RAM CLOTHINGS</div>
-            <div style={{ fontSize: 10.5, letterSpacing: '0.18em', color: GOLD, textTransform: 'uppercase', marginTop: 2 }}>Customer Display · {clock}</div>
-          </div>
-        </div>
+      {/* ── MINIMAL KIOSK HEADER ── */}
+      <header style={{
+        height: 64, flexShrink: 0, padding: '0 20px',
+        background: 'rgba(15,15,13,0.96)', borderBottom: `1px solid ${BORDER}`,
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+      }}>
+        <button type="button" onClick={() => setActiveTab('catalogue')}
+          style={{ display: 'flex', alignItems: 'center', gap: 11, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
+          <img src="/logo.png" alt="SR" onError={(e) => { e.currentTarget.style.display = 'none'; }}
+            style={{ width: 36, height: 36, borderRadius: 9, objectFit: 'contain', background: '#fff', padding: 2, border: `1.5px solid ${GOLD}` }} />
+          <span style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 22, fontWeight: 700, letterSpacing: '0.1em', color: CREAM, whiteSpace: 'nowrap' }}>
+            SHRI RAM CLOTHINGS
+          </span>
+        </button>
 
         {effectiveView !== 'thank_you' && (
-          <div style={{ display: 'flex', gap: 6, background: 'rgba(255,255,255,0.05)', padding: 5, borderRadius: 14, border: `1px solid ${BORDER}` }}>
+          <nav style={{ display: 'flex', gap: 4, background: 'rgba(255,255,255,0.05)', padding: 4, borderRadius: 12, border: `1px solid ${BORDER}` }}>
             {[
-              { id: 'bag', label: `Your Bag (${totalItems})`, Icon: ShoppingBag },
-              { id: 'catalogue', label: 'Catalogue', Icon: Sparkles },
-              { id: 'pay', label: 'Pay Now', Icon: QrCode },
+              { id: 'catalogue', label: 'Browse', Icon: Sparkles },
+              { id: 'bag', label: `Bag${totalItems > 0 ? ` (${totalItems})` : ''}`, Icon: ShoppingBag },
+              { id: 'pay', label: 'Pay', Icon: QrCode },
             ].map(({ id, label, Icon }) => {
-              const on = (id === 'bag' && (effectiveView === 'bag' || effectiveView === 'welcome')) || effectiveView === id;
+              const on = effectiveView === id;
               return (
                 <button key={id} type="button" onClick={() => setActiveTab(id)}
-                  style={{ height: 42, padding: '0 16px', borderRadius: 10, border: 'none', cursor: 'pointer', background: on ? GOLD : 'transparent', color: on ? DARK : CREAM, fontSize: 13, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  style={{ height: 38, padding: '0 18px', borderRadius: 9, border: 'none', cursor: 'pointer', background: on ? GOLD : 'transparent', color: on ? DARK : CREAM, fontSize: 13.5, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
                   <Icon size={15} /> {label}
                 </button>
               );
             })}
-          </div>
+          </nav>
         )}
 
-        <button type="button" onClick={handleCallStaff}
-          style={{ height: 42, padding: '0 15px', borderRadius: 12, border: `1px solid ${helpSent ? '#16a34a' : BORDER}`, background: helpSent ? '#16a34a' : 'rgba(201,169,110,0.12)', color: CREAM, fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-          <Bell size={15} color={helpSent ? '#fff' : GOLD} /> {helpSent ? 'Notified!' : 'Call Staff'}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {effectiveView !== 'thank_you' && (cart.length > 0 || youpi || activeTab === 'pay') && (
+            <button type="button" onClick={handleCancelOrderAndRestart}
+              style={{
+                height: 38, padding: '0 13px', borderRadius: 10, cursor: 'pointer',
+                border: `1px solid ${confirmRestart ? '#ef4444' : 'rgba(239,68,68,0.45)'}`,
+                background: confirmRestart ? '#dc2626' : 'rgba(220,38,38,0.14)',
+                color: confirmRestart ? '#fff' : '#fca5a5',
+                fontSize: 12.5, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6,
+              }}>
+              <RotateCcw size={14} /> {confirmRestart ? 'Confirm Reset?' : 'Restart'}
+            </button>
+          )}
+          <button type="button" onClick={handleCallStaff}
+            style={{ height: 38, padding: '0 14px', borderRadius: 10, border: `1px solid ${helpSent ? '#22c55e' : BORDER}`, background: helpSent ? '#16a34a' : 'rgba(201,169,110,0.12)', color: CREAM, fontSize: 12.5, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Bell size={14} color={helpSent ? '#fff' : GOLD} /> {helpSent ? 'Calling…' : 'Call Staff'}
+          </button>
+        </div>
       </header>
 
-      <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+      <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+        {/* 1. THANK YOU */}
         {effectiveView === 'thank_you' && (
           <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 28 }}>
-            <div style={{ maxWidth: 600, width: '100%', textAlign: 'center', background: PANEL, border: `2px solid ${GOLD}`, borderRadius: 26, padding: '42px 36px' }}>
-              <CheckCircle2 size={64} color="#22c55e" style={{ margin: '0 auto 14px' }} />
-              <div style={{ fontSize: 12, letterSpacing: '0.24em', color: GOLD, textTransform: 'uppercase', fontWeight: 700 }}>Payment Collected</div>
-              <h1 style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 46, fontWeight: 700, margin: '8px 0' }}>Thank You!</h1>
-              <div style={{ fontSize: 32, fontWeight: 900, color: GOLD, marginBottom: 10 }}>{inr(state?.completedSale?.total ?? totals.netPayable)}</div>
-              {state?.completedSale?.bill_no && <div style={{ fontSize: 14, color: MUTED, fontFamily: 'monospace' }}>Bill: {state.completedSale.bill_no}</div>}
-              {state?.completedSale?.utr && <div style={{ fontSize: 14, color: '#4ade80', fontFamily: 'monospace', marginTop: 4 }}>UTR: {state.completedSale.utr}</div>}
-              <div style={{ fontSize: 12, color: MUTED, marginTop: 18 }}>Resetting in {thankYouLeft}s</div>
+            <div style={{ maxWidth: 520, width: '100%', textAlign: 'center', background: PANEL, border: `1.5px solid ${GOLD}`, borderRadius: 26, padding: '42px 34px' }}>
+              <CheckCircle2 size={68} color="#22c55e" style={{ margin: '0 auto 14px' }} />
+              <h1 style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 48, fontWeight: 700, margin: '0 0 8px' }}>Thank You!</h1>
+              <div style={{ fontSize: 38, fontWeight: 900, color: GOLD }}>{inr(state?.completedSale?.total ?? totals.netPayable)}</div>
+              <div style={{ marginTop: 14, display: 'flex', justifyContent: 'center', gap: 14, flexWrap: 'wrap', fontSize: 13, color: MUTED }}>
+                {state?.completedSale?.bill_no && <span style={{ fontFamily: 'monospace' }}>#{state.completedSale.bill_no}</span>}
+                {state?.completedSale?.utr && <span style={{ fontFamily: 'monospace', color: '#4ade80' }}>UTR: {state.completedSale.utr}</span>}
+              </div>
+              <button type="button" onClick={() => { sendCfdCustomerAction({ type: 'RESET_THANK_YOU' }); setActiveTab('catalogue'); }}
+                style={{ marginTop: 26, height: 52, padding: '0 28px', borderRadius: 13, border: 'none', cursor: 'pointer', background: GOLD, color: DARK, fontSize: 15, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <RotateCcw size={16} /> Start New Order ({thankYouLeft}s)
+              </button>
             </div>
           </div>
         )}
 
-        {effectiveView === 'welcome' && (
-          <div style={{ flex: 1, display: 'grid', gridTemplateColumns: '1.1fr 0.9fr', gap: 28, padding: '28px 32px', overflow: 'hidden' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 18 }}>
-              <div style={{ color: GOLD, fontSize: 12.5, letterSpacing: '0.24em', textTransform: 'uppercase', fontWeight: 700 }}>Welcome to Shri Ram Clothings</div>
-              <h1 style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 54, fontWeight: 700, lineHeight: 1.04 }}>Timeless Elegance,<br /><span style={{ color: GOLD }}>Tailored for You.</span></h1>
-              <p style={{ fontSize: 16, color: MUTED, maxWidth: 480 }}>Your live bill, exclusive discounts, and instant 0% fee UPI QR will appear here automatically. Tap below to browse our collection!</p>
-              <div>
-                <button type="button" onClick={() => setActiveTab('catalogue')}
-                  style={{ height: 56, padding: '0 26px', borderRadius: 14, border: 'none', background: GOLD, color: DARK, fontSize: 16, fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-                  <Sparkles size={18} /> Browse Catalogue <ArrowRight size={17} />
-                </button>
+        {/* 2. VENDING-MACHINE FULL-SCREEN PRODUCT BROWSER */}
+        {effectiveView === 'catalogue' && (
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', padding: '14px 18px 0', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexShrink: 0 }}>
+              <div style={{ position: 'relative', width: 260, flexShrink: 0 }}>
+                <Search size={16} color={GOLD} style={{ position: 'absolute', left: 12, top: 13 }} />
+                <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Search..."
+                  style={{ width: '100%', height: 42, paddingLeft: 36, paddingRight: 12, borderRadius: 11, border: `1px solid ${BORDER}`, background: PANEL, color: CREAM, fontSize: 14, outline: 'none', boxSizing: 'border-box' }} />
               </div>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
-                {['0% Fee Direct UPI', 'Instant Digital Invoice', 'Easy Exchange'].map((t) => (
-                  <span key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, border: `1px solid ${BORDER}`, background: 'rgba(255,255,255,0.04)', padding: '7px 13px', borderRadius: 99 }}>
-                    <ShieldCheck size={14} color={GOLD} /> {t}
-                  </span>
+              <div style={{ display: 'flex', gap: 7, overflowX: 'auto', flex: 1, paddingBottom: 2 }}>
+                {categories.map((c) => (
+                  <button key={c} type="button" onClick={() => setCatFilter(c)}
+                    style={{ height: 40, padding: '0 16px', borderRadius: 99, cursor: 'pointer', whiteSpace: 'nowrap', border: `1px solid ${catFilter === c ? GOLD : BORDER}`, background: catFilter === c ? GOLD : PANEL, color: catFilter === c ? DARK : CREAM, fontSize: 13, fontWeight: 700 }}>
+                    {c}
+                  </button>
                 ))}
               </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, alignContent: 'center' }}>
-              {products.slice(0, 4).map((p) => (
-                <div key={p.id} onClick={() => setActiveTab('catalogue')} style={{ background: PANEL, border: `1px solid ${BORDER}`, borderRadius: 16, overflow: 'hidden', cursor: 'pointer' }}>
-                  <div style={{ height: 155, background: '#262520' }}>
-                    {(p.image_url || p.images?.[0]) && <img src={p.image_url || p.images?.[0]?.image_url || p.images?.[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+
+            <div style={{ flex: 1, overflowY: 'auto', paddingBottom: cart.length > 0 ? 84 : 18, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 14, alignContent: 'start' }}>
+              {filteredProducts.map((p) => {
+                const img = getProdImg(p);
+                const price = Number(p.selling_price ?? p.discount_price ?? p.price ?? p.unit_price ?? p.mrp ?? 0);
+                const mrp = Number(p.mrp || 0);
+                const hasDisc = mrp > price;
+                return (
+                  <div key={p.id || p.inventory_item_id}
+                    onClick={() => { if (!touchEnabled) return; playCfdChime('tap'); sendCfdCustomerAction({ type: 'ADD_TO_CART', product: p }); }}
+                    style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: 16, overflow: 'hidden', cursor: touchEnabled ? 'pointer' : 'default', display: 'flex', flexDirection: 'column' }}>
+                    <div style={{ aspectRatio: '4 / 5', background: '#262520', position: 'relative', overflow: 'hidden' }}>
+                      {img ? <img src={img} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (
+                        <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ShoppingBag size={36} color={GOLD} opacity={0.35} /></div>
+                      )}
+                      {hasDisc && (
+                        <span style={{ position: 'absolute', top: 9, left: 9, background: '#b93829', color: '#fff', padding: '3px 8px', borderRadius: 7, fontSize: 11, fontWeight: 800 }}>
+                          {Math.round((1 - price / mrp) * 100)}% OFF
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ padding: '11px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.title || p.name}</div>
+                        <div style={{ marginTop: 3, display: 'flex', alignItems: 'baseline', gap: 6 }}>
+                          <span style={{ fontSize: 17, fontWeight: 900, color: GOLD }}>{inr(price)}</span>
+                          {hasDisc && <span style={{ fontSize: 11.5, color: MUTED, textDecoration: 'line-through' }}>{inr(mrp)}</span>}
+                        </div>
+                      </div>
+                      {touchEnabled && <div style={{ width: 38, height: 38, borderRadius: 10, background: GOLD, color: DARK, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Plus size={20} strokeWidth={2.7} /></div>}
+                    </div>
                   </div>
-                  <div style={{ padding: 10 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.title}</div>
-                    <div style={{ fontSize: 15, fontWeight: 800, color: GOLD }}>{inr(p.price || p.unit_price || 0)}</div>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
+
+            {cart.length > 0 && (
+              <div style={{ position: 'fixed', left: '50%', bottom: 18, transform: 'translateX(-50%)', zIndex: 40, background: 'rgba(20,20,17,0.96)', border: `1.5px solid ${GOLD}`, borderRadius: 99, padding: '8px 10px 8px 20px', display: 'flex', alignItems: 'center', gap: 18, boxShadow: '0 18px 50px rgba(0,0,0,0.65)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <ShoppingBag size={18} color={GOLD} />
+                  <span style={{ fontSize: 15, fontWeight: 800 }}>{totalItems} item{totalItems !== 1 ? 's' : ''}</span>
+                  <span style={{ color: GOLD, fontSize: 18, fontWeight: 900 }}>{inr(totals.netPayable)}</span>
+                </div>
+                <button type="button" onClick={() => setActiveTab('bag')}
+                  style={{ height: 42, padding: '0 22px', borderRadius: 99, border: 'none', background: GOLD, color: DARK, fontSize: 14, fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  View Bag <ArrowRight size={16} />
+                </button>
+              </div>
+            )}
           </div>
         )}
 
+        {/* 3. BAG — FULL-SCREEN SIDE-BY-SIDE PRODUCT CARDS + SLIM RAIL */}
         {effectiveView === 'bag' && (
-          <div style={{ flex: 1, display: 'grid', gridTemplateColumns: '1.35fr 0.65fr', gap: 20, padding: '20px 26px', overflow: 'hidden' }}>
-            <div style={{ background: PANEL, borderRadius: 20, border: `1px solid ${BORDER}`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-              <div style={{ padding: '16px 20px', borderBottom: `1px solid ${BORDER}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontSize: 18, fontWeight: 800 }}>Your Shopping Bag</div>
-                  <div style={{ fontSize: 12.5, color: MUTED }}>{totalItems} item(s) · {customer.name}</div>
+          <div style={{ flex: 1, display: 'grid', gridTemplateColumns: '1fr 310px', overflow: 'hidden' }}>
+            <div style={{ overflowY: 'auto', padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {cart.length === 0 ? (
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, color: MUTED }}>
+                  <ShoppingBag size={52} color={GOLD} opacity={0.4} />
+                  <div style={{ fontSize: 20, fontWeight: 700, color: CREAM }}>Your bag is empty</div>
+                  <button type="button" onClick={() => setActiveTab('catalogue')}
+                    style={{ height: 50, padding: '0 26px', borderRadius: 12, border: 'none', background: GOLD, color: DARK, fontSize: 15, fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <Sparkles size={17} /> Browse Products
+                  </button>
                 </div>
-                {touchEnabled ? (
-                  <button type="button" onClick={() => setActiveTab('catalogue')} style={{ height: 38, padding: '0 13px', borderRadius: 9, border: `1px solid ${GOLD}`, background: 'transparent', color: GOLD, fontWeight: 700, cursor: 'pointer' }}>+ Add More</button>
-                ) : <span style={{ fontSize: 11.5, color: MUTED }}><Lock size={12} style={{ display: 'inline' }} /> Cashier Managed</span>}
-              </div>
-              <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 9 }}>
-                {cart.map((item, idx) => {
-                  const qty = Number(item.quantity || item.qty || 1);
-                  const line = Number(item.line_total ?? (Number(item.unit_price || 0) * qty - Number(item.discount || 0)));
-                  return (
-                    <div key={item.inventory_item_id || item.id || idx} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 12, background: 'rgba(255,255,255,0.035)', borderRadius: 13, border: '1px solid rgba(255,255,255,0.06)' }}>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 15, fontWeight: 700 }}>{item.title}</div>
-                        <div style={{ fontSize: 12.5, color: MUTED }}>{inr(item.unit_price)} each</div>
-                      </div>
-                      {touchEnabled ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <button type="button" onClick={() => sendCfdCustomerAction({ type: 'UPDATE_QTY', key: item.inventory_item_id || item.id, delta: -1 })} style={{ width: 36, height: 36, borderRadius: 9, border: `1px solid ${BORDER}`, background: '#282722', color: CREAM, cursor: 'pointer' }}><Minus size={15} /></button>
-                          <span style={{ width: 26, textAlign: 'center', fontWeight: 800 }}>{qty}</span>
-                          <button type="button" onClick={() => sendCfdCustomerAction({ type: 'UPDATE_QTY', key: item.inventory_item_id || item.id, delta: 1 })} style={{ width: 36, height: 36, borderRadius: 9, border: `1px solid ${BORDER}`, background: '#282722', color: CREAM, cursor: 'pointer' }}><Plus size={15} /></button>
-                          <button type="button" onClick={() => sendCfdCustomerAction({ type: 'REMOVE_ITEM', key: item.inventory_item_id || item.id })} style={{ width: 36, height: 36, borderRadius: 9, border: 'none', background: 'rgba(220,38,38,0.2)', color: '#f87171', cursor: 'pointer' }}><Trash2 size={15} /></button>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 14, alignContent: 'start' }}>
+                  {cart.map((item, idx) => {
+                    const img = getProdImg(item);
+                    const qty = Number(item.quantity || item.qty || 1);
+                    const line = Number(item.line_total ?? (Number(item.unit_price || 0) * qty - Number(item.discount || 0)));
+                    const key = item.inventory_item_id || item.id;
+                    return (
+                      <div key={key || idx} style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: 18, overflow: 'hidden', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+                        <div style={{ aspectRatio: '4 / 4.3', background: '#272621', position: 'relative', overflow: 'hidden' }}>
+                          {img ? <img src={img} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (
+                            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ShoppingBag size={34} color={GOLD} opacity={0.35} /></div>
+                          )}
+                          {touchEnabled && (
+                            <button type="button" onClick={() => sendCfdCustomerAction({ type: 'REMOVE_ITEM', key })}
+                              style={{ position: 'absolute', top: 9, right: 9, width: 34, height: 34, borderRadius: 9, border: 'none', background: 'rgba(18,18,16,0.82)', color: '#f87171', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                              <Trash2 size={15} />
+                            </button>
+                          )}
                         </div>
-                      ) : <span style={{ color: MUTED }}>×{qty}</span>}
-                      <div style={{ width: 90, textAlign: 'right', fontSize: 18, fontWeight: 800, color: GOLD }}>{inr(line)}</div>
-                    </div>
+                        <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, flex: 1, justifyContent: 'space-between' }}>
+                          <div>
+                            <div style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.25 }}>{item.title}</div>
+                            <div style={{ fontSize: 12, color: MUTED, marginTop: 3 }}>{inr(item.unit_price)} each</div>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                            {touchEnabled ? (
+                              <div style={{ display: 'inline-flex', alignItems: 'center', background: '#151513', borderRadius: 10, border: `1px solid ${BORDER}`, overflow: 'hidden' }}>
+                                <button type="button" onClick={() => sendCfdCustomerAction({ type: 'UPDATE_QTY', key, delta: -1 })} style={{ width: 34, height: 34, border: 'none', background: 'transparent', color: CREAM, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Minus size={15} /></button>
+                                <span style={{ width: 26, textAlign: 'center', fontSize: 14.5, fontWeight: 800 }}>{qty}</span>
+                                <button type="button" onClick={() => sendCfdCustomerAction({ type: 'UPDATE_QTY', key, delta: 1 })} style={{ width: 34, height: 34, border: 'none', background: 'transparent', color: CREAM, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Plus size={15} /></button>
+                              </div>
+                            ) : <span style={{ color: MUTED, fontWeight: 700 }}>Qty: {qty}</span>}
+                            <div style={{ fontSize: 19, fontWeight: 900, color: GOLD }}>{inr(line)}</div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <aside style={{ background: '#161613', borderLeft: `1px solid ${BORDER}`, padding: 20, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 12, letterSpacing: '0.18em', color: GOLD, textTransform: 'uppercase', fontWeight: 800 }}>Order Total</span>
+                  <span style={{ fontSize: 12.5, color: MUTED, fontWeight: 700 }}>{totalItems} item{totalItems !== 1 ? 's' : ''}</span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: MUTED }}><span>Subtotal</span><span style={{ color: CREAM }}>{inr(totals.rawSubtotal)}</span></div>
+                  {Number(totals.totalDiscount) > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: '#4ade80', fontWeight: 700 }}><span>Discount</span><span>-{inr(totals.totalDiscount)}</span></div>}
+                </div>
+                <div style={{ borderTop: `1px solid ${BORDER}`, paddingTop: 14 }}>
+                  <div style={{ fontSize: 42, fontWeight: 900, lineHeight: 1.05 }}>{inr(totals.netPayable)}</div>
+                </div>
+                {!touchEnabled && <div style={{ fontSize: 11.5, color: MUTED }}><Lock size={12} style={{ display: 'inline' }} /> Cashier Managed</div>}
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <button type="button" disabled={cart.length === 0} onClick={() => setActiveTab('pay')}
+                  style={{ height: 58, borderRadius: 14, border: 'none', cursor: cart.length ? 'pointer' : 'not-allowed', background: cart.length ? GOLD : '#33312b', color: cart.length ? DARK : MUTED, fontSize: 17, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                  Pay {inr(totals.netPayable)} <ArrowRight size={19} />
+                </button>
+                <button type="button" onClick={() => setActiveTab('catalogue')}
+                  style={{ height: 46, borderRadius: 12, border: `1px solid ${BORDER}`, background: PANEL, color: CREAM, fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}>
+                  <Plus size={16} color={GOLD} /> Add More Items
+                </button>
+                {cart.length > 0 && (
+                  <button type="button" onClick={handleCancelOrderAndRestart}
+                    style={{ height: 44, borderRadius: 12, cursor: 'pointer', border: `1px solid ${confirmRestart ? '#ef4444' : 'rgba(239,68,68,0.4)'}`, background: confirmRestart ? '#dc2626' : 'rgba(220,38,38,0.12)', color: confirmRestart ? '#fff' : '#fca5a5', fontSize: 13.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}>
+                    <Ban size={15} /> {confirmRestart ? 'Tap Again to Clear All' : 'Cancel & Start Over'}
+                  </button>
+                )}
+              </div>
+            </aside>
+          </div>
+        )}
+
+        {/* 4. COMPLETE PAYMENT PAGE */}
+        {effectiveView === 'pay' && (
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div style={{ height: 58, flexShrink: 0, padding: '0 22px', background: '#161613', borderBottom: `1px solid ${BORDER}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <button type="button" onClick={handleCancelPayment}
+                style={{ height: 38, padding: '0 14px', borderRadius: 10, border: `1px solid ${BORDER}`, background: PANEL, color: CREAM, fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <ArrowLeft size={15} /> Back to Bag
+              </button>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                <span style={{ fontSize: 12, letterSpacing: '0.16em', color: GOLD, textTransform: 'uppercase', fontWeight: 700 }}>Payable</span>
+                <span style={{ fontSize: 28, fontWeight: 900 }}>{inr(totals.netPayable)}</span>
+              </div>
+              <button type="button" onClick={handleCancelPayment}
+                style={{ height: 38, padding: '0 14px', borderRadius: 10, cursor: 'pointer', border: '1px solid rgba(239,68,68,0.5)', background: 'rgba(220,38,38,0.14)', color: '#fca5a5', fontSize: 13, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <X size={15} /> Cancel Payment
+              </button>
+            </div>
+
+            <div style={{ flex: 1, display: 'grid', gridTemplateColumns: '320px 1fr', overflow: 'hidden' }}>
+              <div style={{ background: '#161613', borderRight: `1px solid ${BORDER}`, padding: 18, display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
+                <div style={{ fontSize: 11.5, letterSpacing: '0.16em', color: MUTED, textTransform: 'uppercase', fontWeight: 700 }}>Select Method</div>
+                {paymentOptions.map(({ id, label, sub, Icon }) => {
+                  const sel = payViewMethod === id;
+                  return (
+                    <button key={id} type="button" onClick={() => handleSelectPayment(id)}
+                      style={{ padding: '14px 16px', borderRadius: 14, cursor: 'pointer', textAlign: 'left', border: `2px solid ${sel ? GOLD : BORDER}`, background: sel ? 'rgba(201,169,110,0.16)' : PANEL, color: CREAM, display: 'flex', alignItems: 'center', gap: 13 }}>
+                      <div style={{ width: 42, height: 42, borderRadius: 11, flexShrink: 0, background: sel ? GOLD : 'rgba(255,255,255,0.06)', color: sel ? DARK : GOLD, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon size={21} /></div>
+                      <div>
+                        <div style={{ fontSize: 15, fontWeight: 800 }}>{label}</div>
+                        <div style={{ fontSize: 11.5, color: sel ? GOLD : MUTED }}>{sub}</div>
+                      </div>
+                    </button>
                   );
                 })}
-              </div>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ background: PANEL, borderRadius: 20, border: `1.5px solid ${GOLD}`, padding: 20 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14.5, color: MUTED, marginBottom: 6 }}><span>Subtotal</span><span style={{ color: CREAM }}>{inr(totals.rawSubtotal)}</span></div>
-                {Number(totals.totalDiscount) > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14.5, color: '#4ade80', fontWeight: 700, marginBottom: 6 }}><span>Discount</span><span>-{inr(totals.totalDiscount)}</span></div>}
-                <div style={{ borderTop: `1px solid ${BORDER}`, paddingTop: 12, marginTop: 8 }}>
-                  <div style={{ fontSize: 11.5, color: GOLD, textTransform: 'uppercase', letterSpacing: '0.16em', fontWeight: 700 }}>Total Payable</div>
-                  <div style={{ fontSize: 42, fontWeight: 900 }}>{inr(totals.netPayable)}</div>
+                <div style={{ marginTop: 'auto', paddingTop: 12 }}>
+                  <button type="button" onClick={handleCancelOrderAndRestart}
+                    style={{ width: '100%', height: 44, borderRadius: 12, cursor: 'pointer', border: `1px solid ${confirmRestart ? '#ef4444' : 'rgba(239,68,68,0.4)'}`, background: confirmRestart ? '#dc2626' : 'rgba(220,38,38,0.1)', color: confirmRestart ? '#fff' : '#fca5a5', fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}>
+                    <RotateCcw size={14} /> {confirmRestart ? 'Confirm Start Over?' : 'Cancel Order & Restart'}
+                  </button>
                 </div>
               </div>
-              <div style={{ background: PANEL, borderRadius: 20, border: `1px solid ${BORDER}`, padding: 16 }}>
-                <div style={{ fontSize: 11.5, color: GOLD, textTransform: 'uppercase', letterSpacing: '0.14em', fontWeight: 700, marginBottom: 10 }}>Choose Payment</div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9 }}>
-                  {[{ id: 'upi', label: 'UPI QR (0%)', Icon: Smartphone }, { id: 'cash', label: 'Cash', Icon: Banknote }, { id: 'card', label: 'Card', Icon: CreditCard }, { id: 'split', label: 'Split', Icon: Split }].map(({ id, label, Icon }) => (
-                    <button key={id} type="button" onClick={() => handleSelectPayment(id)} style={{ height: 64, borderRadius: 12, border: `2px solid ${paymentMethod === id ? GOLD : BORDER}`, background: paymentMethod === id ? 'rgba(201,169,110,0.18)' : 'rgba(255,255,255,0.03)', color: CREAM, fontWeight: 700, cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
-                      <Icon size={18} color={GOLD} /> {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
 
-        {effectiveView === 'catalogue' && (
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', padding: '16px 24px', gap: 12 }}>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <div style={{ position: 'relative', width: 270 }}>
-                <Search size={16} color={GOLD} style={{ position: 'absolute', left: 12, top: 14 }} />
-                <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Search products..." style={{ width: '100%', height: 44, paddingLeft: 38, paddingRight: 12, borderRadius: 11, border: `1px solid ${BORDER}`, background: PANEL, color: CREAM, outline: 'none', boxSizing: 'border-box' }} />
-              </div>
-              <div style={{ display: 'flex', gap: 7, overflowX: 'auto', flex: 1 }}>
-                {categories.map((c) => (
-                  <button key={c} type="button" onClick={() => setCatFilter(c)} style={{ height: 42, padding: '0 15px', borderRadius: 99, border: `1px solid ${catFilter === c ? GOLD : BORDER}`, background: catFilter === c ? GOLD : PANEL, color: catFilter === c ? DARK : CREAM, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>{c}</button>
-                ))}
-              </div>
-            </div>
-            <div style={{ flex: 1, overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 13 }}>
-              {filteredProducts.map((p) => (
-                <div key={p.id || p.inventory_item_id} onClick={() => { if (!touchEnabled) return; playCfdChime('tap'); sendCfdCustomerAction({ type: 'ADD_TO_CART', product: p }); setActiveTab('bag'); }}
-                  style={{ background: PANEL, border: `1px solid ${BORDER}`, borderRadius: 15, overflow: 'hidden', cursor: touchEnabled ? 'pointer' : 'default' }}>
-                  <div style={{ height: 170, background: '#262520' }}>
-                    {(p.image_url || p.images?.[0]) && <img src={p.image_url || p.images?.[0]?.image_url || p.images?.[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
-                  </div>
-                  <div style={{ padding: 11, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 13.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.title}</div>
-                      <div style={{ fontSize: 16, fontWeight: 800, color: GOLD }}>{inr(p.price || p.unit_price || 0)}</div>
+              <div style={{ padding: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', overflowY: 'auto' }}>
+                {payViewMethod === 'upi' && (
+                  <div style={{ width: '100%', maxWidth: 820, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, alignItems: 'center' }}>
+                    <div style={{ background: CREAM, color: DARK, borderRadius: 24, border: `3px solid ${GOLD}`, padding: 22, textAlign: 'center' }}>
+                      <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#8c6d46' }}>Direct UPI · 0% Fee</div>
+                      <div style={{ fontSize: 34, fontWeight: 900, margin: '4px 0' }}>{inr(youpi?.amount ?? totals.netPayable)}</div>
+                      {youpi?.qrSvg ? (
+                        <div style={{ width: 264, height: 264, margin: '10px auto', padding: 10, background: '#fff', borderRadius: 15, border: '2px solid #e6e0d8' }} dangerouslySetInnerHTML={{ __html: youpi.qrSvg.replace('<svg ', '<svg style="width:100%;height:100%;display:block" ') }} />
+                      ) : (
+                        <div style={{ width: 250, height: 250, margin: '12px auto', background: '#f5f0e8', borderRadius: 15, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, color: '#6b655c' }}>
+                          <QrCode size={48} color={GOLD} />
+                          <span style={{ fontSize: 13.5, fontWeight: 700 }}>Tap below to load QR</span>
+                          <button type="button" onClick={() => handleRegenerateUpi()} style={{ height: 40, padding: '0 18px', borderRadius: 10, border: 'none', background: DARK, color: GOLD, fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <RefreshCw size={14} /> Generate QR
+                          </button>
+                        </div>
+                      )}
+                      {youpi?.payeeVpa && (
+                        <button type="button" onClick={() => { navigator.clipboard?.writeText(youpi.payeeVpa); setCopiedVpa(true); setTimeout(() => setCopiedVpa(false), 1800); }}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f2ede6', border: '1px solid #d4c4b0', padding: '6px 13px', borderRadius: 99, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
+                          {copiedVpa ? <Check size={14} color="#16a34a" /> : <Copy size={14} />} {youpi.payeeVpa}
+                        </button>
+                      )}
+                      <div style={{ fontSize: 10.5, color: '#5a5750', fontWeight: 700, marginTop: 9, textTransform: 'uppercase' }}>GPay · PhonePe · Paytm · BHIM · CRED</div>
                     </div>
-                    {touchEnabled && <div style={{ width: 34, height: 34, borderRadius: 9, background: GOLD, color: DARK, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Plus size={18} /></div>}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
 
-        {effectiveView === 'pay' && (
-          <div style={{ flex: 1, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, padding: '22px 28px', alignItems: 'center' }}>
-            <div style={{ background: CREAM, color: DARK, borderRadius: 24, border: `3px solid ${GOLD}`, padding: 24, textAlign: 'center' }}>
-              <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.2em', textTransform: 'uppercase', color: '#8c6d46' }}>YouPI-PG Direct UPI · 0% Fee</div>
-              <div style={{ fontSize: 38, fontWeight: 900, margin: '4px 0' }}>{youpi ? inr(youpi.amount) : inr(totals.netPayable)}</div>
-              {youpi?.qrSvg ? (
-                <div style={{ width: 270, height: 270, margin: '10px auto', padding: 10, background: '#fff', borderRadius: 15, border: '2px solid #e6e0d8' }} dangerouslySetInnerHTML={{ __html: youpi.qrSvg.replace('<svg ', '<svg style="width:100%;height:100%" ') }} />
-              ) : (
-                <div style={{ width: 250, height: 250, margin: '12px auto', background: '#f5f0e8', borderRadius: 15, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#8c877e', gap: 8 }}>
-                  <QrCode size={46} color={GOLD} />
-                  <span>Ask Cashier to Show Live QR</span>
-                </div>
-              )}
-              {youpi?.payeeVpa && (
-                <button type="button" onClick={() => { navigator.clipboard?.writeText(youpi.payeeVpa); setCopiedVpa(true); setTimeout(() => setCopiedVpa(false), 1800); }}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f2ede6', border: '1px solid #d4c4b0', padding: '7px 14px', borderRadius: 99, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
-                  {copiedVpa ? <Check size={14} color="#16a34a" /> : <Copy size={14} />} {youpi.payeeVpa}
-                </button>
-              )}
-              <div style={{ fontSize: 11, color: '#5a5750', fontWeight: 700, marginTop: 10, textTransform: 'uppercase' }}>GPay · PhonePe · Paytm · BHIM · Amazon Pay · CRED</div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {youpi && (
-                <div style={{ background: PANEL, borderRadius: 18, border: `1px solid ${BORDER}`, padding: 20 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: GOLD, textTransform: 'uppercase', letterSpacing: '0.14em' }}>Auto-Detection Active</span>
-                    <span style={{ background: 'rgba(22,163,74,0.18)', color: '#4ade80', padding: '4px 11px', borderRadius: 99, fontSize: 12, fontWeight: 700 }}><Clock size={12} style={{ display: 'inline', marginRight: 4 }} />{fmtTimer(qrCountdown)}</span>
-                  </div>
-                  <div style={{ fontSize: 14 }}>Ref: <strong style={{ fontFamily: 'monospace', color: GOLD }}>{youpi.orderRef}</strong> · {youpi.status}</div>
-                  <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
-                    <button type="button" onClick={() => sendCfdCustomerAction({ type: 'PAYMENT_DONE', sessionId: youpi.sessionId })} style={{ flex: 1, height: 48, borderRadius: 11, border: 'none', background: GOLD, color: DARK, fontWeight: 800, cursor: 'pointer' }}>✓ I Have Paid</button>
-                    <button type="button" onClick={() => setShowUtrPad((s) => !s)} style={{ flex: 1, height: 48, borderRadius: 11, border: `1.5px solid ${GOLD}`, background: 'transparent', color: CREAM, fontWeight: 700, cursor: 'pointer' }}>Enter UTR</button>
-                  </div>
-                </div>
-              )}
-              {showUtrPad && youpi && (
-                <div style={{ background: PANEL, borderRadius: 18, border: `1px solid ${GOLD}`, padding: 14 }}>
-                  <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                    <div style={{ flex: 1, height: 44, borderRadius: 9, background: '#11110f', border: `1px solid ${BORDER}`, padding: '0 12px', display: 'flex', alignItems: 'center', fontFamily: 'monospace', fontSize: 18, color: GOLD }}>{utrInput || '000000000000'}</div>
-                    <button type="button" onClick={() => setUtrInput((u) => u.slice(0, -1))} style={{ width: 48, borderRadius: 9, border: `1px solid ${BORDER}`, background: '#282722', color: CREAM, cursor: 'pointer' }}><Delete size={17} /></button>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 6 }}>
-                    {['1','2','3','4','5','6','7','8','9','0'].map((d) => (
-                      <button key={d} type="button" onClick={() => setUtrInput((u) => (u.length < 18 ? u + d : u))} style={{ height: 42, borderRadius: 8, border: `1px solid ${BORDER}`, background: '#262520', color: CREAM, fontSize: 17, fontWeight: 800, cursor: 'pointer' }}>{d}</button>
-                    ))}
-                    <button type="button" onClick={handleSubmitUtr} style={{ gridColumn: 'span 2', height: 42, borderRadius: 8, border: 'none', background: '#16a34a', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>Submit</button>
-                  </div>
-                </div>
-              )}
-              {paymentMethod === 'split' && splitPayments.length > 0 && (
-                <div style={{ background: PANEL, borderRadius: 18, border: `1px solid ${BORDER}`, padding: 16 }}>
-                  <div style={{ fontSize: 11.5, color: GOLD, fontWeight: 700, textTransform: 'uppercase', marginBottom: 8 }}>Split Payment</div>
-                  {splitPayments.map((sp, i) => (
-                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                      <span style={{ textTransform: 'uppercase', color: MUTED }}>{sp.method}</span><strong>{inr(sp.amount || 0)}</strong>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div style={{ background: PANEL, borderRadius: 18, border: `1px solid ${BORDER}`, padding: 18 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                          <span style={{ fontSize: 11.5, fontWeight: 800, color: GOLD, textTransform: 'uppercase', letterSpacing: '0.14em' }}>{youpi ? 'Auto-Detect Active' : 'Scan & Pay'}</span>
+                          {youpi && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'rgba(22,163,74,0.18)', color: '#4ade80', padding: '4px 11px', borderRadius: 99, fontSize: 12, fontWeight: 700 }}><Clock size={12} />{fmtTimer(qrCountdown)}</span>}
+                        </div>
+                        {youpi && <div style={{ fontSize: 13.5, color: MUTED, marginBottom: 12 }}>Ref: <strong style={{ fontFamily: 'monospace', color: GOLD }}>{youpi.orderRef}</strong> · <strong style={{ color: CREAM }}>{youpi.status}</strong></div>}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                          <button type="button" onClick={() => youpi && sendCfdCustomerAction({ type: 'PAYMENT_DONE', sessionId: youpi.sessionId })} disabled={!youpi}
+                            style={{ height: 50, borderRadius: 12, border: 'none', background: youpi ? GOLD : '#33312b', color: youpi ? DARK : MUTED, fontSize: 15, fontWeight: 800, cursor: youpi ? 'pointer' : 'not-allowed' }}>
+                            ✓ I Have Paid
+                          </button>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9 }}>
+                            <button type="button" onClick={() => setShowUtrPad((s) => !s)} disabled={!youpi} style={{ height: 44, borderRadius: 11, border: `1px solid ${GOLD}`, background: 'transparent', color: CREAM, fontWeight: 700, cursor: youpi ? 'pointer' : 'not-allowed' }}>Enter UTR</button>
+                            <button type="button" onClick={() => handleRegenerateUpi()} style={{ height: 44, borderRadius: 11, border: `1px solid ${BORDER}`, background: '#262520', color: CREAM, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}><RefreshCw size={14} color={GOLD} /> New QR</button>
+                          </div>
+                          <button type="button" onClick={handleCancelPayment} style={{ height: 42, borderRadius: 11, border: '1px solid rgba(239,68,68,0.45)', background: 'rgba(220,38,38,0.12)', color: '#fca5a5', fontWeight: 700, cursor: 'pointer' }}>✕ Cancel Payment</button>
+                        </div>
+                      </div>
+                      {showUtrPad && youpi && (
+                        <div style={{ background: PANEL, borderRadius: 18, border: `1px solid ${GOLD}`, padding: 14 }}>
+                          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                            <div style={{ flex: 1, height: 42, borderRadius: 9, background: '#11110f', border: `1px solid ${BORDER}`, padding: '0 12px', display: 'flex', alignItems: 'center', fontFamily: 'monospace', fontSize: 18, color: GOLD }}>{utrInput || '000000000000'}</div>
+                            <button type="button" onClick={() => setUtrInput((u) => u.slice(0, -1))} style={{ width: 46, height: 42, borderRadius: 9, border: `1px solid ${BORDER}`, background: '#282722', color: CREAM, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Delete size={17} /></button>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 6 }}>
+                            {['1','2','3','4','5','6','7','8','9','0'].map((d) => (
+                              <button key={d} type="button" onClick={() => setUtrInput((u) => (u.length < 18 ? u + d : u))} style={{ height: 42, borderRadius: 8, border: `1px solid ${BORDER}`, background: '#262520', color: CREAM, fontSize: 17, fontWeight: 800, cursor: 'pointer' }}>{d}</button>
+                            ))}
+                            <button type="button" onClick={handleSubmitUtr} style={{ gridColumn: 'span 2', height: 42, borderRadius: 8, border: 'none', background: '#16a34a', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>Submit</button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  ))}
-                </div>
-              )}
+                  </div>
+                )}
+
+                {payViewMethod === 'card' && (
+                  <div style={{ maxWidth: 460, width: '100%', background: PANEL, border: `1.5px solid ${GOLD}`, borderRadius: 24, padding: '38px 30px', textAlign: 'center' }}>
+                    <div style={{ width: 82, height: 82, borderRadius: 22, background: 'rgba(201,169,110,0.14)', border: `1.5px solid ${GOLD}`, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 18px' }}><CreditCard size={40} color={GOLD} /></div>
+                    <div style={{ fontSize: 12, letterSpacing: '0.2em', color: GOLD, textTransform: 'uppercase', fontWeight: 800 }}>Card Payment</div>
+                    <div style={{ fontSize: 44, fontWeight: 900, margin: '8px 0' }}>{inr(totals.netPayable)}</div>
+                    <div style={{ fontSize: 14.5, color: MUTED, marginBottom: 24 }}>Tap, insert, or swipe your card on the counter terminal</div>
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <button type="button" onClick={() => handleSelectPayment('upi')} style={{ flex: 1, height: 48, borderRadius: 12, border: 'none', background: GOLD, color: DARK, fontWeight: 800, cursor: 'pointer' }}>Use UPI Instead</button>
+                      <button type="button" onClick={handleCancelPayment} style={{ flex: 1, height: 48, borderRadius: 12, border: '1px solid rgba(239,68,68,0.5)', background: 'rgba(220,38,38,0.12)', color: '#fca5a5', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+
+                {payViewMethod === 'cash' && (
+                  <div style={{ maxWidth: 460, width: '100%', background: PANEL, border: `1.5px solid ${GOLD}`, borderRadius: 24, padding: '38px 30px', textAlign: 'center' }}>
+                    <div style={{ width: 82, height: 82, borderRadius: 22, background: 'rgba(22,163,74,0.15)', border: '1.5px solid #22c55e', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 18px' }}><Banknote size={42} color="#4ade80" /></div>
+                    <div style={{ fontSize: 12, letterSpacing: '0.2em', color: '#4ade80', textTransform: 'uppercase', fontWeight: 800 }}>Cash at Counter</div>
+                    <div style={{ fontSize: 44, fontWeight: 900, margin: '8px 0' }}>{inr(totals.netPayable)}</div>
+                    <div style={{ fontSize: 14.5, color: MUTED, marginBottom: 24 }}>Please hand cash to the cashier to complete your order</div>
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <button type="button" onClick={() => handleSelectPayment('upi')} style={{ flex: 1, height: 48, borderRadius: 12, border: 'none', background: GOLD, color: DARK, fontWeight: 800, cursor: 'pointer' }}>Pay via UPI QR</button>
+                      <button type="button" onClick={handleCancelPayment} style={{ flex: 1, height: 48, borderRadius: 12, border: '1px solid rgba(239,68,68,0.5)', background: 'rgba(220,38,38,0.12)', color: '#fca5a5', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+
+                {payViewMethod === 'split' && (
+                  <div style={{ maxWidth: 520, width: '100%', background: PANEL, border: `1.5px solid ${GOLD}`, borderRadius: 24, padding: '30px 28px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
+                      <div>
+                        <div style={{ fontSize: 12, letterSpacing: '0.18em', color: GOLD, textTransform: 'uppercase', fontWeight: 800 }}>Split Payment</div>
+                        <div style={{ fontSize: 32, fontWeight: 900, marginTop: 2 }}>{inr(totals.netPayable)}</div>
+                      </div>
+                      <Split size={34} color={GOLD} />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 9, marginBottom: 18 }}>
+                      {(splitPayments.length ? splitPayments : [{ method: 'cash', amount: 0 }, { method: 'upi', amount: 0 }]).map((sp, i) => (
+                        <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#141411', border: `1px solid ${BORDER}`, borderRadius: 12, padding: '12px 16px' }}>
+                          <span style={{ textTransform: 'uppercase', fontWeight: 800, fontSize: 14, color: GOLD }}>{sp.method}</span>
+                          <span style={{ fontSize: 20, fontWeight: 900 }}>{inr(sp.amount || 0)}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 4px', borderTop: `1px solid ${BORDER}`, fontSize: 14, marginBottom: 18 }}>
+                      <span style={{ color: MUTED }}>Remaining Balance</span>
+                      <span style={{ fontWeight: 900, color: splitRemaining > 0.01 ? '#fbbf24' : '#4ade80' }}>{inr(splitRemaining)}</span>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <button type="button" onClick={() => handleRegenerateUpi(splitRemaining > 0 ? splitRemaining : totals.netPayable)}
+                        style={{ height: 50, borderRadius: 12, border: 'none', background: GOLD, color: DARK, fontSize: 14.5, fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                        <QrCode size={18} /> Show UPI QR for {inr(splitRemaining > 0 ? splitRemaining : totals.netPayable)}
+                      </button>
+                      <button type="button" onClick={handleCancelPayment} style={{ height: 44, borderRadius: 12, border: '1px solid rgba(239,68,68,0.5)', background: 'rgba(220,38,38,0.12)', color: '#fca5a5', fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>
+                        Cancel Split Payment
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
       </main>
 
-      <footer style={{ height: 42, flexShrink: 0, padding: '0 24px', background: '#11110f', borderTop: `1px solid ${BORDER}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5 }}>
-        <span style={{ color: GOLD, fontWeight: 600 }}><Tag size={13} style={{ display: 'inline', marginRight: 6 }} />{promos[promoIdx % promos.length]}</span>
-        <span style={{ color: MUTED }}>shriramclothings.in</span>
-      </footer>
+      <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: 'none' }} />
+      {voiceStatus !== 'idle' && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(12,12,10,0.88)', backdropFilter: 'blur(10px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div style={{ width: '100%', maxWidth: 440, textAlign: 'center', background: PANEL, border: `2px solid ${GOLD}`, borderRadius: 26, padding: '36px 28px' }}>
+            <div style={{ width: 88, height: 88, borderRadius: '50%', background: voiceStatus === 'connected' ? 'rgba(22,163,74,0.2)' : 'rgba(201,169,110,0.16)', border: `3px solid ${voiceStatus === 'connected' ? '#22c55e' : GOLD}`, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
+              <Phone size={38} color={voiceStatus === 'connected' ? '#22c55e' : GOLD} />
+            </div>
+            <div style={{ fontSize: 11, letterSpacing: '0.22em', textTransform: 'uppercase', color: GOLD, fontWeight: 700 }}>
+              {voiceStatus === 'ringing' ? 'Calling Staff...' : voiceStatus === 'connecting' ? 'Connecting...' : voiceStatus === 'connected' ? 'Connected' : 'Call Ended'}
+            </div>
+            <h2 style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 32, fontWeight: 700, margin: '8px 0 6px' }}>
+              {voiceCall?.pickedBy?.name || voiceCall?.assignedStaff?.[0]?.name || 'Store Assistant'}
+            </h2>
+            {voiceStatus === 'connected' && <div style={{ color: '#4ade80', fontFamily: 'monospace', fontSize: 18, fontWeight: 800, marginBottom: 14 }}>{fmtTimer(voiceElapsed)}</div>}
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 14, marginTop: 14 }}>
+              {voiceStatus === 'connected' && (
+                <button type="button" onClick={() => setVoiceMuted(voiceRef.current?.toggleMute() || false)} style={{ width: 58, height: 58, borderRadius: '50%', border: `1px solid ${BORDER}`, background: voiceMuted ? '#d97706' : '#2a2a26', color: CREAM, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {voiceMuted ? <MicOff size={22} /> : <Mic size={22} />}
+                </button>
+              )}
+              <button type="button" onClick={() => { voiceRef.current?.endCall('customer_ended'); setVoiceStatus('idle'); setVoiceCall(null); setHelpSent(false); }} style={{ width: 58, height: 58, borderRadius: '50%', border: 'none', background: '#dc2626', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <PhoneOff size={24} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

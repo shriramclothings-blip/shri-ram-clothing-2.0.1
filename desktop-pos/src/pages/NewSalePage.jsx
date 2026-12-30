@@ -111,6 +111,8 @@ export default function NewSalePage({
     const co = settings?.company || {};
     const storeId = dev.store_id || settings?.active_store_id || null;
     const counterId = dev.counter_id || settings?.active_counter_id || null;
+    const rawCounterKey = dev.counter_code || (counterId ? `counter-${counterId}` : 'main-counter');
+    const counterKey = String(rawCounterKey).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'main-counter';
     const storeName = dev.store_name || settings?.active_store_name || co.company_name || 'Shri Ram Clothings';
     const counterLabel =
       (dev.counter_name ? (dev.counter_code ? `${dev.counter_code} — ${dev.counter_name}` : dev.counter_name) : null) ||
@@ -123,7 +125,7 @@ export default function NewSalePage({
         .filter(Boolean)
         .join(', ') ||
       'Silver Square Link, Near Sravan Choukdi, Bharuch, Gujarat - 392001';
-    return { storeId, counterId, storeName, counterLabel, address: addr };
+    return { storeId, counterId, counterKey, storeName, counterLabel, address: addr };
   }, [deviceInfo, settings]);
 
   // Customer
@@ -460,6 +462,7 @@ export default function NewSalePage({
       branding: {
         storeName: billingCounterMeta.storeName,
         counterLabel: billingCounterMeta.counterLabel,
+        counterKey: billingCounterMeta.counterKey,
       },
     });
   }, [cart, totals, customer, paymentMethod, splitPayments, products, empPrivilegeCalc, youpiModal.session, youpiCountdown, cfdStandQr, cfdCompletedSale, cfdTouchEnabled, cfdForcedMode, cfdPromoMessage, cfdSoundEnabled, billingCounterMeta]);
@@ -475,7 +478,7 @@ export default function NewSalePage({
           youpiSession: youpiModal.session ? { ...youpiModal.session, timeRemainingSeconds: youpiCountdown } : null,
           standQr: cfdStandQr, completedSale: cfdCompletedSale,
           touchEnabled: cfdTouchEnabled, forcedMode: cfdForcedMode, promoMessage: cfdPromoMessage, soundEnabled: cfdSoundEnabled,
-          branding: { storeName: billingCounterMeta.storeName, counterLabel: billingCounterMeta.counterLabel },
+          branding: { storeName: billingCounterMeta.storeName, counterLabel: billingCounterMeta.counterLabel, counterKey: billingCounterMeta.counterKey },
         });
       } else if (action.type === 'ADD_TO_CART' && cfdTouchEnabled) {
         const prod = products.find((p) => Number(p.id) === Number(action.productId));
@@ -521,6 +524,35 @@ export default function NewSalePage({
       } else if (action.type === 'CALL_STAFF') {
         if (cfdSoundEnabled) playCfdChime('alert');
         notify('info', `Customer "${action.customerName || 'Guest'}" requested assistance on Display!`);
+      } else if (action.type === 'CANCEL_PAYMENT') {
+        const sid = action.sessionId || youpiModal.session?.sessionId;
+        if (sid && isOnline) {
+          api.post(`/youpi/sessions/${encodeURIComponent(sid)}/cancel`).catch(() => {});
+        }
+        setYoupiModal({ open: false, loading: false, session: null, error: '' });
+        setYoupiCountdown(0);
+        setCfdForcedMode('auto');
+        notify('info', 'Customer cancelled payment on Display — returned to bag');
+      } else if (action.type === 'CANCEL_ORDER') {
+        const sid = action.sessionId || youpiModal.session?.sessionId;
+        if (sid && isOnline) {
+          api.post(`/youpi/sessions/${encodeURIComponent(sid)}/cancel`).catch(() => {});
+        }
+        setYoupiModal({ open: false, loading: false, session: null, error: '' });
+        setYoupiCountdown(0);
+        setCart([]);
+        setCustomer({ name: 'Walk-in Customer', phone: '', email: '', id: null, is_walkin: true });
+        setPaymentMethod('cash');
+        setCfdCompletedSale(null);
+        setCfdForcedMode('auto');
+        notify('info', 'Customer cleared order & returned to main Display');
+      } else if (action.type === 'REGENERATE_UPI') {
+        const prevSid = youpiModal.session?.sessionId;
+        if (prevSid && isOnline) {
+          api.post(`/youpi/sessions/${encodeURIComponent(prevSid)}/cancel`).catch(() => {});
+        }
+        const amt = Number(action.amount) > 0 ? Number(action.amount) : totals.netPayable;
+        if (amt > 0) openDesktopYoupiQr(amt);
       } else if (action.type === 'RESET_THANK_YOU') {
         setCfdCompletedSale(null);
         setCfdForcedMode('auto');

@@ -550,18 +550,20 @@ export default function AdminPos() {
   const amountPaid  = parseFloat(amountEntered) || 0;
   const changeDue   = amountPaid - grandFinal;
 
-  const openYoupiPosQr = async () => {
-    if (!cart.length || grandFinal <= 0) return toast.error('Add items to cart before generating UPI QR');
+  const openYoupiPosQr = async (overrideAmount = null) => {
+    const targetAmount = overrideAmount != null && Number(overrideAmount) > 0 ? Number(overrideAmount) : grandFinal;
+    if ((!cart.length && !overrideAmount) || targetAmount <= 0) return toast.error('Add items to cart before generating UPI QR');
     setYoupiStarting(true);
     try {
       const r = await api.post('/youpi/pos/initiate', {
-        amount: grandFinal,
+        amount: targetAmount,
         source: 'web_pos',
         method: 'UPI',
         customer_name: customerName || 'Walk-in Customer',
         customer_phone: customerPhone || null,
       });
       setYoupiPosModal({ open: true, session: r.data.session });
+      setCfdMode('upi_qr');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not generate YouPI-PG UPI QR');
     } finally {
@@ -596,10 +598,51 @@ export default function AdminPos() {
         setCart((prev) => prev.map((it) => (it.inventory_item_id === action.key ? { ...it, quantity: Math.max(0, Number(it.quantity || 1) + Number(action.delta || 0)) } : it)).filter((it) => it.quantity > 0));
       } else if (action?.type === 'REMOVE_ITEM' && cfdTouch) {
         setCart((prev) => prev.filter((it) => it.inventory_item_id !== action.key));
+      } else if (action?.type === 'REQUEST_STATE') {
+        pushCfdState({
+          cart,
+          totals: { rawSubtotal: subtotal, totalDiscount: discountTotal, netPayable: grandFinal },
+          customer: { name: customerName || 'Walk-in Customer', phone: customerPhone || '' },
+          paymentMethod,
+          splitPayments,
+          youpiSession: youpiPosModal.session || null,
+          completedSale: cfdDone,
+          touchEnabled: cfdTouch,
+          forcedMode: cfdMode,
+          promoMessage: cfdPromo,
+          soundEnabled: true,
+        });
       } else if (action?.type === 'SELECT_PAYMENT') {
         if (action.method === 'split') setIsSplitMode(true);
-        else { setIsSplitMode(false); setPaymentMethod(action.method); }
+        else {
+          setIsSplitMode(false);
+          setPaymentMethod(action.method);
+          if (action.method === 'upi' && grandFinal > 0 && !youpiPosModal.open) {
+            openYoupiPosQr(grandFinal);
+          }
+        }
         toast(`Customer selected ${String(action.method).toUpperCase()}`);
+      } else if (action?.type === 'CANCEL_PAYMENT') {
+        const sid = action.sessionId || youpiPosModal.session?.sessionId;
+        if (sid) api.post(`/youpi/sessions/${encodeURIComponent(sid)}/cancel`).catch(() => {});
+        setYoupiPosModal({ open: false, session: null });
+        setCfdMode('auto');
+        toast('Customer cancelled payment on Display');
+      } else if (action?.type === 'CANCEL_ORDER') {
+        const sid = action.sessionId || youpiPosModal.session?.sessionId;
+        if (sid) api.post(`/youpi/sessions/${encodeURIComponent(sid)}/cancel`).catch(() => {});
+        setYoupiPosModal({ open: false, session: null });
+        setCart([]);
+        setIsSplitMode(false);
+        setPaymentMethod('cash');
+        setCfdDone(null);
+        setCfdMode('auto');
+        toast('Customer cleared order & returned to main Display');
+      } else if (action?.type === 'REGENERATE_UPI') {
+        const sid = youpiPosModal.session?.sessionId;
+        if (sid) api.post(`/youpi/sessions/${encodeURIComponent(sid)}/cancel`).catch(() => {});
+        const amt = Number(action.amount) > 0 ? Number(action.amount) : grandFinal;
+        if (amt > 0) openYoupiPosQr(amt);
       } else if (action?.type === 'CALL_STAFF') {
         playCfdChime('alert');
         toast('🔔 Customer requested assistance on Display!', { duration: 5000 });
@@ -612,7 +655,7 @@ export default function AdminPos() {
         setCfdMode('auto');
       }
     });
-  }, [cfdTouch]);
+  }, [cfdTouch, cart, subtotal, discountTotal, grandFinal, customerName, customerPhone, paymentMethod, splitPayments, youpiPosModal.open, youpiPosModal.session, cfdDone, cfdMode, cfdPromo]);
 
   const openWebCustomerDisplay = () => {
     window.open('/pos/customer-display', 'SRC_CUSTOMER_DISPLAY', 'width=1280,height=760');

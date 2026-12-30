@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
 import '../services/notification_service.dart';
+import '../services/staff_call_service.dart';
 import '../services/update_service.dart';
 import '../theme/brand_theme.dart';
 import '../widgets/state_views.dart';
@@ -154,6 +155,7 @@ class MoreScreen extends StatelessWidget {
             ),
             onPressed: () async {
               NotificationService.stopPollingLoop();
+              StaffCallService.disconnect();
               await ApiClient.logout(fcmToken: NotificationService.currentFcmToken);
             },
             icon: const Icon(Icons.logout),

@@ -2525,6 +2525,14 @@ const initDB = async () => {
     console.warn('⚠️ YouPI-PG schema auto-init deferred:', e.message);
   }
 
+  // ── Auto-create Staff Call & Counter Assignment schema ────────────────────
+  try {
+    const staffCallService = require('../services/staffCallService');
+    await staffCallService.ensureSchema();
+  } catch (e) {
+    console.warn('⚠️ Staff Call schema auto-init deferred:', e.message);
+  }
+
   // ── Auto-create super admin after all tables exist ────────────────────────
   // Runs in background — doesn't block initDB from returning
   setImmediate(() => {
