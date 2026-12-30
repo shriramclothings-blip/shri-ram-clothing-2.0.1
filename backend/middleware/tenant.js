@@ -1,5 +1,6 @@
 'use strict';
 const { pool } = require('../config/db');
+const { runWithTenantBrand } = require('../services/tenantBrandContext');
 
 const normalizeHost = (value = '') => {
   const s = String(value || '').trim().toLowerCase();
@@ -39,6 +40,7 @@ async function refreshTenantCacheIfStale() {
       pool.query(
         `SELECT d.id AS domain_id, d.host, d.type, d.business_id, d.store_id, d.warehouse_id,
                 b.name AS business_name, b.slug AS business_slug, b.tenant_key, b.storage_prefix,
+                b.phone, b.email, b.address,
                 b.branding, b.policies, b.chatbot_config, b.seo_config, b.currency, b.timezone,
                 s.name AS store_name, w.name AS warehouse_name
          FROM src_domains d
@@ -49,7 +51,8 @@ async function refreshTenantCacheIfStale() {
       ).catch(() => ({ rows: [] })),
       pool.query(
         `SELECT id AS business_id, name AS business_name, slug AS business_slug,
-                tenant_key, storage_prefix, branding, policies, chatbot_config, seo_config,
+                tenant_key, storage_prefix, phone, email, address,
+                branding, policies, chatbot_config, seo_config,
                 currency, timezone
          FROM src_businesses
          WHERE is_active = TRUE
@@ -75,6 +78,9 @@ async function refreshTenantCacheIfStale() {
         store_name: d.store_name || null,
         warehouse_name: d.warehouse_name || null,
         domain_id: d.domain_id,
+        phone: d.phone || null,
+        email: d.email || null,
+        address: d.address || null,
         branding: d.branding || {},
         policies: d.policies || {},
         chatbot_config: d.chatbot_config || {},
@@ -97,6 +103,9 @@ async function refreshTenantCacheIfStale() {
         storage_prefix: b.storage_prefix || `tenants/${b.business_slug}`,
         store_id: null,
         warehouse_id: null,
+        phone: b.phone || null,
+        email: b.email || null,
+        address: b.address || null,
         branding: b.branding || {},
         policies: b.policies || {},
         chatbot_config: b.chatbot_config || {},
@@ -213,7 +222,7 @@ const tenant = async (req, res, next) => {
       req.businessId = null;
     }
 
-    next();
+    return runWithTenantBrand(req.tenant, () => next());
   } catch (err) {
     console.error('Tenant middleware error:', err.message);
     req.tenant = {

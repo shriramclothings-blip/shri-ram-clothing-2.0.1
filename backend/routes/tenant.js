@@ -3,6 +3,7 @@ const router = require('express').Router();
 const { pool } = require('../config/db');
 const { auth, requireRole } = require('../middleware/auth');
 const { getEffectiveBusinessId, invalidateTenantCache } = require('../middleware/tenant');
+const { clearBrandCache } = require('../services/tenantBrandContext');
 
 /**
  * GET /api/tenant/config
@@ -84,6 +85,7 @@ router.put('/config', auth, requireRole('admin', 'super_admin', 'business_owner'
       values
     );
     invalidateTenantCache();
+    clearBrandCache(bizId);
     res.json(result.rows[0]);
   } catch (err) {
     res.status(500).json({ message: err.message });

@@ -28,6 +28,7 @@ const { getBaileys } = require('../utils/baileysLoader');
 const { useDatabaseAuthState } = require('../utils/databaseAuthState');
 const pino = require('pino');
 const { pool } = require('../config/db');
+const { getActiveBrand, applyBrandToText } = require('./tenantBrandContext');
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -906,14 +907,20 @@ class WhatsAppService {
             if (preflightErr?.code === 'NOT_ON_WHATSAPP') throw preflightErr;
         }
 
+        const brand = options?.brand || getActiveBrand();
+        const brandedMessage = applyBrandToText(message, brand);
+        const brandedCaption = options && options.caption !== undefined
+            ? applyBrandToText(options.caption, brand)
+            : (brandedMessage || '');
+
         const payload = options && options.document
             ? {
                 document: Buffer.isBuffer(options.document) ? options.document : Buffer.from(options.document),
                 mimetype: options.mimetype || 'application/pdf',
                 fileName: options.fileName || 'Invoice.pdf',
-                caption: options.caption !== undefined ? options.caption : (message || ''),
+                caption: brandedCaption,
               }
-            : { text: message };
+            : { text: brandedMessage };
 
         let sent = null;
         let fallbackTextSent = false;
@@ -1048,19 +1055,21 @@ class WhatsAppService {
     }
 
     async sendText(recipientPhone, message, options = {}) {
+        const brand = options?.brand || getActiveBrand();
+        const brandedMessage = applyBrandToText(message, brand);
         const resolved = this.resolveSendingInstance({
             instanceName: options.instanceName,
             deviceInstanceName: options.deviceInstanceName,
             mode: options.mode || 'auto_fallback',
         });
         try {
-            const res = await this.sendMessage(resolved.instanceName, recipientPhone, message, {});
+            const res = await this.sendMessage(resolved.instanceName, recipientPhone, brandedMessage, { brand });
             await this._logDirectMessage({
                 instanceName: resolved.instanceName,
                 messageType: options.messageType || 'transactional',
                 recipientPhone: res.recipient,
                 recipientName: options.recipientName || '',
-                messageContent: message,
+                messageContent: brandedMessage,
                 status: 'sent',
                 whatsappMessageId: res.messageId,
                 metadata: { modeUsed: resolved.modeUsed, ...(options.metadata || {}) },
@@ -1072,7 +1081,7 @@ class WhatsAppService {
                 messageType: options.messageType || 'transactional',
                 recipientPhone,
                 recipientName: options.recipientName || '',
-                messageContent: message,
+                messageContent: brandedMessage,
                 status: 'failed',
                 errorMessage: err.message,
                 metadata: { modeUsed: resolved.modeUsed, ...(options.metadata || {}) },
@@ -1082,24 +1091,27 @@ class WhatsAppService {
     }
 
     async sendDocument(recipientPhone, documentBuffer, fileName = 'Invoice.pdf', caption = '', options = {}) {
+        const brand = options?.brand || getActiveBrand();
+        const brandedCaption = applyBrandToText(caption, brand);
         const resolved = this.resolveSendingInstance({
             instanceName: options.instanceName,
             deviceInstanceName: options.deviceInstanceName,
             mode: options.mode || 'auto_fallback',
         });
         try {
-            const res = await this.sendMessage(resolved.instanceName, recipientPhone, caption, {
+            const res = await this.sendMessage(resolved.instanceName, recipientPhone, brandedCaption, {
                 document: documentBuffer,
                 mimetype: options.mimetype || 'application/pdf',
                 fileName,
-                caption,
+                caption: brandedCaption,
+                brand,
             });
             await this._logDirectMessage({
                 instanceName: resolved.instanceName,
                 messageType: options.messageType || 'invoice_pdf',
                 recipientPhone: res.recipient,
                 recipientName: options.recipientName || '',
-                messageContent: `[PDF: ${fileName}] ${caption}`,
+                messageContent: `[PDF: ${fileName}] ${brandedCaption}`,
                 status: 'sent',
                 whatsappMessageId: res.messageId,
                 metadata: { fileName, modeUsed: resolved.modeUsed, ...(options.metadata || {}) },
@@ -1111,7 +1123,7 @@ class WhatsAppService {
                 messageType: options.messageType || 'invoice_pdf',
                 recipientPhone,
                 recipientName: options.recipientName || '',
-                messageContent: `[PDF: ${fileName}] ${caption}`,
+                messageContent: `[PDF: ${fileName}] ${brandedCaption}`,
                 status: 'failed',
                 errorMessage: err.message,
                 metadata: { fileName, modeUsed: resolved.modeUsed, ...(options.metadata || {}) },
@@ -1121,11 +1133,17 @@ class WhatsAppService {
     }
 
     queueDirectMessage(recipientPhone, message, options = {}, instanceName = 'default', meta = {}) {
+        const brand = options?.brand || meta?.brand || getActiveBrand();
+        const brandedMessage = applyBrandToText(message, brand);
+        const brandedOptions = options && typeof options === 'object'
+            ? { ...options, ...(options.caption !== undefined ? { caption: applyBrandToText(options.caption, brand) } : {}), brand }
+            : { brand };
         const item = {
             instanceName,
             recipientPhone,
-            message,
-            options,
+            message: brandedMessage,
+            options: brandedOptions,
+            brand,
             templateId: meta.templateId || null,
             messageType: meta.messageType || (options?.document ? 'invoice_pdf' : 'transactional'),
             metadata: meta,
@@ -1149,10 +1167,14 @@ class WhatsAppService {
             body = body.replace(new RegExp(`{{${k}}}`, 'g'), v);
         }
 
+        const brand = variables?.__brand || getActiveBrand();
+        body = applyBrandToText(body, brand);
+
         const item = {
             instanceName,
             recipientPhone,
             message:    body,
+            brand,
             templateId: t.id,
             messageType: t.template_type,
             metadata:   variables,
@@ -1216,7 +1238,10 @@ class WhatsAppService {
                     logId = logResult.rows[0].id;
 
                     const result = await this.sendMessage(
-                        item.instanceName, item.recipientPhone, item.message, item.options || {}
+                        item.instanceName,
+                        item.recipientPhone,
+                        item.message,
+                        { ...(item.options || {}), ...(item.brand ? { brand: item.brand } : {}) }
                     );
 
                     await pool.query(

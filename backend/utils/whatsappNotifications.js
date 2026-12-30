@@ -7,6 +7,7 @@
 
 const { pool } = require('../config/db');
 const { getPublicSiteUrl } = require('./publicUrls');
+const { getActiveBrand, getBrandByBusinessId, runWithTenantBrand } = require('../services/tenantBrandContext');
 
 // Lazy-load whatsappService to avoid blocking server startup
 function getWhatsAppService() {
@@ -100,23 +101,27 @@ async function sendOrderConfirmation(orderId, userId, trackingUrl = null) {
             return;
         }
 
-        // Build tracking URL — use the public token link if provided, else live website URL
+        // Build tracking URL — use the tenant's own live website URL
+        const brand = await getBrandByBusinessId(order.business_id || 1);
+        const siteBase = brand.isPrimary ? getPublicSiteUrl() : brand.website;
         const finalTrackingUrl = trackingUrl
-            || `${getPublicSiteUrl()}/order-track/${order.order_id}`;
+            || `${siteBase}/order-track/${order.order_id}`;
         
-        // Send WhatsApp message
+        // Send WhatsApp message within the order's tenant brand context
         const whatsappService = getWhatsAppService();
-        await whatsappService.sendTemplateMessage(
-            'order_confirmed',
-            phone,
-            {
-                customerName: order.customer_name || order.full_name || 'Customer',
-                orderNumber: order.order_id,
-                amount: parseFloat(order.total || 0).toFixed(2),
-                itemCount: itemCount,
-                deliveryDate: formattedDate,
-                trackingUrl: finalTrackingUrl
-            }
+        await runWithTenantBrand(brand, () =>
+            whatsappService.sendTemplateMessage(
+                'order_confirmed',
+                phone,
+                {
+                    customerName: order.customer_name || order.full_name || 'Customer',
+                    orderNumber: order.order_id,
+                    amount: parseFloat(order.total || 0).toFixed(2),
+                    itemCount: itemCount,
+                    deliveryDate: formattedDate,
+                    trackingUrl: finalTrackingUrl
+                }
+            )
         );
         
         console.log(`✅ Order confirmation WhatsApp sent to ${phone} for order ${order.order_id}`);
@@ -157,19 +162,23 @@ async function sendOrderShipped(orderId, trackingId, courierName, trackingUrl = 
         // Format delivery address
         const deliveryAddress = `${order.address}, ${order.city}, ${order.state} - ${order.pincode}`;
         
+        const brand = await getBrandByBusinessId(order.business_id || 1);
+        const siteBase = brand.isPrimary ? getPublicSiteUrl() : brand.website;
         const whatsappService = getWhatsAppService();
-        await whatsappService.sendTemplateMessage(
-            'order_shipped',
-            phone,
-            {
-                customerName: order.customer_name || order.full_name,
-                orderNumber: order.order_id,
-                trackingId: trackingId || 'Being generated',
-                courierName: courierName || 'Delhivery',
-                deliveryAddress: deliveryAddress,
-                deliveryDate: formattedDate,
-                trackingUrl: trackingUrl || `${getPublicSiteUrl()}/track/${trackingId || order.order_id}`
-            }
+        await runWithTenantBrand(brand, () =>
+            whatsappService.sendTemplateMessage(
+                'order_shipped',
+                phone,
+                {
+                    customerName: order.customer_name || order.full_name,
+                    orderNumber: order.order_id,
+                    trackingId: trackingId || 'Being generated',
+                    courierName: courierName || 'Delhivery',
+                    deliveryAddress: deliveryAddress,
+                    deliveryDate: formattedDate,
+                    trackingUrl: trackingUrl || `${siteBase}/track/${trackingId || order.order_id}`
+                }
+            )
         );
         
         console.log(`✅ Order shipped WhatsApp sent for order ${order.order_id}`);
@@ -205,16 +214,20 @@ async function sendOrderDelivered(orderId) {
             year: 'numeric'
         });
         
+        const brand = await getBrandByBusinessId(order.business_id || 1);
+        const siteBase = brand.isPrimary ? getPublicSiteUrl() : brand.website;
         const whatsappService = getWhatsAppService();
-        await whatsappService.sendTemplateMessage(
-            'order_delivered',
-            phone,
-            {
-                customerName: order.customer_name || order.full_name,
-                orderNumber: order.order_id,
-                deliveredDate: deliveredDate,
-                reviewUrl: `${getPublicSiteUrl()}/review/${order.order_id}`
-            }
+        await runWithTenantBrand(brand, () =>
+            whatsappService.sendTemplateMessage(
+                'order_delivered',
+                phone,
+                {
+                    customerName: order.customer_name || order.full_name,
+                    orderNumber: order.order_id,
+                    deliveredDate: deliveredDate,
+                    reviewUrl: `${siteBase}/review/${order.order_id}`
+                }
+            )
         );
         
         console.log(`✅ Order delivered WhatsApp sent for order ${order.order_id}`);
@@ -244,18 +257,21 @@ async function sendOrderCancelled(orderId, reason = 'Requested by customer') {
         const phone = order.mobile || order.user_phone;
         if (!phone) return;
         
+        const brand = await getBrandByBusinessId(order.business_id || 1);
         const whatsappService = getWhatsAppService();
-        await whatsappService.sendTemplateMessage(
-            'order_cancelled',
-            phone,
-            {
-                customerName: order.customer_name || order.full_name,
-                orderNumber: order.order_id,
-                amount: parseFloat(order.total || 0).toFixed(2),
-                refundMethod: order.payment_method === 'cod' ? 'N/A (COD)' : 'Original payment method',
-                refundDays: order.payment_method === 'cod' ? '0' : '5-7',
-                cancellationReason: reason
-            }
+        await runWithTenantBrand(brand, () =>
+            whatsappService.sendTemplateMessage(
+                'order_cancelled',
+                phone,
+                {
+                    customerName: order.customer_name || order.full_name,
+                    orderNumber: order.order_id,
+                    amount: parseFloat(order.total || 0).toFixed(2),
+                    refundMethod: order.payment_method === 'cod' ? 'N/A (COD)' : 'Original payment method',
+                    refundDays: order.payment_method === 'cod' ? '0' : '5-7',
+                    cancellationReason: reason
+                }
+            )
         );
         
         console.log(`✅ Order cancelled WhatsApp sent for order ${order.order_id}`);
@@ -274,7 +290,7 @@ async function sendLoginAlert(userId, deviceInfo = {}) {
         if (!enabled) return;
 
         const userResult = await pool.query(
-            'SELECT name, phone FROM src_users WHERE id = $1',
+            'SELECT name, phone, business_id FROM src_users WHERE id = $1',
             [userId]
         );
 
@@ -283,6 +299,10 @@ async function sendLoginAlert(userId, deviceInfo = {}) {
 
         const phone = user.phone;
         if (!phone) return;
+
+        const brand = getActiveBrand() || await getBrandByBusinessId(user.business_id || 1);
+        const brandName = brand?.shortName || 'Shri Ram Clothings';
+        const supportPhone = brand?.phone || '+91 79846 26447';
 
         const now = new Date();
         const loginTime = now.toLocaleString('en-IN', {
@@ -301,7 +321,7 @@ async function sendLoginAlert(userId, deviceInfo = {}) {
 
 Hi ${user.name || 'User'}! 👋
 
-A new login was detected on your Shri Ram Clothings account.
+A new login was detected on your ${brandName} account.
 
 📱 *Login Details:*
 Device: ${deviceInfo.device || 'Unknown Device'}
@@ -315,11 +335,11 @@ If yes, you can ignore this message.
 ❌ Not you?
 Secure your account immediately:
 1. Change your password
-2. Contact support: +91 7984626447
+2. Contact support: ${supportPhone}
 
 🔐 Account security is our priority!
 
-*Shri Ram Clothings Security Team*`;
+*${brandName} Security Team*`;
 
         const whatsappService = getWhatsAppService();
 
@@ -333,7 +353,7 @@ Secure your account immediately:
             return;
         }
 
-        await whatsappService.sendMessage(instanceName, phone, message);
+        await whatsappService.sendMessage(instanceName, phone, message, { brand });
         console.log(`✅ Login alert sent to ${phone}`);
     } catch (error) {
         console.error('Error sending login alert WhatsApp:', error);
@@ -349,7 +369,7 @@ async function sendPromotionalMessage(userId, campaignName, customVariables = {}
         if (!enabled) return;
         
         const userResult = await pool.query(
-            'SELECT name, phone FROM src_users WHERE id = $1',
+            'SELECT name, phone, business_id FROM src_users WHERE id = $1',
             [userId]
         );
         
@@ -358,6 +378,8 @@ async function sendPromotionalMessage(userId, campaignName, customVariables = {}
         
         const phone = user.phone;
         if (!phone) return;
+
+        const brand = getActiveBrand() || await getBrandByBusinessId(user.business_id || 1);
         
         const variables = {
             customerName: user.name || 'Customer',
@@ -365,10 +387,12 @@ async function sendPromotionalMessage(userId, campaignName, customVariables = {}
         };
         
         const whatsappService = getWhatsAppService();
-        await whatsappService.sendTemplateMessage(
-            campaignName,
-            phone,
-            variables
+        await runWithTenantBrand(brand, () =>
+            whatsappService.sendTemplateMessage(
+                campaignName,
+                phone,
+                variables
+            )
         );
         
         console.log(`✅ Promotional WhatsApp sent to ${phone}: ${campaignName}`);
@@ -388,9 +412,16 @@ async function sendBulkPromotional(templateName, targetAudience = {}, variables 
             return { success: false, message: 'Promotional messages disabled' };
         }
         
-        // Build query based on target audience
-        let query = 'SELECT id, name, phone FROM src_users WHERE phone IS NOT NULL';
+        // Build query based on target audience (strict tenant isolation!)
+        const activeBrand = getActiveBrand();
+        const scopeBizId = targetAudience.business_id || activeBrand?.business_id || null;
+        let query = 'SELECT id, name, phone, business_id FROM src_users WHERE phone IS NOT NULL';
         const params = [];
+
+        if (scopeBizId) {
+            params.push(Number(scopeBizId));
+            query += ` AND business_id = $${params.length}`;
+        }
         
         if (targetAudience.minOrders) {
             params.push(targetAudience.minOrders);

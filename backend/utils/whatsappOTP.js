@@ -4,6 +4,7 @@
  */
 
 const { pool } = require('../config/db');
+const { getActiveBrand } = require('../services/tenantBrandContext');
 
 /**
  * Generate 6-digit OTP
@@ -17,7 +18,7 @@ function generateOTP() {
  * @param {string} phone - Phone number with country code (e.g., +919876543210)
  * @param {string} purpose - 'password_reset' | 'login' | 'registration'
  */
-async function sendWhatsAppOTP(phone, purpose = 'password_reset') {
+async function sendWhatsAppOTP(phone, purpose = 'password_reset', brandOverride = null) {
     try {
         console.log(`📱 [WhatsApp OTP] Starting OTP send process for ${phone}, purpose: ${purpose}`);
         
@@ -78,12 +79,15 @@ async function sendWhatsAppOTP(phone, purpose = 'password_reset') {
             };
         }
 
-        // Prepare WhatsApp message based on purpose
+        // Prepare WhatsApp message based on purpose (tenant-branded)
+        const activeBrand = brandOverride || getActiveBrand();
+        const brandName = activeBrand?.shortName || 'Shri Ram Clothings';
+        const brandTagline = activeBrand?.tagline || 'Style | Comfort | Confidence';
         let message = '';
         
         switch (purpose) {
             case 'password_reset':
-                message = `🔐 *Shri Ram Clothings - Password Reset*
+                message = `🔐 *${brandName} - Password Reset*
 
 Your OTP for password reset is:
 
@@ -94,11 +98,11 @@ Your OTP for password reset is:
 
 If you didn't request this, please ignore this message.
 
-*Shri Ram Clothings* - Secure Shopping ✨`;
+*${brandName}* - Secure Shopping ✨`;
                 break;
 
             case 'login':
-                message = `🔐 *Shri Ram Clothings - Login Verification*
+                message = `🔐 *${brandName} - Login Verification*
 
 Your login OTP is:
 
@@ -107,11 +111,11 @@ Your login OTP is:
 ⏰ Valid for 10 minutes
 🔒 Keep this code confidential
 
-*Shri Ram Clothings* 🛍️`;
+*${brandName}* 🛍️`;
                 break;
 
             case 'registration':
-                message = `👋 *Welcome to Shri Ram Clothings!*
+                message = `👋 *Welcome to ${brandName}!*
 
 Your verification OTP is:
 
@@ -121,17 +125,17 @@ Your verification OTP is:
 
 Complete your registration and start shopping! 🛍️
 
-*Shri Ram Clothings* - Style | Comfort | Confidence ✨`;
+*${brandName}* - ${brandTagline} ✨`;
                 break;
 
             default:
-                message = `🔐 *Shri Ram Clothings*
+                message = `🔐 *${brandName}*
 
 Your OTP is: *${otp}*
 
 Valid for 10 minutes.
 
-*Shri Ram Clothings* ✨`;
+*${brandName}* ✨`;
         }
 
         console.log(`📤 Attempting to send WhatsApp message to ${phone}...`);

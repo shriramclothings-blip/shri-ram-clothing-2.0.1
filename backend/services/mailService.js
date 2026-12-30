@@ -1,4 +1,5 @@
 const { Resend } = require('resend');
+const { getActiveBrand, applyBrandToText } = require('./tenantBrandContext');
 
 let _client = null;
 
@@ -29,16 +30,26 @@ const emitMailEvent = (level, to, subject, detail) => {
  * Returns true on success, false on failure.
  * Silently skips if RESEND_API_KEY is not configured.
  */
-const sendMail = async (to, subject, html, attachments = []) => {
+const sendMail = async (to, subject, html, attachments = [], opts = {}) => {
+  const brand = opts?.brand || getActiveBrand();
+  const finalSubject = applyBrandToText(subject, brand);
+  const finalHtml = applyBrandToText(html, brand);
+
   if (!process.env.RESEND_API_KEY) {
-    console.log(`[Mail skipped – RESEND_API_KEY not configured] To: ${to} | Subject: ${subject}`);
-    emitMailEvent('skip', to, subject);
+    console.log(`[Mail skipped – RESEND_API_KEY not configured] To: ${to} | Subject: ${finalSubject}`);
+    emitMailEvent('skip', to, finalSubject);
     return false;
   }
 
   try {
-    const from = process.env.EMAIL_FROM || 'Shri Ram Clothings <noreply@shriramclothings.in>';
-    const payload = { from, to, subject, html };
+    const rawFrom = process.env.EMAIL_FROM || 'Shri Ram Clothings <noreply@shriramclothings.in>';
+    const addrMatch = rawFrom.match(/<([^>]+)>/);
+    const senderAddr = addrMatch ? addrMatch[1].trim() : rawFrom.trim();
+    const from = (brand && !brand.isPrimary)
+      ? `${brand.shortName} <${senderAddr}>`
+      : rawFrom;
+
+    const payload = { from, to, subject: finalSubject, html: finalHtml };
     if (Array.isArray(attachments) && attachments.length > 0) {
       payload.attachments = attachments.map((att) => ({
         filename: att.filename || 'attachment.pdf',
@@ -50,17 +61,17 @@ const sendMail = async (to, subject, html, attachments = []) => {
     const { data, error } = await getClient().emails.send(payload);
 
     if (error) {
-      console.error(`[Mail error] To: ${to} | Subject: ${subject} | ${error.message}`);
-      emitMailEvent('error', to, subject, error.message);
+      console.error(`[Mail error] To: ${to} | Subject: ${finalSubject} | ${error.message}`);
+      emitMailEvent('error', to, finalSubject, error.message);
       return false;
     }
 
-    console.log(`[Mail sent] id: ${data?.id} | To: ${to} | Subject: ${subject}`);
-    emitMailEvent('success', to, subject, `id:${data?.id}`);
+    console.log(`[Mail sent] id: ${data?.id} | To: ${to} | Subject: ${finalSubject}`);
+    emitMailEvent('success', to, finalSubject, `id:${data?.id}`);
     return true;
   } catch (err) {
-    console.error(`[Mail error] To: ${to} | Subject: ${subject} | ${err.message}`);
-    emitMailEvent('error', to, subject, err.message);
+    console.error(`[Mail error] To: ${to} | Subject: ${finalSubject} | ${err.message}`);
+    emitMailEvent('error', to, finalSubject, err.message);
     return false;
   }
 };

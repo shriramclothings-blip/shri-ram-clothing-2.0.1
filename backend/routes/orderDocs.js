@@ -6,6 +6,7 @@ const { pool } = require('../config/db');
 const { auth, requireRole } = require('../middleware/auth');
 const { getEffectiveBusinessId } = require('../middleware/tenant');
 const { sendMail } = require('../services/mailService');
+const { clearBrandCache } = require('../services/tenantBrandContext');
 const { buildZipBuffer } = require('../utils/zipBuilder');
 const {
   FULFILLMENT_STAGES,
@@ -1019,6 +1020,7 @@ router.put('/settings', ...requireDocAdmin, async (req, res) => {
       ip: safeClientIp(req),
     });
 
+    clearBrandCache(businessId);
     return res.json({ message: 'Invoice settings saved', settings: upd.rows[0] });
   } catch (err) {
     console.error('[order-docs] save settings error:', err.message);

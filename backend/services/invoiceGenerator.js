@@ -228,7 +228,46 @@ function measureH(doc, str, font, size, width, lineGap = 0) {
 }
 
 // ─── Main PDF Generator ───────────────────────────────────────────────────────
+function bufferToDocStream(pdfBuf) {
+  const { PassThrough } = require('stream');
+  const stream = new PassThrough();
+  const origEnd = stream.end.bind(stream);
+  let flushed = false;
+  stream.end = (chunk, encoding, cb) => {
+    if (!flushed) {
+      flushed = true;
+      stream.write(pdfBuf);
+    }
+    return origEnd(chunk, encoding, cb);
+  };
+  return stream;
+}
+
 const generateInvoicePDF = async (orderId) => {
+  // Multi-tenant safeguard: delegate non-primary tenants (e.g. Shiv Novelty NX)
+  // to tenantDocumentService so Shri Ram branding can never appear on another tenant's PDF.
+  const tenantCheck = await pool.query(
+    'SELECT id, business_id FROM src_orders WHERE id = $1 LIMIT 1',
+    [orderId]
+  );
+  if (tenantCheck.rows.length > 0 && Number(tenantCheck.rows[0].business_id || 1) !== 1) {
+    const bizId = Number(tenantCheck.rows[0].business_id);
+    const { getBrandByBusinessId } = require('./tenantBrandContext');
+    const { issueOrderDocument, renderDocumentPdfBuffer } = require('./tenantDocumentService');
+    const brand = await getBrandByBusinessId(bizId);
+    const issued = await issueOrderDocument({
+      businessId: bizId,
+      orderIdOrRef: orderId,
+      docType: 'invoice',
+      siteBaseUrl: brand.website,
+    });
+    const pdfBuf = await renderDocumentPdfBuffer(issued.document);
+    return {
+      doc: bufferToDocStream(pdfBuf),
+      invoiceNumber: issued.document.doc_number,
+    };
+  }
+
   // 1. Load order + items
   const oRes = await pool.query(`
     SELECT o.*,

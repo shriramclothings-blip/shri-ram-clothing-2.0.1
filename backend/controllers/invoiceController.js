@@ -260,20 +260,38 @@ const emailInvoice = async (req, res) => {
       [orderId]
     );
     const fullOrder = fullOrderRes.rows[0] || { ...order, invoice_number: invoiceNumber };
-    const company = await getCompanySettings();
-    const baseUrl = getSiteUrl();
-    const emailHtml = orderInvoiceEmail(fullOrder, company, baseUrl);
+    const orderBizId = Number(fullOrder.business_id || 1);
+    const { getBrandByBusinessId } = require('../services/tenantBrandContext');
+    const brand = await getBrandByBusinessId(orderBizId);
+    const company = brand.isPrimary
+      ? await getCompanySettings()
+      : { company_name: brand.name, phone: brand.phone, email: brand.email, website: brand.siteHost };
+    const baseUrl = brand.isPrimary ? getSiteUrl() : brand.website;
+    let emailHtml;
+    if (brand.isPrimary) {
+      emailHtml = orderInvoiceEmail(fullOrder, company, baseUrl);
+    } else {
+      const { buildTenantInvoiceEmailHtml } = require('../services/automaticInvoiceDelivery');
+      emailHtml = buildTenantInvoiceEmailHtml({
+        brand,
+        order: fullOrder,
+        invoiceNumber,
+        verifyUrl: fullOrder.invoice_token ? `${brand.website}/verify-invoice/${fullOrder.invoice_token}` : brand.website,
+      });
+    }
 
     // Send email with PDF attachment
+    const safeFileNo = String(invoiceNumber).replace(/[^A-Za-z0-9_-]/g, '_');
     const sentOk = await sendMail(
       targetEmail,
       `Invoice ${invoiceNumber} - Your ${company.company_name} Order #${order.order_id}`,
       emailHtml,
       [{
-        filename: `Invoice_${invoiceNumber}.pdf`,
+        filename: `Invoice_${safeFileNo}.pdf`,
         content: pdfBuffer,
         contentType: 'application/pdf'
-      }]
+      }],
+      { brand }
     );
 
     if (!sentOk) {
@@ -324,9 +342,15 @@ const whatsappInvoice = async (req, res) => {
 
     // Get WhatsApp service
     const { sendWhatsAppMessage } = require('../utils/whatsappNotifications');
-    const company = await getCompanySettings();
+    const { getBrandByBusinessId } = require('../services/tenantBrandContext');
+    const brand = await getBrandByBusinessId(order.business_id || 1);
+    const company = brand.isPrimary
+      ? await getCompanySettings()
+      : { company_name: brand.name, phone: brand.phone, email: brand.email, website: brand.siteHost };
 
-    const invoiceUrl = resolvePublicInvoiceUrl(order);
+    const invoiceUrl = brand.isPrimary
+      ? resolvePublicInvoiceUrl(order)
+      : (order.invoice_token ? `${brand.website}/verify-invoice/${order.invoice_token}` : brand.website);
 
     const message = `🧾 *Invoice ${order.invoice_number}*
 
@@ -345,7 +369,7 @@ Thank you for shopping with ${company.company_name}!
 For support: ${company.phone}`;
 
     // Send WhatsApp message
-    await sendWhatsAppMessage(order.mobile, message);
+    await sendWhatsAppMessage(order.mobile, message, { brand });
 
     // Track download
     await trackDownload(orderId, order.invoice_number, req.user.id, 'whatsapp', req);
@@ -858,19 +882,37 @@ const adminSendInvoice = async (req, res) => {
       });
 
       const pdfBuffer = Buffer.concat(chunks);
-      const company = await getCompanySettings();
-      const baseUrl = getSiteUrl();
-      const emailHtml = orderInvoiceEmail(order, company, baseUrl);
+      const orderBizId = Number(order.business_id || 1);
+      const { getBrandByBusinessId } = require('../services/tenantBrandContext');
+      const brand = await getBrandByBusinessId(orderBizId);
+      const company = brand.isPrimary
+        ? await getCompanySettings()
+        : { company_name: brand.name, phone: brand.phone, email: brand.email, website: brand.siteHost };
+      const baseUrl = brand.isPrimary ? getSiteUrl() : brand.website;
+      let emailHtml;
+      if (brand.isPrimary) {
+        emailHtml = orderInvoiceEmail(order, company, baseUrl);
+      } else {
+        const { buildTenantInvoiceEmailHtml } = require('../services/automaticInvoiceDelivery');
+        emailHtml = buildTenantInvoiceEmailHtml({
+          brand,
+          order,
+          invoiceNumber,
+          verifyUrl: order.invoice_token ? `${brand.website}/verify-invoice/${order.invoice_token}` : brand.website,
+        });
+      }
+      const safeFileNo = String(invoiceNumber).replace(/[^A-Za-z0-9_-]/g, '_');
 
       const sentOk = await sendMail(
         targetEmail,
         `Invoice ${invoiceNumber} - Your ${company.company_name} Order #${order.order_id}`,
         emailHtml,
         [{
-          filename: `Invoice_${invoiceNumber}.pdf`,
+          filename: `Invoice_${safeFileNo}.pdf`,
           content: pdfBuffer,
           contentType: 'application/pdf'
-        }]
+        }],
+        { brand }
       );
 
       if (!sentOk) {
@@ -889,8 +931,14 @@ const adminSendInvoice = async (req, res) => {
 
       // Send PDF directly via WhatsAppService (resolves active default/connected instance & logs cleanly)
       const whatsappService = require('../services/whatsappService');
-      const company = await getCompanySettings();
-      const invoiceUrl = resolvePublicInvoiceUrl(order);
+      const { getBrandByBusinessId } = require('../services/tenantBrandContext');
+      const brand = await getBrandByBusinessId(order.business_id || 1);
+      const company = brand.isPrimary
+        ? await getCompanySettings()
+        : { company_name: brand.name, phone: brand.phone, email: brand.email, website: brand.siteHost };
+      const invoiceUrl = brand.isPrimary
+        ? resolvePublicInvoiceUrl(order)
+        : (order.invoice_token ? `${brand.website}/verify-invoice/${order.invoice_token}` : brand.website);
 
       const { doc, invoiceNumber } = await generateInvoicePDF(orderId);
       const chunks = [];
@@ -901,6 +949,7 @@ const adminSendInvoice = async (req, res) => {
         doc.end();
       });
       const pdfBuffer = Buffer.concat(chunks);
+      const safeFileNo = String(invoiceNumber).replace(/[^A-Za-z0-9_-]/g, '_');
 
       const message = `🧾 *Invoice ${order.invoice_number}*
 
@@ -919,13 +968,14 @@ ${company.phone}`;
       const waRes = await whatsappService.sendDocument(
         targetPhone,
         pdfBuffer,
-        `Invoice_${invoiceNumber}.pdf`,
+        `Invoice_${safeFileNo}.pdf`,
         message,
         {
           mode: req.body.whatsapp_mode || 'auto_fallback',
           instanceName: req.body.instance_name || null,
           recipientName: order.full_name || '',
           metadata: { order_id: order.order_id, invoice_number: invoiceNumber, source: 'admin_invoice' },
+          brand,
         }
       );
 

@@ -2,6 +2,7 @@
 
 const { pool } = require('../config/db');
 const { sendMail } = require('./mailService');
+const { getBrandByBusinessId } = require('./tenantBrandContext');
 const fs = require('fs');
 const path = require('path');
 
@@ -123,7 +124,8 @@ class BroadcastScheduler {
 
       console.log(`👥 Sending to ${recipients.length} recipient(s)`);
 
-      // Load and prepare email template
+      // Load and prepare email template (tenant-branded)
+      const brand = await getBrandByBusinessId(broadcast.business_id || 1);
       const emailHtml = await this.prepareEmailContent(broadcast);
 
       // Send emails in batches
@@ -138,7 +140,7 @@ class BroadcastScheduler {
         const results = await Promise.allSettled(
           batch.map(recipient => {
             const personalizedHtml = this.personalizeEmail(emailHtml, recipient, broadcast);
-            return sendMail(recipient.email, broadcast.subject, personalizedHtml);
+            return sendMail(recipient.email, broadcast.subject, personalizedHtml, [], { brand });
           })
         );
 

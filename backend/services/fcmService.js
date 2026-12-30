@@ -13,6 +13,7 @@ const fs = require('fs');
 const axios = require('axios');
 const { GoogleAuth } = require('google-auth-library');
 const { pool } = require('../config/db');
+const { getActiveBrand, getBrandByBusinessId, applyBrandToText } = require('./tenantBrandContext');
 
 const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 
@@ -112,9 +113,15 @@ function canUserReceiveEvent(user, eventType) {
   return perms.has('erp.view_dashboard');
 }
 
-async function fetchEligibleDeviceTokens(eventType) {
+async function fetchEligibleDeviceTokens(eventType, businessId = null) {
+  const params = [];
+  let bizFilter = '';
+  if (businessId) {
+    params.push(Number(businessId));
+    bizFilter = ` AND (u.business_id = $${params.length} OR u.role = 'super_admin')`;
+  }
   const res = await pool.query(`
-    SELECT d.id, d.fcm_token, d.user_id, u.role,
+    SELECT d.id, d.fcm_token, d.user_id, u.role, u.business_id,
            COALESCE(
              (SELECT array_agg(p.name)
               FROM src_role_permissions rp
@@ -125,14 +132,15 @@ async function fetchEligibleDeviceTokens(eventType) {
     FROM src_fcm_devices d
     JOIN src_users u ON u.id = d.user_id
     WHERE d.is_active = TRUE
-      AND u.is_banned = FALSE
-  `);
+      AND u.is_banned = FALSE${bizFilter}
+  `, params);
 
   return res.rows.filter((row) => canUserReceiveEvent(row, eventType));
 }
 
 async function sendMessageToToken(projectId, accessToken, token, payload) {
   const url = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
+  const defaultTitle = payload.brand?.shortName || getActiveBrand()?.shortName || "Shri Ram Clothing's";
   try {
     await axios.post(
       url,
@@ -140,7 +148,7 @@ async function sendMessageToToken(projectId, accessToken, token, payload) {
         message: {
           token,
           notification: {
-            title: String(payload.title || "Shri Ram Clothing's").slice(0, 120),
+            title: String(payload.title || defaultTitle).slice(0, 120),
             body: String(payload.body || '').slice(0, 240),
           },
           data: payload.data || {},
@@ -201,11 +209,17 @@ async function dispatchEvent(event) {
   }
 
   try {
-    const devices = await fetchEligibleDeviceTokens(event.event_type);
+    const brand = event.business_id
+      ? await getBrandByBusinessId(event.business_id)
+      : getActiveBrand();
+    const devices = await fetchEligibleDeviceTokens(event.event_type, event.business_id || brand?.business_id || null);
     if (!devices.length) return { configured: true, sent: 0, failed: 0 };
 
     const accessToken = await getAccessToken();
     if (!accessToken) return { configured: false, sent: 0, failed: 0 };
+
+    const brandedTitle = applyBrandToText(String(event.title || ''), brand);
+    const brandedMessage = applyBrandToText(String(event.message || ''), brand);
 
     const data = {
       eventId: String(event.id),
@@ -213,16 +227,17 @@ async function dispatchEvent(event) {
       source: String(event.source || 'system'),
       entityType: String(event.entity_type || ''),
       entityId: String(event.entity_id || ''),
-      title: String(event.title || ''),
-      message: String(event.message || ''),
+      title: brandedTitle,
+      message: brandedMessage,
       createdAt: event.created_at ? new Date(event.created_at).toISOString() : new Date().toISOString(),
     };
 
     const results = await Promise.allSettled(
       devices.map((d) =>
         sendMessageToToken(creds.project_id, accessToken, d.fcm_token, {
-          title: event.title,
-          body: event.message,
+          brand,
+          title: brandedTitle,
+          body: brandedMessage,
           tag: `srk-event-${event.id}`,
           data,
         })
