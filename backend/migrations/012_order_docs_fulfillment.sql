@@ -66,7 +66,7 @@ SELECT
   'SHIV NOVELTY NX',
   'SHOP SMART. LIVE BETTER.',
   'India',
-  '+91 98765 43210',
+  '+91 79846 26447',
   'support@shivnoveltynx.com',
   'www.shivnoveltynx.com',
   FALSE,
