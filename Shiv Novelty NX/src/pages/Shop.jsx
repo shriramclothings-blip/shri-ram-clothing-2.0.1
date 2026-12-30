@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { SlidersHorizontal, X, PackageOpen, ChevronDown } from 'lucide-react';
+import { SlidersHorizontal, X, PackageOpen, ChevronDown, Search } from 'lucide-react';
 import { CatalogService } from '../services';
 import { useTenant } from '../context/TenantContext';
 import { PRODUCT_TYPES } from '../configuration/tenantConfig';
 import ProductCard from '../components/ProductCard';
+import QuickViewModal from '../components/QuickViewModal';
 import SeoHead from '../components/SeoHead';
+import { Breadcrumbs, ProductSkeletonGrid, EmptyState } from '../components/UI';
 
 export default function Shop() {
   const { categories, config } = useTenant();
@@ -26,6 +28,7 @@ export default function Shop() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [filterDrawer, setFilterDrawer] = useState(false);
+  const [quickViewId, setQuickViewId] = useState(null);
 
   const updateParam = (key, value) => {
     const next = new URLSearchParams(searchParams);
@@ -63,26 +66,37 @@ export default function Shop() {
     return () => { active = false; };
   }, [category, search, sort, trending, featured, productType, minPrice, maxPrice, inStock, page]);
 
-  const activeCategoryName = (() => {
-    if (!category) return 'All Products';
+  const activeCategoryObj = (() => {
+    if (!category) return null;
     for (const c of categories) {
-      if (c.slug === category) return c.name;
+      if (c.slug === category) return c;
       const sub = c.subcategories?.find((s) => s.slug === category);
-      if (sub) return sub.name;
+      if (sub) return { ...sub, parent: c };
     }
-    return category.replace(/-/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+    return null;
   })();
+
+  const activeCategoryName = activeCategoryObj?.name || (category
+    ? category.replace(/-/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase())
+    : trending === 'true' ? 'Trending Products' : featured === 'true' ? 'Featured Collection' : 'All Products');
+
+  const activeChips = [];
+  if (search) activeChips.push({ key: 'search', label: `Search: "${search}"` });
+  if (category) activeChips.push({ key: 'category', label: activeCategoryName });
+  if (productType) activeChips.push({ key: 'product_type', label: productType });
+  if (minPrice) activeChips.push({ key: 'min_price', label: `Min ₹${minPrice}` });
+  if (maxPrice) activeChips.push({ key: 'max_price', label: `Max ₹${maxPrice}` });
+  if (inStock === 'true') activeChips.push({ key: 'in_stock', label: 'In Stock Only' });
 
   const totalPages = Math.max(1, Math.ceil(total / 20));
 
   const filterSidebar = (
     <div className="space-y-6">
-      {/* Categories */}
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#16131A]">Categories</h3>
+          <h3 className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-[#141218]">Categories</h3>
           {category && (
-            <button onClick={() => updateParam('category', '')} className="text-[11px] font-semibold text-[#6B21A8] hover:underline cursor-pointer">
+            <button onClick={() => updateParam('category', '')} className="text-[11px] font-bold text-[#7A1442] hover:underline cursor-pointer">
               Clear
             </button>
           )}
@@ -90,8 +104,8 @@ export default function Shop() {
         <div className="space-y-1">
           <button
             onClick={() => updateParam('category', '')}
-            className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-              !category ? 'bg-[#2D0A4E] text-white' : 'text-[#3E384A] hover:bg-[#F5F2F8]'
+            className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+              !category ? 'bg-[#2D0A4E] text-white' : 'text-[#3D3747] hover:bg-[#F7F6F9]'
             }`}
           >
             All Categories
@@ -100,21 +114,21 @@ export default function Shop() {
             <div key={cat.slug}>
               <button
                 onClick={() => { updateParam('category', cat.slug); setFilterDrawer(false); }}
-                className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between cursor-pointer ${
-                  category === cat.slug ? 'bg-[#F3EBF9] text-[#2D0A4E]' : 'text-[#231E2B] hover:bg-[#F5F2F8]'
+                className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between cursor-pointer ${
+                  category === cat.slug ? 'bg-[#EFE9F6] text-[#2D0A4E]' : 'text-[#141218] hover:bg-[#F7F6F9]'
                 }`}
               >
-                <span>{cat.name}</span>
-                {cat.subcategories?.length > 0 && <ChevronDown className="w-3 h-3 opacity-50" />}
+                <span className="truncate">{cat.name}</span>
+                {cat.subcategories?.length > 0 && <ChevronDown className="w-3 h-3 opacity-50 shrink-0" />}
               </button>
               {cat.subcategories?.length > 0 && (
-                <div className="pl-3 mt-0.5 space-y-0.5 border-l border-[#ECE9F0] ml-2.5">
+                <div className="pl-3 mt-0.5 space-y-0.5 border-l border-[#E8E4EE] ml-3">
                   {cat.subcategories.map((sub) => (
                     <button
                       key={sub.slug}
                       onClick={() => { updateParam('category', sub.slug); setFilterDrawer(false); }}
                       className={`w-full text-left px-2 py-1 rounded text-[11px] cursor-pointer ${
-                        category === sub.slug ? 'font-bold text-[#2D0A4E] bg-[#FAF5FF]' : 'text-[#6B6478] hover:text-[#2D0A4E]'
+                        category === sub.slug ? 'font-bold text-[#2D0A4E] bg-[#F8F5FC]' : 'text-[#665F73] hover:text-[#2D0A4E]'
                       }`}
                     >
                       {sub.name}
@@ -127,18 +141,17 @@ export default function Shop() {
         </div>
       </div>
 
-      {/* Product Type */}
-      <div className="border-t border-[#ECE9F0] pt-5">
-        <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#16131A] mb-3">Pack / Type</h3>
+      <div className="border-t border-[#E8E4EE] pt-5">
+        <h3 className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-[#141218] mb-3">Pack / Type</h3>
         <div className="flex flex-wrap gap-1.5">
           {PRODUCT_TYPES.map((pt) => (
             <button
               key={pt.value}
               onClick={() => updateParam('product_type', productType === pt.value ? '' : pt.value)}
-              className={`text-[11px] font-semibold px-3 py-1 rounded-full border cursor-pointer transition-colors ${
+              className={`text-[11px] font-semibold px-3 py-1.5 rounded-md border cursor-pointer transition-colors ${
                 productType === pt.value
                   ? 'bg-[#2D0A4E] border-[#2D0A4E] text-white'
-                  : 'border-[#DCD7E5] text-[#433D4F] hover:border-[#2D0A4E]'
+                  : 'border-[#D5CFE0] text-[#3D3747] hover:border-[#2D0A4E]'
               }`}
             >
               {pt.label}
@@ -147,37 +160,35 @@ export default function Shop() {
         </div>
       </div>
 
-      {/* Price Range */}
-      <div className="border-t border-[#ECE9F0] pt-5">
-        <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#16131A] mb-3">Price Range (₹)</h3>
+      <div className="border-t border-[#E8E4EE] pt-5">
+        <h3 className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-[#141218] mb-3">Price Range (₹)</h3>
         <div className="flex items-center gap-2">
-          <input
-            type="number"
-            placeholder="Min"
-            value={minPrice}
-            onChange={(e) => updateParam('min_price', e.target.value)}
-            className="w-full h-9 px-2.5 text-xs rounded-lg border border-[#DCD7E5] outline-none focus:border-[#2D0A4E]"
-          />
-          <span className="text-xs text-[#8E8799]">–</span>
-          <input
-            type="number"
-            placeholder="Max"
-            value={maxPrice}
-            onChange={(e) => updateParam('max_price', e.target.value)}
-            className="w-full h-9 px-2.5 text-xs rounded-lg border border-[#DCD7E5] outline-none focus:border-[#2D0A4E]"
-          />
+          <input type="number" placeholder="Min" value={minPrice} onChange={(e) => updateParam('min_price', e.target.value)} className="snnx-input !h-9 !text-xs" />
+          <span className="text-xs text-[#8F879C]">–</span>
+          <input type="number" placeholder="Max" value={maxPrice} onChange={(e) => updateParam('max_price', e.target.value)} className="snnx-input !h-9 !text-xs" />
+        </div>
+        <div className="flex flex-wrap gap-1.5 mt-2.5">
+          {[['0', '299', 'Under ₹299'], ['299', '599', '₹299–₹599'], ['599', '999', '₹599–₹999']].map(([mn, mx, lbl]) => (
+            <button
+              key={lbl}
+              onClick={() => {
+                const next = new URLSearchParams(searchParams);
+                next.set('min_price', mn);
+                next.set('max_price', mx);
+                next.delete('page');
+                setSearchParams(next);
+              }}
+              className="text-[10px] font-semibold px-2 py-1 rounded bg-[#F7F6F9] hover:bg-[#EFE9F6] text-[#3D3747] cursor-pointer"
+            >
+              {lbl}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Availability */}
-      <div className="border-t border-[#ECE9F0] pt-5">
-        <label className="flex items-center gap-2 text-xs font-semibold text-[#231E2B] cursor-pointer">
-          <input
-            type="checkbox"
-            checked={inStock === 'true'}
-            onChange={(e) => updateParam('in_stock', e.target.checked ? 'true' : '')}
-            className="accent-[#2D0A4E]"
-          />
+      <div className="border-t border-[#E8E4EE] pt-5">
+        <label className="flex items-center gap-2.5 text-xs font-semibold text-[#141218] cursor-pointer">
+          <input type="checkbox" checked={inStock === 'true'} onChange={(e) => updateParam('in_stock', e.target.checked ? 'true' : '')} className="accent-[#2D0A4E] w-4 h-4 rounded" />
           In Stock Only
         </label>
       </div>
@@ -192,68 +203,103 @@ export default function Shop() {
         canonicalPath={`/shop${category ? `?category=${category}` : ''}`}
       />
 
-      {/* Breadcrumb & Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-4 border-b border-[#ECE9F0]">
+      <Breadcrumbs
+        items={[
+          { label: 'Shop', to: '/shop' },
+          ...(activeCategoryObj?.parent ? [{ label: activeCategoryObj.parent.name, to: `/shop?category=${activeCategoryObj.parent.slug}` }] : []),
+          { label: search ? `Search: "${search}"` : activeCategoryName },
+        ]}
+      />
+
+      {/* Category / Search Banner Header */}
+      <div className="rounded-xl bg-[#F8F5FC] border border-[#E8E4EE] px-5 sm:px-7 py-5 mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="text-xs text-[#787185] mb-1">
-            <Link to="/" className="hover:text-[#2D0A4E]">Home</Link> / <span className="text-[#16131A] font-semibold">{activeCategoryName}</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#16131A] tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#141218] tracking-[-0.02em]">
             {search ? `Results for "${search}"` : activeCategoryName}
           </h1>
-          <p className="text-xs text-[#6B6478] mt-1">{total} product{total === 1 ? '' : 's'} available</p>
+          <p className="text-xs sm:text-sm text-[#665F73] mt-1">
+            {activeCategoryObj?.description || `${total} product${total === 1 ? '' : 's'} available`}
+          </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
             onClick={() => setFilterDrawer(true)}
-            className="lg:hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#DCD7E5] text-xs font-semibold text-[#16131A] cursor-pointer"
+            className="lg:hidden snnx-btn-outline !py-2 !px-3.5 !text-xs"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" /> Filters
           </button>
-
           <select
             value={sort}
             onChange={(e) => updateParam('sort', e.target.value)}
-            className="h-9 px-3 rounded-full border border-[#DCD7E5] bg-white text-xs font-semibold text-[#16131A] outline-none focus:border-[#2D0A4E] cursor-pointer"
+            className="h-9 px-3 rounded-lg border border-[#D5CFE0] bg-white text-xs font-bold text-[#141218] outline-none focus:border-[#2D0A4E] cursor-pointer"
           >
-            <option value="newest">Newest First</option>
-            <option value="popular">Most Popular</option>
+            <option value="newest">Sort: Newest First</option>
+            <option value="popular">Sort: Most Popular</option>
             <option value="price_asc">Price: Low to High</option>
             <option value="price_desc">Price: High to Low</option>
           </select>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[250px_1fr] gap-8">
-        {/* Desktop Sidebar */}
-        <aside className="hidden lg:block">{filterSidebar}</aside>
+      {/* Subcategory Quick Chips */}
+      {activeCategoryObj?.subcategories?.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-4 mb-2">
+          {activeCategoryObj.subcategories.map((sub) => (
+            <Link
+              key={sub.slug}
+              to={`/shop?category=${sub.slug}`}
+              className="px-3.5 py-1.5 rounded-full border border-[#D5CFE0] hover:border-[#2D0A4E] hover:bg-[#F8F5FC] text-xs font-semibold text-[#141218] shrink-0 transition-colors"
+            >
+              {sub.name}
+            </Link>
+          ))}
+        </div>
+      )}
 
-        {/* Product Grid */}
-        <div>
+      {/* Active Filter Chips */}
+      {activeChips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 mb-5">
+          {activeChips.map((chip) => (
+            <button
+              key={chip.key}
+              onClick={() => updateParam(chip.key, '')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#EFE9F6] text-[#2D0A4E] text-[11px] font-bold cursor-pointer hover:bg-[#E4D9F2]"
+            >
+              {chip.label} <X className="w-3 h-3" />
+            </button>
+          ))}
+          <button onClick={() => setSearchParams({})} className="text-[11px] font-bold text-[#7A1442] hover:underline ml-1 cursor-pointer">
+            Clear All
+          </button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-[248px_1fr] gap-8">
+        <aside className="hidden lg:block sticky top-[128px] self-start bg-white rounded-xl border border-[#E8E4EE] p-4 max-h-[calc(100vh-148px)] overflow-y-auto">
+          {filterSidebar}
+        </aside>
+
+        <div className="min-w-0">
           {loading ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4">
-              {Array.from({ length: 10 }).map((_, i) => (
-                <div key={i} className="rounded-2xl bg-[#FAF8FC] border border-[#ECE9F0] aspect-[3/4] animate-pulse" />
-              ))}
-            </div>
+            <ProductSkeletonGrid count={10} className="grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5" />
           ) : products.length > 0 ? (
             <>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3.5 lg:gap-4">
                 {products.map((product) => (
-                  <ProductCard key={product.id} product={product} />
+                  <ProductCard key={product.id} product={product} onQuickView={setQuickViewId} />
                 ))}
               </div>
               {totalPages > 1 && (
-                <div className="mt-8 flex items-center justify-center gap-2">
+                <div className="mt-10 flex items-center justify-center gap-2">
                   {Array.from({ length: totalPages }).map((_, idx) => {
                     const p = idx + 1;
                     return (
                       <button
                         key={p}
                         onClick={() => updateParam('page', String(p))}
-                        className={`w-9 h-9 rounded-full text-xs font-bold cursor-pointer ${
-                          p === page ? 'bg-[#2D0A4E] text-white' : 'border border-[#DCD7E5] text-[#3E384A] hover:bg-[#F5F2F8]'
+                        className={`w-9 h-9 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                          p === page ? 'bg-[#2D0A4E] text-white' : 'border border-[#D5CFE0] text-[#3D3747] hover:bg-[#F7F6F9]'
                         }`}
                       >
                         {p}
@@ -264,36 +310,33 @@ export default function Shop() {
               )}
             </>
           ) : (
-            <div className="rounded-2xl border border-dashed border-[#D8D1E3] bg-[#FAF8FC] p-12 text-center">
-              <PackageOpen className="w-10 h-10 text-[#6B21A8] mx-auto mb-3 opacity-75" />
-              <h3 className="text-base font-bold text-[#16131A]">No products found</h3>
-              <p className="text-xs sm:text-sm text-[#6B6478] mt-1 max-w-md mx-auto">
-                Try clearing filters or search terms. Products added under Shiv Novelty NX will appear here immediately.
-              </p>
-              <button
-                onClick={() => setSearchParams({})}
-                className="mt-4 bg-[#2D0A4E] text-white text-xs font-bold px-5 py-2.5 rounded-full cursor-pointer"
-              >
-                Reset All Filters
-              </button>
-            </div>
+            <EmptyState
+              Icon={search ? Search : PackageOpen}
+              title={search ? `No matches for "${search}"` : 'No products found'}
+              description="Try adjusting your filters or exploring one of our popular categories below."
+              primaryLabel="Reset All Filters"
+              onPrimary={() => setSearchParams({})}
+              secondaryLabel="Explore Special Deals"
+              secondaryTo="/deals"
+            />
           )}
         </div>
       </div>
 
-      {/* Mobile Filter Drawer */}
       {filterDrawer && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-black/40" onClick={() => setFilterDrawer(false)} />
-          <div className="relative bg-white w-[300px] max-w-[85vw] h-full overflow-y-auto p-5 shadow-2xl">
-            <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#ECE9F0]">
-              <span className="font-bold text-sm">Filters</span>
+          <div className="fixed inset-0 bg-black/45" onClick={() => setFilterDrawer(false)} />
+          <div className="relative bg-white w-[300px] max-w-[86vw] h-full overflow-y-auto p-5 shadow-2xl">
+            <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#E8E4EE]">
+              <span className="font-extrabold text-sm">Filter Products</span>
               <button onClick={() => setFilterDrawer(false)} className="p-1 cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
             {filterSidebar}
           </div>
         </div>
       )}
+
+      <QuickViewModal productId={quickViewId} onClose={() => setQuickViewId(null)} />
     </main>
   );
 }
