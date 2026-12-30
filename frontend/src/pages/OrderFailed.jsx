@@ -4,7 +4,9 @@ import { motion } from 'framer-motion';
 
 export default function OrderFailed() {
   const { state } = useLocation();
-  const message = state?.message || 'Your payment did not complete successfully. Please try again or choose Cash on Delivery.';
+  const params = new URLSearchParams(window.location.search);
+  const message = state?.message || params.get('reason') || 'Your payment did not complete successfully. Please try again or choose Cash on Delivery.';
+  const orderId = state?.orderId || params.get('orderId');
 
   return (
     <div style={{ minHeight: '100vh', background: '#f9fafb', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 16px' }}>
@@ -17,7 +19,8 @@ export default function OrderFailed() {
           <XCircle size={36} color="#ef4444" />
         </div>
         <h1 className="font-display" style={{ fontSize: 26, fontWeight: 900, color: '#111827', marginBottom: 6 }}>Payment Failed</h1>
-        <p style={{ color: '#9ca3af', fontSize: 14, marginBottom: 24 }}>{message}</p>
+        <p style={{ color: '#9ca3af', fontSize: 14, marginBottom: orderId ? 12 : 24 }}>{message}</p>
+        {orderId && <p style={{ fontSize: 12.5, color: '#6b7280', marginBottom: 20 }}>Order Ref: <strong style={{ fontFamily: 'monospace' }}>#{orderId}</strong></p>}
 
         <div style={{ display: 'grid', gap: 12 }}>
           <Link to="/checkout" state={{ items: state?.items || [], subtotal: state?.subtotal, discount: state?.discount, coupon_code: state?.coupon_code }}

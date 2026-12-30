@@ -4,6 +4,7 @@ import { MapPin, Plus, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
+import YoupiPaymentModal from '../components/YoupiPaymentModal';
 
 export default function Checkout() {
   const { state } = useLocation();
@@ -17,6 +18,8 @@ export default function Checkout() {
   const [paymentMethod, setPaymentMethod] = useState('cod');
   const [freeDelivery, setFreeDelivery] = useState(null);
   const [paySettings, setPaySettings] = useState(null); // loaded from admin
+  const [youpiConfig, setYoupiConfig] = useState(null);
+  const [youpiModal, setYoupiModal] = useState({ open: false, session: null, order: null });
   const [empDiscount, setEmpDiscount] = useState(state?.employee_discount || null);
   const [addrForm, setAddrForm] = useState({ full_name: user?.name || '', mobile: user?.phone || '', address: '', city: '', state: '', pincode: '', landmark: '', is_default: false });
 
@@ -51,9 +54,14 @@ export default function Checkout() {
     api.get('/homepage/settings')
       .then(r => setPaySettings(r.data))
       .catch(() => setPaySettings({}));
+    // Load YouPI-PG public config
+    api.get('/youpi/public-config')
+      .then(r => setYoupiConfig(r.data))
+      .catch(() => setYoupiConfig({ enabled: false }));
   }, [state, navigate]);
 
   // Derive payment options from settings
+  const youpiEnabled    = Boolean(youpiConfig?.enabled) && (!paySettings || paySettings.payment_youpi_enabled !== 'false');
   const codEnabled      = !paySettings || paySettings.payment_cod_enabled      !== 'false';
   const paytmEnabled    = !paySettings || paySettings.payment_paytm_enabled     !== 'false';
   const razorpayEnabled = paySettings?.payment_razorpay_enabled === 'true';
@@ -68,11 +76,12 @@ export default function Checkout() {
 
   // Auto-select first enabled payment method
   useEffect(() => {
-    if (!paySettings) return;
-    if (!codEnabled && paytmEnabled) setPaymentMethod('paytm');
-    else if (!codEnabled && razorpayEnabled) setPaymentMethod('razorpay');
-    else setPaymentMethod('cod');
-  }, [paySettings]);
+    if (!paySettings || youpiConfig === null) return;
+    if (youpiEnabled) setPaymentMethod('youpi_upi');
+    else if (codEnabled) setPaymentMethod('cod');
+    else if (paytmEnabled) setPaymentMethod('paytm');
+    else if (razorpayEnabled) setPaymentMethod('razorpay');
+  }, [paySettings, youpiConfig, youpiEnabled, codEnabled, paytmEnabled, razorpayEnabled]);
 
   const effectiveSubtotal = empDiscount?.applied ? Number(empDiscount.product_subtotal) : Number(state?.subtotal || 0);
   const effectiveDiscount = empDiscount?.applied
@@ -140,6 +149,69 @@ export default function Checkout() {
       toast.error(err.response?.data?.message || 'Order placement failed');
     } finally {
       setPlacing(false);
+    }
+  };
+
+  const handleYoupi = async () => {
+    if (!selectedAddr) return toast.error('Please select a delivery address');
+    setPlacing(true);
+    try {
+      const payload = {
+        items: buildOrderPayload(),
+        subtotal: effectiveSubtotal,
+        discount_amount: effectiveDiscount,
+        total: finalTotal,
+        delivery_charge: shippingCost,
+        free_delivery_applied: isFreeDelivery,
+        coupon_code: empDiscount?.coupon_blocked ? null : state.coupon_code,
+        ...selectedAddr,
+        email: user.email,
+      };
+      const res = await api.post('/youpi/website/initiate', payload);
+      const { order, session } = res.data || {};
+      if (!session?.sessionId) throw new Error('Invalid YouPI-PG session response');
+
+      // External YouPI-PG portal mode redirects to hosted branded checkout
+      if (session.mode === 'external' && session.externalCheckoutUrl) {
+        window.location.href = session.externalCheckoutUrl;
+        return;
+      }
+      // Built-in mode opens Shri Ram Clothings branded live QR modal
+      setYoupiModal({ open: true, session, order });
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Direct UPI payment initiation failed');
+    } finally {
+      setPlacing(false);
+    }
+  };
+
+  const handleYoupiOutcome = (finalSession) => {
+    const orderObj = youpiModal.order;
+    const ordRef = orderObj?.order_id || finalSession?.orderRef || '';
+    const ordDbId = orderObj?.id || finalSession?.orderId || '';
+    const utr = finalSession?.observedUtr || finalSession?.customerUtr || '';
+
+    if (finalSession.status === 'RECONCILED' || finalSession.status === 'SUCCESS') {
+      setYoupiModal({ open: false, session: null, order: null });
+      navigate(`/order-success?orderId=${encodeURIComponent(ordDbId)}&utr=${encodeURIComponent(utr)}`, {
+        state: { order: { ...orderObj, payment_status: 'paid', youpi_utr: utr }, utr },
+      });
+    } else if (finalSession.status === 'MANUAL_REVIEW' || finalSession.status === 'OBSERVED_SUCCESS') {
+      setYoupiModal({ open: false, session: null, order: null });
+      navigate(`/order-success?orderId=${encodeURIComponent(ordDbId)}&utr=${encodeURIComponent(utr)}`, {
+        state: { order: { ...orderObj, payment_status: 'pending_verification', youpi_utr: utr }, utr, pendingVerification: true },
+      });
+    } else if (finalSession.status === 'EXPIRED') {
+      setYoupiModal({ open: false, session: null, order: null });
+      navigate(`/order-expired?orderId=${encodeURIComponent(ordRef)}`);
+    } else if (finalSession.status === 'CANCELLED') {
+      setYoupiModal({ open: false, session: null, order: null });
+      navigate(`/order-cancelled?orderId=${encodeURIComponent(ordRef)}`);
+    } else if (finalSession.status === 'FAILED') {
+      setYoupiModal({ open: false, session: null, order: null });
+      navigate(`/order-failed?orderId=${encodeURIComponent(ordRef)}`, {
+        state: { message: finalSession.rejectionReason || 'UPI verification timed out. If deducted, share your UTR with support.', orderId: ordRef },
+      });
     }
   };
 
@@ -310,6 +382,21 @@ export default function Checkout() {
                   )}
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {youpiEnabled && (
+                      <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px', borderRadius: 10, border: `2px solid ${paymentMethod === 'youpi_upi' ? '#1a1a18' : '#e6e0d8'}`, background: paymentMethod === 'youpi_upi' ? '#faf9f6' : '#fff', cursor: 'pointer', transition: 'all 0.15s' }}>
+                        <input type="radio" name="payment" value="youpi_upi" checked={paymentMethod === 'youpi_upi'} onChange={() => setPaymentMethod('youpi_upi')} style={{ accentColor: '#c9a96e', marginTop: 2 }} />
+                        <div style={{ flex: 1 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: 13, fontWeight: 700, color: '#1a1a18' }}>Direct UPI — Instant QR</span>
+                            <span style={{ fontSize: 10, background: '#1a1a18', color: '#c9a96e', padding: '2px 7px', borderRadius: 100, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                              0% Fee · GPay / PhonePe / Paytm
+                            </span>
+                          </div>
+                          <p style={{ fontSize: 12, color: '#8c877e', marginTop: 2 }}>{youpiConfig?.branding?.trustBadgeText || 'Direct bank-to-bank UPI transfer with instant QR & UTR verification.'}</p>
+                        </div>
+                      </label>
+                    )}
+
                     {codEnabled && (
                       <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px', borderRadius: 10, border: `2px solid ${paymentMethod === 'cod' ? '#111827' : '#e5e7eb'}`, background: paymentMethod === 'cod' ? '#f9fafb' : '#fff', cursor: 'pointer', transition: 'all 0.15s' }}>
                         <input type="radio" name="payment" value="cod" checked={paymentMethod === 'cod'} onChange={() => setPaymentMethod('cod')} style={{ accentColor: '#c9a96e', marginTop: 2 }} />
@@ -347,7 +434,7 @@ export default function Checkout() {
                       </label>
                     )}
 
-                    {!codEnabled && !paytmEnabled && !razorpayEnabled && (
+                    {!youpiEnabled && !codEnabled && !paytmEnabled && !razorpayEnabled && (
                       <div style={{ padding: 12, borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontSize: 13, color: '#dc2626', fontWeight: 500 }}>
                         No payment methods available. Please contact support.
                       </div>
@@ -433,24 +520,35 @@ export default function Checkout() {
             </div>
 
             <button
-              onClick={paymentMethod === 'paytm' ? handlePaytm : handlePayment}
-              disabled={placing || !selectedAddr || (minOrderAmt > 0 && baseTotal < minOrderAmt) || (!codEnabled && !paytmEnabled && !razorpayEnabled)}
+              onClick={paymentMethod === 'youpi_upi' ? handleYoupi : paymentMethod === 'paytm' ? handlePaytm : handlePayment}
+              disabled={placing || !selectedAddr || (minOrderAmt > 0 && baseTotal < minOrderAmt) || (!youpiEnabled && !codEnabled && !paytmEnabled && !razorpayEnabled)}
               className="btn-orange"
               style={{ width: '100%', padding: '14px', borderRadius: 12, fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: (placing || !selectedAddr || (minOrderAmt > 0 && baseTotal < minOrderAmt)) ? 0.5 : 1 }}>
               {placing ? 'Processing...'
+                : paymentMethod === 'youpi_upi' ? `Pay ₹${finalTotal.toLocaleString('en-IN')} via Direct UPI`
                 : paymentMethod === 'paytm' ? '💳 Pay with Paytm'
                 : paymentMethod === 'razorpay' ? '💳 Pay with Razorpay'
                 : '📦 Place Order (COD)'}
             </button>
 
             <div style={{ fontSize: 12, color: '#9ca3af', textAlign: 'center', lineHeight: 1.6 }}>
-              {paymentMethod === 'paytm' || paymentMethod === 'razorpay'
+              {paymentMethod === 'youpi_upi'
+                ? (youpiConfig?.branding?.footerGuarantee || '100% Secure Direct-to-Bank UPI · Zero Gateway Fee')
+                : paymentMethod === 'paytm' || paymentMethod === 'razorpay'
                 ? onlineNote
                 : codNote}
             </div>
           </div>
         </div>
       </div>
+
+      <YoupiPaymentModal
+        open={youpiModal.open}
+        sessionId={youpiModal.session?.sessionId}
+        initialSession={youpiModal.session}
+        onOutcome={handleYoupiOutcome}
+        onClose={() => setYoupiModal({ open: false, session: null, order: null })}
+      />
     </div>
   );
 }

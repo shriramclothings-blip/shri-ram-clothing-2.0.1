@@ -98,6 +98,26 @@ services:
       - key: PAYTM_ENV
         value: production
 
+      # Payments (YouPI-PG V2 Direct UPI — Optional Env Overrides; configurable in Admin Panel)
+      - key: YOUPI_PAYEE_VPA
+        sync: false
+      - key: YOUPI_PAYEE_NAME
+        value: Shri Ram Clothings
+      - key: YOUPI_API_URL
+        sync: false
+      - key: YOUPI_PORTAL_URL
+        sync: false
+      - key: YOUPI_MERCHANT_ID
+        sync: false
+      - key: YOUPI_MERCHANT_API_KEY
+        sync: false
+      - key: YOUPI_WEBHOOK_SECRET
+        sync: false
+      - key: ANDROID_ENROLLMENT_SECRET
+        sync: false
+      - key: YOUPI_OBSERVER_TOKEN
+        sync: false
+
       # Shipping (Delhivery & Delhivery One)
       - key: DELHIVERY_API_TOKEN
         sync: false

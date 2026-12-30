@@ -25,6 +25,9 @@ const Cart          = lazy(() => import('./pages/Cart'));
 const Checkout      = lazy(() => import('./pages/Checkout'));
 const OrderSuccess  = lazy(() => import('./pages/OrderSuccess'));
 const OrderFailed   = lazy(() => import('./pages/OrderFailed'));
+const OrderExpired    = lazy(() => import('./pages/OrderOutcomes').then(m => ({ default: m.OrderExpired })));
+const OrderCancelled  = lazy(() => import('./pages/OrderOutcomes').then(m => ({ default: m.OrderCancelled })));
+const OrderSuspicious = lazy(() => import('./pages/OrderOutcomes').then(m => ({ default: m.OrderSuspicious })));
 const Orders        = lazy(() => import('./pages/Orders'));
 const Wishlist      = lazy(() => import('./pages/Wishlist'));
 const Profile       = lazy(() => import('./pages/Profile'));
@@ -226,6 +229,9 @@ export default function App() {
                   <Route path="/checkout" element={<ProtectedRoute><Checkout /></ProtectedRoute>} />
                   <Route path="/order-success" element={<ProtectedRoute><OrderSuccess /></ProtectedRoute>} />
                   <Route path="/order-failed" element={<ProtectedRoute><OrderFailed /></ProtectedRoute>} />
+                  <Route path="/order-expired" element={<ProtectedRoute><OrderExpired /></ProtectedRoute>} />
+                  <Route path="/order-cancelled" element={<ProtectedRoute><OrderCancelled /></ProtectedRoute>} />
+                  <Route path="/order-suspicious" element={<ProtectedRoute><OrderSuspicious /></ProtectedRoute>} />
                   <Route path="/orders" element={<ProtectedRoute><Orders /></ProtectedRoute>} />
                   <Route path="/wishlist" element={<ProtectedRoute><Wishlist /></ProtectedRoute>} />
                   <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />

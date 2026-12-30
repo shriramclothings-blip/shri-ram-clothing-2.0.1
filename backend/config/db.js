@@ -2517,6 +2517,14 @@ const initDB = async () => {
     client.release();
   }
 
+  // ── Auto-create YouPI-PG V2 payment gateway schema ────────────────────────
+  try {
+    const youpiPgService = require('../services/youpiPgService');
+    await youpiPgService.ensureSchema();
+  } catch (e) {
+    console.warn('⚠️ YouPI-PG schema auto-init deferred:', e.message);
+  }
+
   // ── Auto-create super admin after all tables exist ────────────────────────
   // Runs in background — doesn't block initDB from returning
   setImmediate(() => {

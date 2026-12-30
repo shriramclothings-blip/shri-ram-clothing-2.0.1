@@ -74,7 +74,11 @@ app.use(cors({
     'X-Inf-Session','x-inf-session','X-Inf-Ref','x-inf-ref','Idempotency-Key','idempotency-key',
     'X-POS-Installation-Id','x-pos-installation-id','X-POS-Device-Code','x-pos-device-code',
     'X-POS-Device-Key','x-pos-device-key','X-POS-Download-Id',
-    'X-Upload-Session','x-upload-session'
+    'X-Upload-Session','x-upload-session',
+    'X-Gateway-Signature','x-gateway-signature','X-Gateway-Signature-V2','x-gateway-signature-v2',
+    'X-Gateway-Event','x-gateway-event','X-Gateway-Delivery-Id','x-gateway-delivery-id',
+    'X-Gateway-Timestamp','x-gateway-timestamp','X-Device-Id','x-device-id',
+    'X-Observer-Signature','x-observer-signature','X-Timestamp','x-timestamp'
   ],
   exposedHeaders: ['Content-Disposition','X-POS-Download-Id'],
 }));
@@ -82,7 +86,14 @@ app.use(cors({
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
-app.use(express.json({ limit: '1024mb' }));
+app.use(express.json({
+  limit: '1024mb',
+  verify: (req, _res, buf) => {
+    if (req.originalUrl && (req.originalUrl.startsWith('/api/youpi/webhook') || req.originalUrl.startsWith('/api/youpi/observers/'))) {
+      req.rawBody = buf;
+    }
+  },
+}));
 app.use(express.urlencoded({ limit: '1024mb', extended: true }));
 
 // Serve favicon and brand icons from backend/public
@@ -200,6 +211,7 @@ app.use('/api/sizes', require('./routes/sizes'));
 app.use('/api/recommendations', require('./routes/recommendations'));
 app.use('/api/cart', require('./routes/cart'));
 app.use('/api/orders', require('./routes/orders'));
+app.use('/api/youpi', require('./routes/youpi'));
 app.use('/api/shipments', require('./routes/shipments'));
 app.use('/api/shipping', require('./routes/shipping'));
 app.use('/api/users', require('./routes/users'));

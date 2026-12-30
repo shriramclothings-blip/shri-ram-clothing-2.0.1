@@ -133,6 +133,8 @@ export default function NewSalePage({
   const [cashReceived, setCashReceived] = useState('');
   const [upiRef, setUpiRef] = useState('');
   const [upiConfirmed, setUpiConfirmed] = useState(false);
+  const [youpiModal, setYoupiModal] = useState({ open: false, loading: false, session: null, error: '' });
+  const [youpiCountdown, setYoupiCountdown] = useState(0);
   const [cardRef, setCardRef] = useState('');
   const [bankRef, setBankRef] = useState('');
   const [splitPayments, setSplitPayments] = useState([
@@ -158,6 +160,71 @@ export default function NewSalePage({
       setPickerColour(firstCol);
     }
   }, [variantPickerProduct]);
+
+  const openDesktopYoupiQr = async () => {
+    if (!cart.length || !totals?.netPayable) {
+      notify?.('Add items to cart before generating UPI QR', 'error');
+      return;
+    }
+    if (!isOnline) {
+      notify?.('Desktop POS is offline — enter UTR manually after customer scans static counter stand QR.', 'error');
+      return;
+    }
+    setYoupiModal({ open: true, loading: true, session: null, error: '' });
+    try {
+      const r = await api.post('/youpi/pos/initiate', {
+        amount: totals.netPayable,
+        source: 'desktop_pos',
+        method: 'UPI',
+        customer_name: customer?.name || 'Walk-in Customer',
+        customer_phone: customer?.phone || null,
+      });
+      const sess = r.data?.session || r.session;
+      setYoupiModal({ open: true, loading: false, session: sess, error: '' });
+      setYoupiCountdown(Number(sess?.timeRemainingSeconds || 300));
+    } catch (err) {
+      setYoupiModal({ open: true, loading: false, session: null, error: err?.response?.data?.message || err?.message || 'Failed to generate YouPI-PG QR' });
+    }
+  };
+
+  useEffect(() => {
+    if (!youpiModal.open || !youpiModal.session?.sessionId || youpiModal.session?.isTerminal) return;
+    const poll = setInterval(async () => {
+      try {
+        const r = await api.get(`/youpi/sessions/${encodeURIComponent(youpiModal.session.sessionId)}/state`);
+        const next = r.data || r;
+        setYoupiModal((prev) => ({ ...prev, session: next }));
+        setYoupiCountdown(Number(next.timeRemainingSeconds || 0));
+        if (['RECONCILED', 'SUCCESS', 'OBSERVED_SUCCESS'].includes(next.status)) {
+          const utr = next.observedUtr || next.customerUtr || next.orderRef;
+          setUpiRef(utr);
+          setUpiConfirmed(true);
+          notify?.(`YouPI-PG payment detected! UTR: ${utr}`, 'success');
+          setYoupiModal({ open: false, loading: false, session: null, error: '' });
+        }
+      } catch {}
+    }, 2200);
+    const tick = setInterval(() => setYoupiCountdown((c) => (c > 0 ? c - 1 : 0)), 1000);
+    return () => { clearInterval(poll); clearInterval(tick); };
+  }, [youpiModal.open, youpiModal.session?.sessionId, youpiModal.session?.isTerminal]);
+
+  const confirmDesktopYoupi = async () => {
+    if (!youpiModal.session?.sessionId) return;
+    try {
+      const r = await api.post(`/youpi/pos/${encodeURIComponent(youpiModal.session.sessionId)}/confirm-counter`, {
+        decision: 'verified',
+        utr: upiRef.trim() || null,
+        note: 'Confirmed at Desktop POS counter',
+      });
+      const sess = r.data?.session || r.session;
+      setUpiRef(sess?.observedUtr || upiRef.trim() || sess?.orderRef || 'POS-UPI');
+      setUpiConfirmed(true);
+      setYoupiModal({ open: false, loading: false, session: null, error: '' });
+      notify?.('UPI payment confirmed — ready to complete bill!', 'success');
+    } catch (err) {
+      notify?.(err?.response?.data?.message || err?.message || 'Confirmation failed', 'error');
+    }
+  };
 
   // Keep POS cart items synchronized with live catalog stock & variant availability
   useEffect(() => {
@@ -1773,10 +1840,21 @@ export default function NewSalePage({
           )}
 
           {paymentMethod === 'upi' && (
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={openDesktopYoupiQr}
+                style={{
+                  height: 30, padding: '0 11px', borderRadius: 7, border: 'none',
+                  background: '#1a1a18', color: '#c9a96e', fontWeight: 700, fontSize: 11.5,
+                  cursor: 'pointer', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 5,
+                }}
+              >
+                Live YouPI QR
+              </button>
               <input
                 className="input"
-                style={{ flex: 1, height: 30 }}
+                style={{ flex: 1, minWidth: 160, height: 30 }}
                 placeholder="Enter UPI UTR / Transaction Reference ID..."
                 value={upiRef}
                 onChange={(e) => setUpiRef(e.target.value)}
@@ -2351,6 +2429,49 @@ export default function NewSalePage({
           </div>
         </div>
       )}
+      {/* YouPI-PG Live UPI QR Modal (Desktop POS) */}
+      {youpiModal.open && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(18,18,16,0.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div style={{ width: '100%', maxWidth: 400, background: '#faf9f6', borderRadius: 18, overflow: 'hidden', border: '2px solid #c9a96e', boxShadow: '0 24px 60px rgba(0,0,0,0.4)' }}>
+            <div style={{ background: '#1a1a18', color: '#faf9f6', padding: '16px 18px', borderBottom: '2px solid #c9a96e', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: '0.04em' }}>Shri Ram Clothings</div>
+                <div style={{ fontSize: 10.5, color: '#c9a96e', textTransform: 'uppercase', letterSpacing: '0.12em' }}>POS Direct UPI · YouPI-PG</div>
+              </div>
+              <button type="button" onClick={() => setYoupiModal({ open: false, loading: false, session: null, error: '' })} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff', width: 30, height: 30, borderRadius: 99, cursor: 'pointer' }}>✕</button>
+            </div>
+            <div style={{ padding: 20, textAlign: 'center' }}>
+              {youpiModal.loading ? (
+                <div style={{ padding: '40px 0', color: '#5a5750', fontSize: 13 }}>Generating live UPI QR...</div>
+              ) : youpiModal.error ? (
+                <div style={{ padding: '20px 0', color: '#dc2626', fontSize: 13 }}>{youpiModal.error}</div>
+              ) : youpiModal.session ? (
+                <>
+                  <div style={{ fontSize: 26, fontWeight: 900, color: '#1a1a18', marginBottom: 4 }}>{formatINR(youpiModal.session.amount)}</div>
+                  <div style={{ fontSize: 11.5, color: '#8c877e', marginBottom: 12 }}>
+                    Ref: <strong style={{ fontFamily: 'monospace' }}>{youpiModal.session.orderRef}</strong> · Expires in {String(Math.floor(youpiCountdown / 60)).padStart(2, '0')}:{String(youpiCountdown % 60).padStart(2, '0')}
+                  </div>
+                  {youpiModal.session.qrSvg && (
+                    <div style={{ width: 210, height: 210, margin: '0 auto 12px', padding: 8, background: '#fff', border: '1.5px solid #e6e0d8', borderRadius: 12 }} dangerouslySetInnerHTML={{ __html: youpiModal.session.qrSvg.replace('<svg ', '<svg style="width:100%;height:100%;display:block" ') }} />
+                  )}
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#1a1a18', background: '#f2ede6', display: 'inline-block', padding: '5px 12px', borderRadius: 99, marginBottom: 14 }}>{youpiModal.session.payeeVpa}</div>
+                  <input
+                    className="input"
+                    style={{ width: '100%', height: 34, marginBottom: 10 }}
+                    placeholder="Optional UTR / Ref # (auto-fills if observer active)"
+                    value={upiRef}
+                    onChange={(e) => setUpiRef(e.target.value)}
+                  />
+                  <button type="button" onClick={confirmDesktopYoupi} style={{ width: '100%', padding: '11px', borderRadius: 10, border: 'none', background: '#16a34a', color: '#fff', fontWeight: 800, fontSize: 13, cursor: 'pointer' }}>
+                    ✓ Confirm Payment Received
+                  </button>
+                </>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Employee Privilege Verification Modal */}
       <DesktopEmployeeVerifyModal
         open={empVerifyModalOpen}

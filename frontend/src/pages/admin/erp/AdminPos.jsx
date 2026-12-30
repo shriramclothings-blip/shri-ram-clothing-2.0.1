@@ -9,6 +9,7 @@ import api from '../../../utils/api';
 import toast from 'react-hot-toast';
 import PosEmployeeIdPanel from '../../../components/idcards/PosEmployeeIdPanel';
 import PosEmployeeVerifyModal from '../../../components/idcards/PosEmployeeVerifyModal';
+import YoupiPaymentModal from '../../../components/YoupiPaymentModal';
 
 /*  shared input style  */
 const inp = {
@@ -74,6 +75,8 @@ export default function AdminPos() {
   const [verifyEmpOpen, setVerifyEmpOpen]   = useState(false);
   const [verifiedEmp, setVerifiedEmp]       = useState(null);
   const [empDiscountCalc, setEmpDiscountCalc] = useState(null);
+  const [youpiPosModal, setYoupiPosModal]   = useState({ open: false, session: null });
+  const [youpiStarting, setYoupiStarting]   = useState(false);
 
   const searchRef   = useRef(null);
   const debounceRef = useRef(null);
@@ -540,6 +543,25 @@ export default function AdminPos() {
   /*  change due  */
   const amountPaid  = parseFloat(amountEntered) || 0;
   const changeDue   = amountPaid - grandFinal;
+
+  const openYoupiPosQr = async () => {
+    if (!cart.length || grandFinal <= 0) return toast.error('Add items to cart before generating UPI QR');
+    setYoupiStarting(true);
+    try {
+      const r = await api.post('/youpi/pos/initiate', {
+        amount: grandFinal,
+        source: 'web_pos',
+        method: 'UPI',
+        customer_name: customerName || 'Walk-in Customer',
+        customer_phone: customerPhone || null,
+      });
+      setYoupiPosModal({ open: true, session: r.data.session });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not generate YouPI-PG UPI QR');
+    } finally {
+      setYoupiStarting(false);
+    }
+  };
 
   /*  complete sale  */
   const completeSale = async () => {
@@ -1080,6 +1102,21 @@ export default function AdminPos() {
             )}
 
             {/* Amount entered / change */}
+            {!isSplitMode && paymentMethod === 'upi' && (
+              <div style={{ marginBottom: 14, padding: 12, borderRadius: 12, background: '#faf9f6', border: '1.5px solid #c9a96e' }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: '#1a1a18', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.06em', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <QrCode size={14} color="#c9a96e" /> Direct UPI (YouPI-PG)
+                </div>
+                <button
+                  type="button"
+                  onClick={openYoupiPosQr}
+                  disabled={youpiStarting || !cart.length}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 9, border: 'none', cursor: youpiStarting || !cart.length ? 'not-allowed' : 'pointer', background: '#1a1a18', color: '#c9a96e', fontSize: 12.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                  <QrCode size={14} /> {youpiStarting ? 'Generating QR...' : `Show Live UPI QR (${fmt(grandFinal)})`}
+                </button>
+              </div>
+            )}
+
             {!isSplitMode && (
               <div style={{ marginBottom: 14 }}>
                 <label style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', display: 'block', marginBottom: 5 }}>Amount Received ()</label>
@@ -1133,6 +1170,22 @@ export default function AdminPos() {
         </div>{/* end RIGHT PANEL */}
 
       </div>{/* end main grid */}
+
+      <YoupiPaymentModal
+        open={youpiPosModal.open}
+        sessionId={youpiPosModal.session?.sessionId}
+        initialSession={youpiPosModal.session}
+        isPos={true}
+        onOutcome={(finalSession) => {
+          if (['RECONCILED', 'SUCCESS', 'OBSERVED_SUCCESS'].includes(finalSession.status)) {
+            setYoupiPosModal({ open: false, session: null });
+            setAmountEntered(String(grandFinal));
+            toast.success(`UPI payment verified${finalSession.observedUtr || finalSession.customerUtr ? ` (UTR: ${finalSession.observedUtr || finalSession.customerUtr})` : ''}! Completing bill...`);
+            completeSale();
+          }
+        }}
+        onClose={() => setYoupiPosModal({ open: false, session: null })}
+      />
     </div>
   );
 }

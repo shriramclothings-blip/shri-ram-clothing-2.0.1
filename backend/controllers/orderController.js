@@ -871,4 +871,4 @@ const validateCoupon = async (req, res) => {
   }
 };
 
-module.exports = { createPaytmInitiate, paytmCallback, placeOrder, getMyOrders, getOrderById, validateCoupon };
+module.exports = { createPaytmInitiate, paytmCallback, placeOrder, getMyOrders, getOrderById, validateCoupon, resolveAuthoritativeOrderItems, generateOrderId };
