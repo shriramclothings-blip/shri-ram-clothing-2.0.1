@@ -6,7 +6,7 @@ import {
   Plus, FileSpreadsheet, CheckCircle2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { OrderDocsService } from '../services';
+import { OrderDocsService } from '../services/orderDocsService';
 import InvoicePreviewModal from './InvoicePreviewModal';
 
 const money = (v) => `₹${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

@@ -50,12 +50,12 @@ const WOMEN_COLLECTION_LINKS = [
 
 const QUICK_LINKS = [
   ['Home', '/'],
+  ['Shop All Products', '/shop'],
   ['New Arrivals', '/shop?featured=true'],
   ['My Orders', '/orders'],
   ['Wishlist', '/wishlist'],
   ['My Profile', '/profile'],
   ['Digital Invoice QR', '/my-billing/scan'],
-  ['Billing Help', '/my-billing/help'],
   ['Support Center', '/track-query'],
   ['Contact Us', '/contact'],
 ];
@@ -66,19 +66,12 @@ const ACCOUNT_PORTAL_LINKS = [
   ['Forgot Password', '/forgot-password'],
   ['Reset Password', '/reset-password'],
   ['Recover Account', '/recover-account'],
-  ['Creator Portal', '/influencer/dashboard'],
-  ['Store Admin Sign In', '/admin/dashboard'],
 ];
 
 const EXTERNAL_LINKS = [
-  ['Seller Portal', 'https://seller.shriramclothings.in'],
-  ['Instagram Official', 'https://www.instagram.com/shriramclothings'],
-  ['Facebook Official', 'https://www.facebook.com/shriramclothings'],
-  ['YouTube Channel', 'https://www.youtube.com/@shriramclothings'],
-  ['Pinterest Lookbook', 'https://in.pinterest.com/shriramclothings'],
-  ['X (Twitter)', 'https://x.com/shriramclothings'],
-  ['LinkedIn Profile', 'https://www.linkedin.com/company/shriramclothings'],
-  ['Google Maps Store', 'https://maps.google.com/?q=Silver+Square+Link+Near+Sravan+Choukdi+Bharuch+Gujarat+392001'],
+  ['Instagram Official', 'https://www.instagram.com/shivnoveltynx'],
+  ['Facebook Official', 'https://www.facebook.com/shivnoveltynx'],
+  ['YouTube Channel', 'https://www.youtube.com/@shivnoveltynx'],
 ];
 
 const POLICY_LINKS = [
@@ -132,22 +125,22 @@ export default function Footer() {
   const customSegments = (activeSegments || []).filter(s => !s.is_core && s.enabled !== false);
   const COLLECTIONS = [
     ['Shop All Products', '/shop'],
-    ...(menEnabled ? MEN_COLLECTION_LINKS : []),
-    ...(womenEnabled ? WOMEN_COLLECTION_LINKS : []),
-    ...customSegments.map(seg => [seg.label, `/shop?gender=${seg.slug}`]),
-    ...GENERAL_OFFERS,
+    ['Beauty & Personal Care', '/shop?category=beauty-personal-care'],
+    ['Jewellery & Imitation', '/shop?category=jewellery-imitation'],
+    ['Hair Accessories', '/shop?category=hair-accessories'],
+    ['Daily Essentials', '/shop?category=daily-essentials'],
+    ['General Accessories', '/shop?category=general-accessories'],
+    ['Electronics & Gadgets', '/shop?category=electronics-gadgets'],
+    ['General Purpose Tools', '/shop?category=general-purpose-tools'],
+    ['Trending & Featured', '/shop?category=trending-featured'],
   ];
 
-  const defaultDesc = menEnabled && !womenEnabled
-    ? 'Shri Ram Clothings brings together timeless tailoring and contemporary fashion for men. Wear the elegance with style, comfort, and confidence.'
-    : !menEnabled && womenEnabled
-      ? 'Shri Ram Clothings brings together timeless Indian elegance and contemporary fashion for women. Wear the elegance with style, comfort, and confidence.'
-      : 'Shri Ram Clothings brings together timeless Indian elegance and contemporary fashion for men & women. Wear the elegance with style, comfort, and confidence.';
+  const defaultDesc = 'Shiv Novelty NX brings you trending beauty & personal care, imitation jewellery, hair accessories, daily essentials, bags, electronics & multipurpose tools across India.';
 
   const phone       = settings.footer_phone    || '+91 79846 26447';
-  const emailAddr   = settings.footer_email    || 'support@shriramclothings.in';
+  const emailAddr   = settings.footer_email    || 'support@shivnoveltynx.com';
   const whatsapp    = (settings.footer_whatsapp || '917984626447').replace(/\D/g, '');
-  const address     = settings.footer_address  || 'Silver Square Link, Near Sravan Choukdi, Bharuch, Gujarat - 392001, India';
+  const address     = settings.footer_address  || 'Shiv Novelty NX Retail Hub, India';
   const rawDesc     = settings.footer_description || '';
   const description = (!rawDesc || (rawDesc.includes('men & women') && (!menEnabled || !womenEnabled)))
     ? defaultDesc
@@ -160,9 +153,9 @@ export default function Footer() {
     try {
       const res = await api.post('/newsletter/subscribe', { email, source: 'footer' });
       if (res.data?.already) {
-        toast("You're already subscribed to Shri Ram Clothings!");
+        toast("You're already subscribed to Shiv Novelty NX!");
       } else {
-        toast.success('Welcome to Shri Ram Clothings! Check your email for confirmation.');
+        toast.success('Welcome to Shiv Novelty NX! Check your email for confirmation.');
       }
       setEmail('');
     } catch (err) {
@@ -175,9 +168,9 @@ export default function Footer() {
   const unhover   = (e) => e.currentTarget.style.color = '#9e9a94';
 
   const SOCIALS = [
-    { href: settings.footer_instagram || 'https://www.instagram.com/shriramclothings', Icon: InstagramIcon, label: 'Instagram', hoverBg: '#e1306c' },
-    { href: settings.footer_facebook  || 'https://www.facebook.com/shriramclothings',  Icon: FacebookIcon,  label: 'Facebook',  hoverBg: '#1877f2' },
-    { href: settings.footer_youtube   || 'https://www.youtube.com/@shriramclothings',   Icon: YoutubeIcon,   label: 'YouTube',   hoverBg: '#ff0000' },
+    { href: settings.footer_instagram || 'https://www.instagram.com/shivnoveltynx', Icon: InstagramIcon, label: 'Instagram', hoverBg: '#e1306c' },
+    { href: settings.footer_facebook  || 'https://www.facebook.com/shivnoveltynx',  Icon: FacebookIcon,  label: 'Facebook',  hoverBg: '#1877f2' },
+    { href: settings.footer_youtube   || 'https://www.youtube.com/@shivnoveltynx',   Icon: YoutubeIcon,   label: 'YouTube',   hoverBg: '#ff0000' },
     { href: `https://wa.me/${whatsapp}`,                                                 Icon: WhatsAppIcon,  label: 'WhatsApp',  hoverBg: '#25d366' },
   ];
 
@@ -191,7 +184,7 @@ export default function Footer() {
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 20 }}>
               <div style={{ flex: '1 1 240px' }}>
                 <p style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: 'clamp(19px, 3vw, 24px)', fontWeight: 600, color: '#faf9f6', marginBottom: 6 }}>
-                  Stay Updated with Shri Ram Clothings
+                  Stay Updated with Shiv Novelty NX
                 </p>
                 <p style={{ fontSize: 13, color: '#8c877e' }}>
                   Exclusive festive drops, new arrivals, and member-only offers delivered to your inbox.
@@ -298,13 +291,13 @@ export default function Footer() {
                     <p style={{ fontSize: 12.5, color: '#d4cfc7', wordBreak: 'break-all' }}>{emailAddr}</p>
                   </div>
                 </a>
-                <a href="https://maps.google.com/?q=Silver+Square+Link+Near+Sravan+Choukdi+Bharuch+Gujarat+392001" target="_blank" rel="noopener noreferrer" style={{ display: 'flex', alignItems: 'flex-start', gap: 12, textDecoration: 'none', color: '#9e9a94' }} onMouseEnter={hoverGold} onMouseLeave={unhover}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, color: '#9e9a94' }}>
                   <div style={{ width: 32, height: 32, borderRadius: 6, border: '1px solid rgba(201,169,110,0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><MapPin size={14} color="#c9a96e" /></div>
                   <div>
                     <p style={{ fontSize: 10, color: '#8c877e', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: 2 }}>Store &amp; Office</p>
                     <p style={{ fontSize: 12.5, color: '#9e9a94', lineHeight: 1.65 }}>{address}</p>
                   </div>
-                </a>
+                </div>
               </div>
             </div>
           </div>
@@ -313,15 +306,15 @@ export default function Footer() {
           <div style={{ borderTop: '1px solid rgba(250,249,246,0.12)', paddingTop: 'clamp(18px, 3vw, 26px)', display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16 }}>
             <div style={{ flex: '1 1 280px' }}>
               <p style={{ fontSize: 13.5, color: '#e8e4dc', marginBottom: 4 }}>
-                &copy; {new Date().getFullYear()} Shri Ram Clothings. All Rights Reserved.
+                &copy; {new Date().getFullYear()} Shiv Novelty NX. All Rights Reserved.
               </p>
               <p style={{ fontSize: 12.5, color: '#8c877e' }}>
                 Technology, Operations &amp; Platform Management Partner:{' '}
-                <span style={{ color: '#c9a96e', fontWeight: 500 }}>Dinesh Global Enterprise Private Limited</span>
+                <span style={{ color: '#c9a96e', fontWeight: 500 }}>Dinesh Global Enterprises Pvt. Ltd.</span>
               </p>
             </div>
             <p style={{ fontSize: 12.5, color: '#b8a898', letterSpacing: '0.06em', fontWeight: 500 }}>
-              Wear the Elegance &middot; Style | Comfort | Confidence
+              Shop Smart. Live Better. &middot; Beauty, Jewellery, Essentials & More
             </p>
           </div>
         </div>

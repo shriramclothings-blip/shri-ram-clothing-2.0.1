@@ -4,8 +4,12 @@ import {
   Phone, Globe, ExternalLink, MapPin, User as UserIcon, ShoppingBag,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { OrderDocsService } from '../services';
-import { resolveImageUrl } from '../api/client';
+import { OrderDocsService } from '../services/orderDocsService';
+const resolveImageUrl = (raw) => {
+  if (!raw) return '';
+  const s = String(raw).trim();
+  return /^https?:\/\//i.test(s) || s.startsWith('/') ? s : `/${s}`;
+};
 
 const money = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtDate = (d) => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';

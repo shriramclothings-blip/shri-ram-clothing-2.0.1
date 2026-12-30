@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { CheckCircle2, XCircle, AlertTriangle, ShieldCheck, FileText, ArrowLeft } from 'lucide-react';
-import { OrderDocsService } from '../services';
-import SeoHead from '../components/SeoHead';
+import { OrderDocsService } from '../services/orderDocsService';
 
 export default function InvoiceVerify() {
   const { token } = useParams();
   const [state, setState] = useState({ loading: true, data: null, error: null });
 
   useEffect(() => {
+    document.title = 'Document Verification | SHIV NOVELTY NX';
     let active = true;
     OrderDocsService.verifyPublic(token)
       .then((data) => { if (active) setState({ loading: false, data, error: null }); })
@@ -29,7 +29,6 @@ export default function InvoiceVerify() {
 
   return (
     <main className="min-h-[70vh] bg-[#F5F7FA] py-12 px-4 flex items-center justify-center">
-      <SeoHead title="Document Verification" />
       <div className="w-full max-w-md bg-white rounded-2xl border border-[#E2E8F0] shadow-lg overflow-hidden">
         {/* Brand Header */}
         <div className="px-6 py-5 text-white flex items-center justify-between" style={{ backgroundColor: accent }}>

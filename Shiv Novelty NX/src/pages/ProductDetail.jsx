@@ -1,481 +1,1044 @@
-import { useEffect, useState } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
-import {
-  Heart, ShoppingBag, Star, ShieldCheck, Truck, RotateCcw,
-  Minus, Plus, CheckCircle2, ZoomIn, Banknote, ChevronDown,
-} from 'lucide-react';
-import toast from 'react-hot-toast';
-import { CatalogService } from '../services';
-import { formatINR, getFinalPrice, resolveImageUrl } from '../api/client';
-import { recordRecentlyViewed, getRecentlyViewed } from '../utils/history';
-import { useStore } from '../context/StoreContext';
+﻿import { useState, useEffect, useRef } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
+import { ShoppingCart, Heart, Star, ChevronLeft, ChevronRight, Minus, Plus, ArrowLeft, Ruler, X, ArrowRight, Sparkles, Check } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { useTenant } from '../context/TenantContext';
+import api from '../utils/api';
+import toast from 'react-hot-toast';
+import ReviewSection from '../components/ReviewSection';
 import ProductCard from '../components/ProductCard';
-import QuickViewModal from '../components/QuickViewModal';
-import SeoHead from '../components/SeoHead';
-import { Breadcrumbs, SectionHeader } from '../components/UI';
+import ShareProductButton from '../components/ShareProductButton';
+import CompleteYourLook from '../components/CompleteYourLook';
+import RecommendationSections from '../components/RecommendationSections';
+import { getGuestSessionId, trackFashionEvent } from '../utils/sessionTracking';
 
-const PDP_FAQS = [
-  { q: 'How quickly will this order be dispatched?', a: 'Orders are packed and dispatched within 24–48 business hours with live tracking sent via email/SMS.' },
-  { q: 'Is Cash on Delivery available?', a: 'Yes, Cash on Delivery (COD) and online payments (UPI, Cards, NetBanking) are both supported.' },
-  { q: 'What if the product arrives damaged?', a: 'Share photos and an unboxing video within 48 hours of delivery for a free replacement or full refund.' },
+const FIT_OPTIONS = ['Slim Fit', 'Regular Fit', 'Relaxed Fit', 'Oversized Fit'];
+
+const UPPERWEAR_HOW_TO = [
+  { label: 'Chest', tip: 'Measure horizontally around the fullest part of your chest under the arms.' },
+  { label: 'Shoulder', tip: 'Measure straight across the back from the edge of one shoulder seam to the other.' },
+  { label: 'Body Length', tip: 'Measure vertically from the highest shoulder point next to the collar down to the hem.' },
+  { label: 'Sleeve Length', tip: 'Measure from the shoulder seam along the outer arm to the cuff.' },
 ];
+
+const BOTTOMWEAR_HOW_TO = [
+  { label: 'Waist', tip: 'Measure horizontally around your natural waistband where trousers normally sit.' },
+  { label: 'Hip', tip: 'Stand with feet together and measure around the fullest part of the seat/hip.' },
+  { label: 'Inseam & Outseam', tip: 'Inseam runs from the crotch seam to the ankle hem; outseam runs from waistband to hem.' },
+  { label: 'Thigh & Leg Opening', tip: 'Thigh is measured 1 inch below crotch seam; leg opening is circumference at the ankle.' },
+];
+
+function formatMeasureVal(val, unit) {
+  if (val === null || val === undefined || val === '') return '—';
+  const num = Number(val);
+  if (Number.isNaN(num)) return String(val);
+  return unit === 'cm' ? `${(num * 2.54).toFixed(1)} cm` : `${num}"`;
+}
+
+function SizeGuideModal({ product, onClose }) {
+  const [unit, setUnit] = useState('in');
+  const guide = product?.size_guide;
+  const isBottom = product?.size_system === 'numerical_waist' || guide?.garment_group === 'bottomwear';
+  const columns = guide?.columns?.length
+    ? guide.columns
+    : isBottom
+      ? [{ key: 'waist', label: 'Waist' }, { key: 'hip', label: 'Hip' }, { key: 'inseam', label: 'Inseam' }]
+      : [{ key: 'chest', label: 'Chest' }, { key: 'shoulder', label: 'Shoulder' }, { key: 'length', label: 'Length' }];
+  const rows = guide?.rows || [];
+  const howTo = isBottom ? BOTTOMWEAR_HOW_TO : UPPERWEAR_HOW_TO;
+
+  useEffect(() => {
+    const fn = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', fn);
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', fn); document.body.style.overflow = ''; };
+  }, [onClose]);
+
+  return (
+    <div onClick={e => e.target === e.currentTarget && onClose()}
+      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.52)', zIndex: 1000, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
+      className="fade-in">
+      <div style={{ background: '#fff', width: '100%', maxWidth: 680, maxHeight: '90vh', borderRadius: '20px 20px 0 0', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+        onClick={e => e.stopPropagation()}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 20px', borderBottom: '1px solid #f3f4f6', flexShrink: 0, gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <Ruler size={18} color="#c9a96e" />
+            <span style={{ fontSize: 16, fontWeight: 700, color: '#111827' }}>{guide?.name || `${product?.category_name || 'Garment'} Size Guide`}</span>
+            {product?.fit_type && (
+              <span style={{ fontSize: 11, fontWeight: 600, color: '#8c6d46', background: '#faf5eb', border: '1px solid #e6d7bd', padding: '2px 8px', borderRadius: 999 }}>
+                {product.fit_type}
+              </span>
+            )}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'inline-flex', border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden' }}>
+              <button type="button" onClick={() => setUnit('in')} style={{ padding: '5px 10px', fontSize: 11.5, fontWeight: 700, border: 'none', cursor: 'pointer', background: unit === 'in' ? '#111827' : '#fff', color: unit === 'in' ? '#fff' : '#374151' }}>in</button>
+              <button type="button" onClick={() => setUnit('cm')} style={{ padding: '5px 10px', fontSize: 11.5, fontWeight: 700, border: 'none', cursor: 'pointer', background: unit === 'cm' ? '#111827' : '#fff', color: unit === 'cm' ? '#fff' : '#374151' }}>cm</button>
+            </div>
+            <button onClick={onClose} style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#f3f4f6', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#374151' }}>
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+        <div style={{ overflowY: 'auto', flex: 1, padding: '20px' }}>
+          {rows.length > 0 ? (
+            <div style={{ overflowX: 'auto', marginBottom: 22 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead>
+                  <tr style={{ background: '#111827' }}>
+                    <th style={{ padding: '10px 14px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: '#fff', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap' }}>
+                      {isBottom ? 'Waist Size' : 'Size'}
+                    </th>
+                    {columns.map(col => (
+                      <th key={col.key} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: '#fff', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap' }}>
+                        {col.label} ({unit})
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row, i) => (
+                    <tr key={`${row.size}-${i}`} style={{ background: i % 2 === 0 ? '#fff' : '#f9fafb', borderBottom: '1px solid #f3f4f6' }}>
+                      <td style={{ padding: '10px 14px', fontWeight: 700, color: '#111827', fontSize: 14 }}>{row.size}</td>
+                      {columns.map(col => (
+                        <td key={col.key} style={{ padding: '10px 14px', color: '#374151' }}>{formatMeasureVal(row[col.key], unit)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div style={{ padding: 20, borderRadius: 10, background: '#f9fafb', fontSize: 13, color: '#6b7280', marginBottom: 20 }}>
+              Detailed garment measurements for this item follow standard Shiv Novelty NX {product?.fit_type || 'Regular Fit'} specifications.
+            </div>
+          )}
+          <div style={{ marginBottom: 18 }}>
+            <p style={{ fontSize: 13, fontWeight: 700, color: '#111827', marginBottom: 10 }}>How to Measure ({isBottom ? 'Bottomwear' : 'Upperwear'})</p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {howTo.map(h => (
+                <div key={h.label} style={{ background: '#f9fafb', borderRadius: 10, padding: '10px 14px' }}>
+                  <p style={{ fontSize: 12.5, fontWeight: 600, color: '#111827', marginBottom: 2 }}>{h.label}</p>
+                  <p style={{ fontSize: 12, color: '#6b7280', lineHeight: 1.5, margin: 0 }}>{h.tip}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '10px 14px', fontSize: 12, color: '#92400e', lineHeight: 1.6 }}>
+            <strong>Garment Note:</strong> {guide?.fit_note || 'Garment measurements may vary slightly by +/- 0.5 inches across fabrics. If you fall between two sizes, sizing up is recommended.'}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FindYourSizeModal({ product, variants, onSelectSize, onClose }) {
+  const [unit, setUnit] = useState('in');
+  const [heightCm, setHeightCm] = useState('');
+  const [weightKg, setWeightKg] = useState('');
+  const [chest, setChest] = useState('');
+  const [waist, setWaist] = useState('');
+  const [hip, setHip] = useState('');
+  const [fitPreference, setFitPreference] = useState(product?.fit_type || 'Regular Fit');
+  const [calculating, setCalculating] = useState(false);
+  const [result, setResult] = useState(null);
+
+  useEffect(() => {
+    const fn = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', fn);
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', fn); document.body.style.overflow = ''; };
+  }, [onClose]);
+
+  const handleCalculate = async (e) => {
+    e.preventDefault();
+    if (!heightCm && !weightKg && !chest && !waist && !hip) {
+      return toast.error('Enter at least your waist, chest, or height & weight');
+    }
+    setCalculating(true);
+    try {
+      const res = await api.post('/sizes/recommend', {
+        product_id: product.id,
+        height_cm: heightCm || undefined,
+        weight_kg: weightKg || undefined,
+        chest: chest || undefined,
+        waist: waist || undefined,
+        hip: hip || undefined,
+        unit,
+        fit_preference: fitPreference,
+      });
+      setResult(res.data);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to calculate size');
+    } finally {
+      setCalculating(false);
+    }
+  };
+
+  const applyRecommended = () => {
+    if (!result?.recommended_size) return;
+    const match = (variants || []).find(v => String(v.size).toUpperCase() === String(result.recommended_size).toUpperCase() && v.is_available !== false && v.stock > 0);
+    if (!match) return toast.error(`Size ${result.recommended_size} is currently out of stock`);
+    onSelectSize(match);
+    toast.success(`Selected size ${match.size}`);
+    onClose();
+  };
+
+  const inpStyle = { width: '100%', padding: '9px 11px', borderRadius: 8, border: '1.5px solid #e5e7eb', fontSize: 13, color: '#111827', outline: 'none' };
+
+  return (
+    <div onClick={e => e.target === e.currentTarget && onClose()}
+      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.52)', zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <div style={{ background: '#fff', width: '100%', maxWidth: 500, borderRadius: 18, overflow: 'hidden', boxShadow: '0 24px 60px rgba(0,0,0,0.2)' }}
+        onClick={e => e.stopPropagation()}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', borderBottom: '1px solid #f3f4f6' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Sparkles size={17} color="#c9a96e" />
+            <span style={{ fontSize: 15.5, fontWeight: 700, color: '#111827' }}>Find Your Size</span>
+          </div>
+          <button onClick={onClose} style={{ width: 30, height: 30, borderRadius: '50%', border: 'none', background: '#f3f4f6', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={15} /></button>
+        </div>
+
+        <form onSubmit={handleCalculate} style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ fontSize: 12, color: '#6b7280' }}>Body measurement unit:</span>
+            <div style={{ display: 'inline-flex', border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden' }}>
+              <button type="button" onClick={() => setUnit('in')} style={{ padding: '4px 10px', fontSize: 11.5, fontWeight: 600, border: 'none', cursor: 'pointer', background: unit === 'in' ? '#111827' : '#fff', color: unit === 'in' ? '#fff' : '#374151' }}>Inches (in)</button>
+              <button type="button" onClick={() => setUnit('cm')} style={{ padding: '4px 10px', fontSize: 11.5, fontWeight: 600, border: 'none', cursor: 'pointer', background: unit === 'cm' ? '#111827' : '#fff', color: unit === 'cm' ? '#fff' : '#374151' }}>Centimetres (cm)</button>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Height (cm)</label>
+              <input type="number" value={heightCm} onChange={e => setHeightCm(e.target.value)} placeholder="e.g. 175" style={inpStyle} />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Weight (kg)</label>
+              <input type="number" value={weightKg} onChange={e => setWeightKg(e.target.value)} placeholder="e.g. 72" style={inpStyle} />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Waist ({unit})</label>
+              <input type="number" step="0.1" value={waist} onChange={e => setWaist(e.target.value)} placeholder={unit === 'cm' ? 'e.g. 81' : 'e.g. 32'} style={inpStyle} />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Chest ({unit})</label>
+              <input type="number" step="0.1" value={chest} onChange={e => setChest(e.target.value)} placeholder={unit === 'cm' ? 'e.g. 102' : 'e.g. 40'} style={inpStyle} />
+            </div>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 4 }}>Hip ({unit}) — optional</label>
+              <input type="number" step="0.1" value={hip} onChange={e => setHip(e.target.value)} placeholder={unit === 'cm' ? 'e.g. 99' : 'e.g. 39'} style={inpStyle} />
+            </div>
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#4b5563', marginBottom: 6 }}>Fit Preference</label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+              {FIT_OPTIONS.map(ft => (
+                <button key={ft} type="button" onClick={() => setFitPreference(ft)}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: `1.5px solid ${fitPreference === ft ? '#111827' : '#e5e7eb'}`,
+                    background: fitPreference === ft ? '#111827' : '#fff',
+                    color: fitPreference === ft ? '#fff' : '#374151',
+                  }}>
+                  {ft}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button type="submit" disabled={calculating} className="btn-orange" style={{ padding: '11px 16px', borderRadius: 10, fontSize: 13.5, fontWeight: 700 }}>
+            {calculating ? 'Calculating...' : 'Calculate Recommended Size'}
+          </button>
+
+          {result && (
+            <div style={{ background: '#faf9f6', border: '1px solid #e6d7bd', borderRadius: 12, padding: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <div>
+                  <span style={{ fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.12em', color: '#8c6d46' }}>Recommended Size</span>
+                  <div style={{ fontSize: 26, fontWeight: 900, color: '#111827', marginTop: 2 }}>{result.recommended_size}</div>
+                </div>
+                {result.is_available_now ? (
+                  <button type="button" onClick={applyRecommended}
+                    style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: '#111827', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <Check size={13} /> Select Size {result.recommended_size}
+                  </button>
+                ) : (
+                  <span style={{ fontSize: 11.5, fontWeight: 600, color: '#b91c1c' }}>Currently out of stock</span>
+                )}
+              </div>
+              <p style={{ fontSize: 12, color: '#374151', lineHeight: 1.5, marginTop: 8, marginBottom: 6 }}>{result.explanation}</p>
+              <p style={{ fontSize: 11, color: '#6b7280', lineHeight: 1.45, margin: 0, borderTop: '1px solid #ece6db', paddingTop: 6 }}>
+                {result.disclaimer}
+              </p>
+            </div>
+          )}
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ─── Related Products ──────────────────────────────────────────────────────────
+function RelatedProducts({ categoryId, categoryName, currentProductId, gender }) {
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const scrollRef = useRef(null);
+
+  useEffect(() => {
+    if (!categoryId) { setLoading(false); return; }
+    const params = new URLSearchParams({ limit: 10 });
+    if (categoryName) params.set('category', categoryName.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''));
+    if (gender) params.set('gender', gender);
+    api.get(`/products?${params}`)
+      .then(r => {
+        const filtered = (r.data.products || []).filter(p => p.id !== parseInt(currentProductId));
+        setProducts(filtered.slice(0, 10));
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [categoryId, currentProductId, gender]);
+
+  const scroll = (dir) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * 280, behavior: 'smooth' });
+  };
+
+  if (!loading && !products.length) return null;
+
+  return (
+    <section style={{ padding: '64px 0 0', borderTop: '1px solid #f3f4f6', marginTop: 64 }}>
+      {/* Header */}
+      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 32, gap: 12 }}>
+        <div>
+          <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.22em', textTransform: 'uppercase', color: '#c9a96e', marginBottom: 8 }}>
+            You may also like
+          </p>
+          <h2 style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 'clamp(22px, 3vw, 34px)', fontWeight: 600, color: '#1a1a18', letterSpacing: '-0.01em' }}>
+            {categoryName ? `More in ${categoryName}` : 'Similar Products'}
+          </h2>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Link
+            to={categoryName
+              ? `/shop?category=${categoryName.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '')}${gender ? `&gender=${gender}` : ''}`
+              : '/shop'}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 500, letterSpacing: '0.14em', textTransform: 'uppercase', color: '#1a1a18', textDecoration: 'none', borderBottom: '1px solid #1a1a18', paddingBottom: 2, whiteSpace: 'nowrap', transition: 'color 0.2s' }}
+            onMouseEnter={e => { e.currentTarget.style.color = '#c9a96e'; e.currentTarget.style.borderBottomColor = '#c9a96e'; }}
+            onMouseLeave={e => { e.currentTarget.style.color = '#1a1a18'; e.currentTarget.style.borderBottomColor = '#1a1a18'; }}>
+            View All <ArrowRight size={12} />
+          </Link>
+          <button onClick={() => scroll(-1)} style={{ width: 36, height: 36, borderRadius: '50%', border: '1.5px solid #e5e7eb', background: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#374151', transition: 'all 0.2s' }}
+            onMouseEnter={e => { e.currentTarget.style.background = '#1a1a18'; e.currentTarget.style.color = '#fff'; e.currentTarget.style.borderColor = '#1a1a18'; }}
+            onMouseLeave={e => { e.currentTarget.style.background = '#fff'; e.currentTarget.style.color = '#374151'; e.currentTarget.style.borderColor = '#e5e7eb'; }}>
+            <ChevronLeft size={16} />
+          </button>
+          <button onClick={() => scroll(1)} style={{ width: 36, height: 36, borderRadius: '50%', border: '1.5px solid #e5e7eb', background: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#374151', transition: 'all 0.2s' }}
+            onMouseEnter={e => { e.currentTarget.style.background = '#1a1a18'; e.currentTarget.style.color = '#fff'; e.currentTarget.style.borderColor = '#1a1a18'; }}
+            onMouseLeave={e => { e.currentTarget.style.background = '#fff'; e.currentTarget.style.color = '#374151'; e.currentTarget.style.borderColor = '#e5e7eb'; }}>
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      </div>
+
+      {/* Horizontal scroll row */}
+      <div
+        ref={scrollRef}
+        style={{
+          display: 'flex', gap: 16,
+          overflowX: 'auto', paddingBottom: 8,
+          scrollbarWidth: 'none', msOverflowStyle: 'none',
+        }}>
+        {loading
+          ? Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="skeleton" style={{ flexShrink: 0, width: 220, aspectRatio: '3/4', borderRadius: 12 }} />
+            ))
+          : products.map(p => (
+              <div key={p.id} style={{ flexShrink: 0, width: 'clamp(150px, 40vw, 220px)' }}>
+                <ProductCard product={p} />
+              </div>
+            ))
+        }
+      </div>
+    </section>
+  );
+}
 
 export default function ProductDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const { config } = useTenant();
-  const { addToCart, wishlistIds, toggleWishlist } = useStore();
-
+  const { user, fetchCart, employeePrivilege } = useAuth();
   const [product, setProduct] = useState(null);
-  const [related, setRelated] = useState([]);
-  const [recent, setRecent] = useState([]);
-  const [selectedImage, setSelectedImage] = useState('');
-  const [selectedVariant, setSelectedVariant] = useState(null);
-  const [qty, setQty] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [activeInfoTab, setActiveInfoTab] = useState('description');
-  const [openFaq, setOpenFaq] = useState(0);
-  const [quickViewId, setQuickViewId] = useState(null);
-  const [reviewForm, setReviewForm] = useState({ rating: 5, comment: '' });
-  const [submittingReview, setSubmittingReview] = useState(false);
+  const [selectedVariant, setSelectedVariant] = useState(null);
+  const [quantity, setQuantity] = useState(1);
+  const [activeImg, setActiveImg] = useState(0);
+  const [wishlisted, setWishlisted] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
+  const [findSizeOpen, setFindSizeOpen] = useState(false);
+  const [recData, setRecData] = useState(null);
+  const [recLoading, setRecLoading] = useState(true);
+  const [selectedColour, setSelectedColour] = useState('');
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    CatalogService.getProduct(id)
-      .then((data) => {
-        if (!active) return;
-        setProduct(data);
-        recordRecentlyViewed(data);
-        setRecent(getRecentlyViewed().filter((p) => Number(p.id) !== Number(data.id)).slice(0, 6));
-        setSelectedImage(data.images?.[0]?.image_url || data.primary_image || '');
-        const firstAvailable = (data.variants || []).find((v) => v.is_available !== false && Number(v.stock) > 0) || data.variants?.[0] || null;
-        setSelectedVariant(firstAvailable);
-        if (data.category_slug) {
-          CatalogService.getProducts({ category: data.category_slug, limit: 7 })
-            .then((r) => {
-              if (active) setRelated((r.products || []).filter((p) => p.id !== data.id).slice(0, 6));
-            })
-            .catch(() => {});
+  const loadRecommendations = (resolvedNumericId) => {
+    const targetId = resolvedNumericId || id;
+    setRecLoading(true);
+    const sid = getGuestSessionId();
+    api.get(`/recommendations/product/${targetId}`, { headers: { 'X-Session-Id': sid } })
+      .then(r => setRecData(r.data))
+      .catch(() => setRecData(null))
+      .finally(() => setRecLoading(false));
+  };
+
+  const loadProduct = () => {
+    api.get(`/products/${id}`)
+      .then(r => {
+        const prod = r.data;
+        setProduct(prod);
+        const cols = prod.colours || [];
+        const vars = prod.variants || [];
+        const urlCol = new URLSearchParams(window.location.search).get('colour') || new URLSearchParams(window.location.search).get('color') || '';
+        const matchedCol = urlCol ? cols.find(c => c.color_name?.toLowerCase() === urlCol.toLowerCase()) : null;
+        const firstInStockCol = cols.find(c => c.is_default && c.in_stock) || cols.find(c => c.in_stock) || cols.find(c => c.is_default) || cols[0];
+        const initialColour = matchedCol?.color_name || firstInStockCol?.color_name || prod.colour_attributes?.primary_colour || prod.available_colours?.[0]?.name || '';
+        setSelectedColour(initialColour);
+
+        if (vars.length) {
+          const colVars = cols.length && initialColour
+            ? vars.filter(v => String(v.color || '').trim().toLowerCase() === initialColour.trim().toLowerCase())
+            : vars;
+          const poolVars = colVars.length ? colVars : (cols.length <= 1 ? vars : []);
+          const firstAvail = poolVars.find(v => v.is_available !== false && Number(v.stock) > 0);
+          setSelectedVariant(firstAvail || poolVars[0] || null);
+        }
+        if (prod?.title) {
+          document.title = `${prod.title}${prod.product_code ? ` (${prod.product_code})` : ''} | Shiv Novelty NX`;
+        }
+        if (prod?.id) {
+          loadRecommendations(prod.id);
+          trackFashionEvent({ event_type: 'product_view', product_id: Number(prod.id) });
         }
       })
-      .catch(() => { if (active) setProduct(null); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+      .catch(() => navigate('/shop'))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    setLoading(true);
+    setActiveImg(0);
+    loadProduct();
   }, [id]);
 
-  if (loading) {
-    return (
-      <div className="snnx-container py-12 grid grid-cols-1 lg:grid-cols-2 gap-10 animate-pulse">
-        <div className="aspect-square rounded-xl bg-[#F2F0F5]" />
-        <div className="space-y-4 py-4">
-          <div className="h-4 w-28 bg-[#EDEAF2] rounded" />
-          <div className="h-8 w-3/4 bg-[#EDEAF2] rounded" />
-          <div className="h-14 w-full bg-[#EDEAF2] rounded-lg" />
-          <div className="h-12 w-2/3 bg-[#EDEAF2] rounded-lg" />
-        </div>
-      </div>
-    );
-  }
-
-  if (!product) {
-    return (
-      <div className="snnx-container py-20 text-center">
-        <h1 className="text-2xl font-extrabold text-[#141218]">Product Not Found</h1>
-        <p className="text-sm text-[#665F73] mt-2">This product may be unavailable or removed.</p>
-        <Link to="/shop" className="snnx-btn-primary mt-5">Back to Shop</Link>
-      </div>
-    );
-  }
-
-  const images = product.images?.length ? product.images : [{ id: 0, image_url: '/images/promo-essentials.png' }];
-  const variants = product.variants || [];
-  const isWishlisted = wishlistIds.has(Number(product.id));
-  const mrp = Number(selectedVariant?.mrp || product.mrp || product.price || 0);
-  const disc = Number(selectedVariant?.discount_percent ?? product.discount_percent ?? 0);
-  const finalPrice = selectedVariant?.selling_price
+  const variantExtraPrice = Math.round(Number(selectedVariant?.extra_price || 0));
+  const baseDiscountedPrice = product?.discount_percent > 0
+    ? Math.round(product.price * (1 - product.discount_percent / 100))
+    : null;
+  const activeMrp = Number(selectedVariant?.mrp || product?.mrp || product?.price || 0);
+  const activeSell = selectedVariant?.selling_price != null && Number(selectedVariant.selling_price) > 0
     ? Number(selectedVariant.selling_price)
-    : disc > 0 ? Math.round(mrp * (1 - disc / 100)) : getFinalPrice(product);
-  const stockCount = selectedVariant ? Number(selectedVariant.stock || 0) : 10;
+    : (baseDiscountedPrice !== null ? baseDiscountedPrice + variantExtraPrice : Number(product?.price || 0) + variantExtraPrice);
+  const discountedPrice = activeMrp > activeSell ? activeSell : null;
 
-  const customAttrs = product.custom_attributes && typeof product.custom_attributes === 'object'
-    ? Object.entries(product.custom_attributes).filter(([, v]) => v) : [];
-  const specs = product.specifications && typeof product.specifications === 'object'
-    ? Object.entries(product.specifications).filter(([, v]) => v) : [];
-  const specRows = Array.from(new Map([...customAttrs, ...specs].map(([k, v]) => [k, v])).entries());
-
-  const handleAdd = async (buyNow = false) => {
-    if (!user) {
-      toast.error('Please sign in first');
-      navigate('/login');
+  const handleSelectColour = (colName) => {
+    const targetLower = String(colName || '').trim().toLowerCase();
+    setSelectedColour(colName);
+    setActiveImg(0);
+    setQuantity(1);
+    const allVars = product?.variants || [];
+    const colVars = allVars.filter(
+      v => String(v.color || '').trim().toLowerCase() === targetLower
+    );
+    const pool = colVars.length ? colVars : ((product?.colours || []).length <= 1 ? allVars : []);
+    if (!pool.length) {
+      setSelectedVariant(null);
       return;
     }
-    const vid = selectedVariant?.id;
-    if (!vid) {
-      toast.error('No purchasable option is currently configured for this item');
+    const prevSize = selectedVariant?.size ? String(selectedVariant.size).trim().toUpperCase() : '';
+    const sameSizeInStock = prevSize
+      ? pool.find(v => String(v.size).trim().toUpperCase() === prevSize && v.is_available !== false && Number(v.stock) > 0)
+      : null;
+    if (sameSizeInStock) {
+      setSelectedVariant(sameSizeInStock);
       return;
     }
-    const ok = await addToCart({
-      product_id: product.id,
-      variant_id: vid,
-      quantity: qty,
-      selected_colour: selectedVariant?.color || null,
-    });
-    if (ok && buyNow) navigate('/checkout');
+    const firstAvail = pool.find(v => v.is_available !== false && Number(v.stock) > 0);
+    const sameSizeAny = prevSize ? pool.find(v => String(v.size).trim().toUpperCase() === prevSize) : null;
+    setSelectedVariant(firstAvail || sameSizeAny || pool[0] || null);
   };
 
-  const handleReviewSubmit = async (e) => {
-    e.preventDefault();
-    if (!user) return toast.error('Sign in to post a review');
-    setSubmittingReview(true);
+  const handleSelectSizeOrSwitchColour = (sizeStr, currentColourVar, fallbackOtherVar) => {
+    if (currentColourVar && currentColourVar.is_available !== false && Number(currentColourVar.stock) > 0) {
+      setSelectedVariant(currentColourVar);
+      setQuantity(1);
+      return;
+    }
+    if (fallbackOtherVar && fallbackOtherVar.color) {
+      setSelectedColour(fallbackOtherVar.color);
+      setActiveImg(0);
+      setSelectedVariant(fallbackOtherVar);
+      setQuantity(1);
+      toast.success(`Switched to ${fallbackOtherVar.color} (${sizeStr} in stock)`, { duration: 2200 });
+    }
+  };
+
+  const handleAddToCart = async () => {
+    if (!user) return toast.error('Please login to add to cart');
+    if (!selectedVariant) return toast.error('Please select an available size');
+    if (selectedVariant.is_available === false) return toast.error('Selected size is currently unavailable');
+    if (selectedVariant.stock < 1) return toast.error('Out of stock');
+    setAdding(true);
     try {
-      const fd = new FormData();
-      fd.append('rating', String(reviewForm.rating));
-      fd.append('comment', reviewForm.comment);
-      await CatalogService.addReview(product.id, fd);
-      toast.success('Thank you for your review!');
-      const updated = await CatalogService.getProduct(id);
-      setProduct(updated);
-      setReviewForm({ rating: 5, comment: '' });
+      await api.post('/cart', {
+        product_id: product.id,
+        variant_id: selectedVariant.id,
+        quantity,
+        selected_colour: selectedVariant.color || selectedColour || undefined,
+      });
+      await fetchCart();
+      trackFashionEvent({ event_type: 'cart_add', product_id: product.id });
+      toast.success('Added to cart!');
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not submit review');
-    } finally {
-      setSubmittingReview(false);
-    }
+      toast.error(err.response?.data?.message || 'Failed to add to cart');
+    } finally { setAdding(false); }
   };
+
+  const handleBuyNow = async () => {
+    if (!user) return toast.error('Please login to continue');
+    if (!selectedVariant || selectedVariant.is_available === false || selectedVariant.stock < 1) {
+      return toast.error('Please select an in-stock colour and size');
+    }
+    await handleAddToCart();
+    navigate('/cart');
+  };
+
+  const handleWishlist = async () => {
+    if (!user) return toast.error('Please login');
+    try {
+      const res = await api.post('/users/wishlist', { product_id: product.id });
+      setWishlisted(res.data.wishlisted);
+      if (res.data.wishlisted) trackFashionEvent({ event_type: 'wishlist_add', product_id: product.id });
+      toast.success(res.data.wishlisted ? 'Added to wishlist' : 'Removed from wishlist');
+    } catch { toast.error('Failed'); }
+  };
+
+  if (loading) return (
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fff' }}>
+      <div className="spinner" />
+    </div>
+  );
+
+  if (!product) return null;
+
+  const allImages = product.images || [];
+  const colorFilteredImages = selectedColour
+    ? allImages.filter(img => img.color_name && img.color_name.trim().toLowerCase() === selectedColour.trim().toLowerCase())
+    : [];
+  const images = colorFilteredImages.length
+    ? colorFilteredImages
+    : (allImages.length ? allImages : [{ image_url: 'https://placehold.co/600x700/f5f5f5/999?text=No+Image' }]);
+
+  const hasMultiColours = (product.colours || []).length > 0;
+  const allVariants = product.variants || [];
+  const displayedVariants = hasMultiColours && selectedColour
+    ? (() => {
+        const matches = allVariants.filter(
+          v => String(v.color || '').trim().toLowerCase() === selectedColour.trim().toLowerCase()
+        );
+        return matches.length ? matches : ((product.colours || []).length <= 1 ? allVariants : []);
+      })()
+    : allVariants;
+
+  // Build ordered union of all sizes across every colour so out-of-stock/other-colour sizes stay transparent
+  const sizeRowsForSelector = (() => {
+    if (!hasMultiColours) {
+      return displayedVariants.map(v => ({
+        size: v.size,
+        currentVar: v,
+        otherAvailVars: [],
+        totalColoursAvail: (v.is_available !== false && Number(v.stock) > 0) ? 1 : 0,
+      }));
+    }
+    const orderedSizes = [];
+    const seenSz = new Set();
+    const sourceOrder = Array.isArray(product.size_summary) && product.size_summary.length
+      ? product.size_summary.map(s => s.size)
+      : allVariants.map(v => v.size);
+    for (const rawSz of sourceOrder) {
+      const k = String(rawSz || '').trim().toUpperCase();
+      if (!k || seenSz.has(k)) continue;
+      seenSz.add(k);
+      orderedSizes.push(rawSz);
+    }
+    return orderedSizes.map(sz => {
+      const szUpper = String(sz).trim().toUpperCase();
+      const currentVar = displayedVariants.find(v => String(v.size || '').trim().toUpperCase() === szUpper) || null;
+      const allForSize = allVariants.filter(v => String(v.size || '').trim().toUpperCase() === szUpper);
+      const allAvailForSize = allForSize.filter(v => v.is_available !== false && Number(v.stock) > 0);
+      const otherAvailVars = allAvailForSize.filter(
+        v => String(v.color || '').trim().toLowerCase() !== String(selectedColour || '').trim().toLowerCase()
+      );
+      return {
+        size: sz,
+        currentVar,
+        otherAvailVars,
+        totalColoursAvail: allAvailForSize.length,
+      };
+    });
+  })();
 
   return (
-    <main className="snnx-container py-6 md:py-8">
-      <SeoHead
-        title={product.seo_meta?.title || product.title}
-        description={product.seo_meta?.description || product.description?.slice(0, 155) || product.title}
-        canonicalPath={`/product/${product.product_code || product.id}`}
-        structuredData={{
-          '@context': 'https://schema.org',
-          '@type': 'Product',
-          name: product.title,
-          image: images.map((i) => resolveImageUrl(i.image_url)),
-          description: product.description,
-          sku: product.sku || product.product_code,
-          offers: {
-            '@type': 'Offer',
-            priceCurrency: 'INR',
-            price: finalPrice,
-            availability: stockCount > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-          },
-        }}
-      />
+    <div style={{ minHeight: '100vh', background: '#fff' }}>
+      <div className="wrap" style={{ paddingTop: 'clamp(16px, 3vw, 32px)', paddingBottom: 'clamp(32px, 5vw, 64px)' }}>
 
-      <Breadcrumbs
-        items={[
-          ...(product.category_slug ? [{ label: product.category_name, to: `/shop?category=${product.category_slug}` }] : [{ label: 'Shop', to: '/shop' }]),
-          { label: product.title },
-        ]}
-      />
+        {/* Breadcrumb */}
+        <nav style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#9ca3af', marginBottom: 28 }}>
+          <button onClick={() => navigate('/shop')}
+            style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af', fontSize: 12, fontWeight: 500, padding: 0 }}>
+            <ArrowLeft size={13} /> Shop
+          </button>
+          <span>/</span>
+          {product.category_name && <><span>{product.category_name}</span><span>/</span></>}
+          <span style={{ color: '#374151', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 200 }}>{product.title}</span>
+        </nav>
 
-      {/* Two-Column Desktop Gallery & Purchase Panel */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] gap-8 xl:gap-14 items-start">
-        {/* Gallery */}
-        <div className="flex flex-col-reverse sm:flex-row gap-3 lg:sticky lg:top-[128px]">
-          {images.length > 1 && (
-            <div className="flex sm:flex-col gap-2.5 overflow-x-auto sm:overflow-y-auto no-scrollbar sm:w-20 shrink-0">
-              {images.map((img) => (
-                <button
-                  key={img.id || img.image_url}
-                  onClick={() => setSelectedImage(img.image_url)}
-                  className={`w-16 h-16 sm:w-20 sm:h-20 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition-colors ${
-                    selectedImage === img.image_url ? 'border-[#2D0A4E]' : 'border-[#E8E4EE] hover:border-[#A59EB0]'
-                  }`}
-                >
-                  <img src={resolveImageUrl(img.image_url)} alt="" className="w-full h-full object-cover" />
-                </button>
-              ))}
-            </div>
-          )}
+        {/* Main grid */}
+        <div className="product-grid">
 
-          <div className="relative flex-1 aspect-square rounded-xl border border-[#E8E4EE] bg-[#F7F6F9] overflow-hidden group">
-            <img
-              src={resolveImageUrl(selectedImage || images[0]?.image_url)}
-              alt={product.title}
-              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
-            />
-            {disc > 0 && (
-              <span className="absolute top-3.5 left-3.5 bg-[#7A1442] text-white text-xs font-bold px-2.5 py-1 rounded-md">
-                {Math.round(disc)}% OFF
-              </span>
-            )}
-            <span className="hidden sm:inline-flex items-center gap-1 absolute bottom-3 right-3 bg-white/90 text-[#3D3747] text-[10px] font-semibold px-2.5 py-1 rounded-md border border-[#E8E4EE]">
-              <ZoomIn className="w-3 h-3" /> Hover to zoom
-            </span>
-          </div>
-        </div>
-
-        {/* Purchase Panel */}
-        <div className="space-y-5">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap mb-2">
-              {product.category_name && (
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#2D0A4E] bg-[#EFE9F6] px-2.5 py-0.5 rounded-md">
-                  {product.category_name}
-                </span>
-              )}
-              {product.product_type && product.product_type !== 'individual' && (
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#7A1442] bg-[#FBF1F5] px-2.5 py-0.5 rounded-md">
-                  {product.product_type}
-                </span>
-              )}
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#141218] leading-[1.2] tracking-[-0.02em]">
-              {product.title}
-            </h1>
-            {product.manufacturer && (
-              <p className="text-xs text-[#665F73] mt-1">Brand: <strong className="text-[#141218]">{product.manufacturer}</strong></p>
-            )}
-            <div className="flex items-center gap-3 mt-3 flex-wrap">
-              <span className="inline-flex items-center gap-1 bg-[#2D0A4E] text-white text-xs font-bold px-2.5 py-0.5 rounded-md tabular-nums">
-                {product.avg_rating ? Number(product.avg_rating).toFixed(1) : '4.5'}
-                <Star className="w-3 h-3 fill-amber-300 text-amber-300" />
-              </span>
-              <span className="text-xs font-medium text-[#665F73]">{product.review_count || 0} Customer Reviews</span>
-              {product.product_code && (
-                <span className="text-xs text-[#8F879C]">SKU: {product.sku || product.product_code}</span>
-              )}
-            </div>
-          </div>
-
-          {/* Pricing Block */}
-          <div className="p-4 sm:p-5 rounded-xl bg-[#F8F5FC] border border-[#E8E4EE]">
-            <div className="flex items-baseline gap-3 flex-wrap">
-              <span className="text-3xl sm:text-4xl font-extrabold text-[#141218] tabular-nums">{formatINR(finalPrice)}</span>
-              {disc > 0 && mrp > finalPrice && (
+          {/* Images */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ position: 'relative', background: '#f9fafb', borderRadius: 16, overflow: 'hidden', aspectRatio: '4/5' }}>
+              <img
+                src={images[activeImg]?.image_url}
+                alt={`${product.title}${product.category_name ? ` - ${product.category_name}` : ''} | Shiv Novelty NX${activeImg > 0 ? ` (Photo ${activeImg + 1})` : ''}`}
+                title={`${product.title} — Shiv Novelty NX`}
+                decoding="async"
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', transition: 'opacity 0.3s' }}
+              />
+              {images.length > 1 && (
                 <>
-                  <span className="text-base text-[#8F879C] line-through tabular-nums">MRP {formatINR(mrp)}</span>
-                  <span className="text-xs font-extrabold text-[#7A1442] bg-[#FBF1F5] border border-[#F2CFD9] px-2.5 py-0.5 rounded-md">
-                    Save {formatINR(mrp - finalPrice)} ({Math.round(disc)}%)
-                  </span>
+                  <button onClick={() => setActiveImg(i => (i - 1 + images.length) % images.length)}
+                    style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', width: 36, height: 36, borderRadius: '50%', background: 'rgba(255,255,255,0.9)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 8px rgba(0,0,0,0.12)' }}>
+                    <ChevronLeft size={18} />
+                  </button>
+                  <button onClick={() => setActiveImg(i => (i + 1) % images.length)}
+                    style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', width: 36, height: 36, borderRadius: '50%', background: 'rgba(255,255,255,0.9)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 8px rgba(0,0,0,0.12)' }}>
+                    <ChevronRight size={18} />
+                  </button>
                 </>
               )}
-            </div>
-            <p className="text-xs text-[#665F73] mt-1.5">
-              Final listed price · Free shipping on orders above ₹{config.freeShippingThreshold}
-            </p>
-          </div>
-
-          {/* Flexible Variant Selector */}
-          {variants.length > 0 && (
-            <div>
-              <p className="text-xs font-extrabold uppercase tracking-wider text-[#141218] mb-2.5">Select Option / Variant</p>
-              <div className="flex flex-wrap gap-2">
-                {variants.map((v) => {
-                  const label = v.variant_label || [v.color, v.size].filter(Boolean).join(' · ') || 'Standard';
-                  const active = selectedVariant?.id === v.id;
-                  const out = v.is_available === false || Number(v.stock || 0) <= 0;
-                  return (
-                    <button
-                      key={v.id}
-                      disabled={out}
-                      onClick={() => setSelectedVariant(v)}
-                      className={`px-4 py-2 rounded-lg border text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:line-through ${
-                        active
-                          ? 'bg-[#2D0A4E] border-[#2D0A4E] text-white shadow-sm'
-                          : 'bg-white border-[#D5CFE0] text-[#141218] hover:border-[#2D0A4E]'
-                      }`}
-                    >
-                      {v.color_hex && (
-                        <span className="inline-block w-2.5 h-2.5 rounded-full mr-1.5 border border-black/15 align-middle" style={{ backgroundColor: v.color_hex }} />
-                      )}
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className={`text-xs mt-2 font-bold ${stockCount > 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                {stockCount > 0 ? `✓ In Stock (${stockCount} available)` : 'Currently Out of Stock'}
-              </p>
-            </div>
-          )}
-
-          {/* Action Buttons */}
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <div className="inline-flex items-center border border-[#D5CFE0] rounded-lg h-12 bg-white">
-              <button onClick={() => setQty((q) => Math.max(1, q - 1))} className="w-10 h-full flex items-center justify-center cursor-pointer" aria-label="Decrease"><Minus className="w-4 h-4" /></button>
-              <span className="w-9 text-center text-sm font-bold tabular-nums">{qty}</span>
-              <button onClick={() => setQty((q) => Math.min(Math.max(1, stockCount), q + 1))} className="w-10 h-full flex items-center justify-center cursor-pointer" aria-label="Increase"><Plus className="w-4 h-4" /></button>
-            </div>
-
-            <button
-              onClick={() => handleAdd(false)}
-              disabled={stockCount <= 0 && variants.length > 0}
-              className="snnx-btn-primary flex-1 min-w-[160px] h-12 !text-sm"
-            >
-              <ShoppingBag className="w-4 h-4" /> Add to Cart
-            </button>
-
-            <button
-              onClick={() => handleAdd(true)}
-              disabled={stockCount <= 0 && variants.length > 0}
-              className="snnx-btn-outline h-12 !text-sm !px-6"
-            >
-              Buy Now
-            </button>
-
-            <button
-              onClick={() => toggleWishlist(product.id)}
-              aria-label="Toggle wishlist"
-              className={`w-12 h-12 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
-                isWishlisted ? 'border-rose-400 text-rose-600 bg-rose-50' : 'border-[#D5CFE0] text-[#3D3747] hover:border-rose-400'
-              }`}
-            >
-              <Heart className="w-4 h-4" fill={isWishlisted ? 'currentColor' : 'none'} />
-            </button>
-          </div>
-
-          {/* Trust Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-            {[
-              { Icon: Truck, label: 'Fast Dispatch' },
-              { Icon: Banknote, label: 'COD Available' },
-              { Icon: RotateCcw, label: '7-Day Returns' },
-              { Icon: ShieldCheck, label: 'Quality Checked' },
-            ].map(({ Icon, label }) => (
-              <div key={label} className="p-2.5 rounded-lg bg-[#F7F6F9] border border-[#E8E4EE] flex items-center gap-2 text-[11px] font-semibold text-[#141218]">
-                <Icon className="w-4 h-4 text-[#2D0A4E] shrink-0" />
-                <span className="truncate">{label}</span>
-              </div>
-            ))}
-          </div>
-
-          {/* Tabbed Details: Description / Specs / FAQ */}
-          <div className="border border-[#E8E4EE] rounded-xl overflow-hidden bg-white">
-            <div className="flex border-b border-[#E8E4EE] bg-[#FAF9FC]">
-              {[
-                { id: 'description', label: 'Description' },
-                { id: 'specs', label: `Specifications (${specRows.length})` },
-                { id: 'faq', label: 'Shipping & FAQ' },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => setActiveInfoTab(t.id)}
-                  className={`flex-1 py-3 px-3 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
-                    activeInfoTab === t.id ? 'border-[#2D0A4E] text-[#2D0A4E] bg-white' : 'border-transparent text-[#665F73] hover:text-[#141218]'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="p-5">
-              {activeInfoTab === 'description' && (
-                <p className="text-sm text-[#3D3747] leading-relaxed whitespace-pre-line">
-                  {product.description || 'Thoughtfully sourced everyday quality from ' + config.shortName + '.'}
-                </p>
+              {product.discount_percent > 0 && (
+                <span style={{ position: 'absolute', top: 14, left: 14, background: '#c9a96e', color: '#fff', fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 6 }}>
+                  -{product.discount_percent}% OFF
+                </span>
               )}
-
-              {activeInfoTab === 'specs' && (
-                specRows.length > 0 ? (
-                  <div className="divide-y divide-[#F1EEF5]">
-                    {specRows.map(([k, v]) => (
-                      <div key={k} className="grid grid-cols-3 py-2 text-xs">
-                        <span className="font-semibold text-[#665F73] capitalize">{k.replace(/_/g, ' ')}</span>
-                        <span className="col-span-2 text-[#141218] font-medium">{String(v)}</span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-[#665F73]">Detailed specifications are listed in the product description.</p>
-                )
-              )}
-
-              {activeInfoTab === 'faq' && (
-                <div className="divide-y divide-[#F1EEF5]">
-                  {PDP_FAQS.map((f, i) => (
-                    <div key={f.q} className="py-2.5">
-                      <button onClick={() => setOpenFaq(openFaq === i ? -1 : i)} className="w-full flex items-center justify-between text-left text-xs font-bold text-[#141218] cursor-pointer">
-                        <span>{f.q}</span>
-                        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${openFaq === i ? 'rotate-180' : ''}`} />
-                      </button>
-                      {openFaq === i && <p className="text-xs text-[#5E5869] mt-1.5 leading-relaxed">{f.a}</p>}
-                    </div>
+              {images.length > 1 && (
+                <div style={{ position: 'absolute', bottom: 14, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 6 }}>
+                  {images.map((_, i) => (
+                    <button key={i} onClick={() => setActiveImg(i)}
+                      style={{ width: i === activeImg ? 20 : 6, height: 6, borderRadius: 3, background: i === activeImg ? '#c9a96e' : 'rgba(255,255,255,0.6)', border: 'none', cursor: 'pointer', padding: 0, transition: 'all 0.25s' }} />
                   ))}
                 </div>
               )}
             </div>
+            {images.length > 1 && (
+              <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
+                {images.map((img, i) => (
+                  <button key={i} onClick={() => setActiveImg(i)}
+                    style={{ flexShrink: 0, width: 64, height: 76, borderRadius: 10, overflow: 'hidden', border: `2px solid ${activeImg === i ? '#c9a96e' : 'transparent'}`, cursor: 'pointer', padding: 0, background: 'none', transition: 'border-color 0.2s' }}>
+                    <img src={img.image_url} alt={`${product.title} view ${i + 1} | Shiv Novelty NX`} title={`${product.title} - View ${i + 1}`} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Product Info */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                {product.category_name ? (
+                  <p style={{ fontSize: 11, fontWeight: 700, color: '#c9a96e', textTransform: 'uppercase', letterSpacing: '0.1em', margin: 0 }}>{product.category_name}</p>
+                ) : <span />}
+                {product.product_code && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(product.product_code).then(() => toast.success(`Copied Product ID: ${product.product_code}`)).catch(() => {});
+                    }}
+                    title="Click to copy Unique Product ID"
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 5,
+                      padding: '3px 9px', borderRadius: 6,
+                      background: '#faf9f6', border: '1px solid #e6e0d8',
+                      fontSize: 11, fontWeight: 700, fontFamily: 'monospace', color: '#4b5563', cursor: 'pointer',
+                    }}
+                  >
+                    ID: {product.product_code}
+                  </button>
+                )}
+              </div>
+              <h1 className="font-display" style={{ fontSize: 'clamp(22px, 3vw, 30px)', fontWeight: 900, color: '#111827', lineHeight: 1.2, marginBottom: 12 }}>{product.title}</h1>
+              {product.avg_rating > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+                  <div style={{ display: 'flex', gap: 2 }}>
+                    {[1,2,3,4,5].map(i => (
+                      <Star key={i} size={14} style={{ color: i <= Math.round(product.avg_rating) ? '#facc15' : '#e5e7eb', fill: i <= Math.round(product.avg_rating) ? '#facc15' : '#e5e7eb' }} />
+                    ))}
+                  </div>
+                  <span style={{ fontSize: 13, color: '#6b7280' }}>{product.avg_rating} &middot; {product.review_count} reviews</span>
+                </div>
+              )}
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 30, fontWeight: 900, color: '#111827' }}>
+                  ₹{activeSell.toLocaleString('en-IN')}
+                </span>
+                {discountedPrice !== null && (
+                  <>
+                    <span style={{ fontSize: 18, color: '#9ca3af', textDecoration: 'line-through', fontWeight: 400 }}>
+                      ₹{activeMrp.toLocaleString('en-IN')}
+                    </span>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: '#16a34a', background: '#f0fdf4', padding: '3px 8px', borderRadius: 20 }}>
+                      Save ₹{(activeMrp - activeSell).toLocaleString('en-IN')}
+                    </span>
+                  </>
+                )}
+              </div>
+              {employeePrivilege?.eligible && (() => {
+                const empPct = Number(employeePrivilege.discount_percent ?? 20);
+                const empSpecial = Math.round(Number(activeSell || 0) * (1 - empPct / 100));
+                const empSave = Math.max(0, Number(activeSell || 0) - empSpecial);
+                return Number(activeSell) > 0 ? (
+                  <div style={{
+                    marginTop: 10, padding: '10px 14px', borderRadius: 12,
+                    background: 'linear-gradient(135deg, #112239 0%, #1d3557 100%)',
+                    color: '#fff', border: '1px solid rgba(201,169,110,0.45)',
+                    display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+                  }}>
+                    <div>
+                      <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#E6D5BE' }}>
+                        Your Exclusive Employee Benefit ({empPct}% OFF)
+                      </div>
+                      <div style={{ fontSize: 18, fontWeight: 900, marginTop: 2 }}>
+                        Employee Price: ₹{empSpecial.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 10px', borderRadius: 99, background: 'rgba(34,197,94,0.2)', color: '#86efac', border: '1px solid rgba(134,239,172,0.4)' }}>
+                      You Save ₹{empSave.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                ) : null;
+              })()}
+            </div>
+
+            {product.colour_attributes && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: '10px 12px', background: '#faf9f6', border: '1px solid #ece7df', borderRadius: 10 }}>
+                <span style={{ width: 16, height: 16, borderRadius: '50%', background: selectedVariant?.color_hex || (product.colours || []).find(c => c.color_name?.toLowerCase() === selectedColour?.toLowerCase())?.color_hex || product.colour_attributes.hex_colour || '#18181B', border: '1px solid rgba(0,0,0,0.18)', flexShrink: 0 }} />
+                <span style={{ fontSize: 12, fontWeight: 600, color: '#1a1a18' }}>{selectedColour || product.colour_attributes.primary_colour}</span>
+                {product.colour_attributes.pattern && <span style={{ fontSize: 11, color: '#6b665e', background: '#fff', border: '1px solid #e6e0d8', padding: '2px 8px', borderRadius: 6 }}>{product.colour_attributes.pattern}</span>}
+                {product.colour_attributes.fabric && <span style={{ fontSize: 11, color: '#6b665e', background: '#fff', border: '1px solid #e6e0d8', padding: '2px 8px', borderRadius: 6 }}>{product.colour_attributes.fabric}</span>}
+                {product.colour_attributes.style && <span style={{ fontSize: 11, color: '#8c6d46', background: '#fff', border: '1px solid #e6e0d8', padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>{product.colour_attributes.style}</span>}
+              </div>
+            )}
+
+            {/* Interactive Colour Swatch Selector */}
+            {(product.colours || []).length > 0 && (
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                  <p style={{ fontSize: 13, fontWeight: 700, color: '#111827', textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0 }}>
+                    Colour: <span style={{ color: '#8c6d46', fontWeight: 600, textTransform: 'none' }}>{selectedColour}</span>
+                  </p>
+                  <span style={{ fontSize: 11.5, color: '#6b7280' }}>{product.colours.length} colour{product.colours.length > 1 ? 's' : ''} available</span>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                  {product.colours.map((col) => {
+                    const isSelected = String(col.color_name || '').trim().toLowerCase() === String(selectedColour || '').trim().toLowerCase();
+                    const noStock = !col.in_stock;
+                    const activeSizeUpper = selectedVariant?.size ? String(selectedVariant.size).trim().toUpperCase() : '';
+                    const sizeMatchInCol = activeSizeUpper
+                      ? (col.variants || []).find(v => String(v.size || '').trim().toUpperCase() === activeSizeUpper)
+                      : null;
+                    const sizeAvailInCol = sizeMatchInCol ? (sizeMatchInCol.is_available !== false && Number(sizeMatchInCol.stock) > 0) : null;
+                    return (
+                      <button
+                        key={col.id || col.color_name}
+                        type="button"
+                        onClick={() => handleSelectColour(col.color_name)}
+                        title={
+                          noStock
+                            ? `${col.color_name} (Out of Stock)`
+                            : activeSizeUpper
+                              ? (sizeAvailInCol
+                                  ? `${col.color_name} — ${sizeMatchInCol.stock} left in ${activeSizeUpper}`
+                                  : `${col.color_name} — Out in ${activeSizeUpper} (${col.total_stock} left in other sizes)`)
+                              : `${col.color_name} (${col.total_stock} left)`
+                        }
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: col.primary_image ? '4px 10px 4px 4px' : '7px 12px',
+                          borderRadius: 10,
+                          border: isSelected ? '2px solid #111827' : '1.5px solid #e5e7eb',
+                          background: isSelected ? '#faf9f6' : noStock ? '#f9fafb' : '#fff',
+                          cursor: 'pointer',
+                          opacity: noStock && !isSelected ? 0.55 : 1,
+                          transition: 'all 0.16s ease',
+                        }}
+                      >
+                        {col.primary_image ? (
+                          <img
+                            src={col.primary_image}
+                            alt={col.color_name}
+                            style={{ width: 28, height: 34, borderRadius: 6, objectFit: 'cover', border: '1px solid #e5e7eb' }}
+                          />
+                        ) : (
+                          <span style={{ width: 18, height: 18, borderRadius: '50%', background: col.color_hex || '#18181B', border: '1px solid rgba(0,0,0,0.2)' }} />
+                        )}
+                        <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.15 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: isSelected ? 700 : 500, color: '#111827', textDecoration: noStock ? 'line-through' : 'none' }}>
+                            <span style={{ width: 10, height: 10, borderRadius: '50%', background: col.color_hex || '#18181B', border: '1px solid rgba(0,0,0,0.18)', flexShrink: 0 }} />
+                            {col.color_name}
+                          </span>
+                          {noStock ? (
+                            <span style={{ fontSize: 9.5, fontWeight: 700, color: '#b91c1c', marginTop: 2 }}>Sold out</span>
+                          ) : activeSizeUpper && sizeAvailInCol === false && !isSelected ? (
+                            <span style={{ fontSize: 9.5, fontWeight: 600, color: '#9ca3af', marginTop: 2 }}>No {activeSizeUpper}</span>
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div style={{ height: 1, background: '#f3f4f6' }} />
+
+            {sizeRowsForSelector.length > 0 && (
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <p style={{ fontSize: 13, fontWeight: 700, color: '#111827', textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0 }}>
+                      {product.size_system === 'numerical_waist' ? 'Select Waist Size' : 'Select Size'}
+                    </p>
+                    {selectedVariant ? (
+                      <span style={{ fontSize: 11.5, color: (selectedVariant.is_available !== false && selectedVariant.stock > 0) ? '#15803d' : '#b91c1c', fontWeight: 600 }}>
+                        {selectedVariant.is_available === false ? 'Unavailable' : selectedVariant.stock > 0 ? `${selectedVariant.stock} in stock` : 'Out of stock'}
+                      </span>
+                    ) : hasMultiColours && selectedColour ? (
+                      <span style={{ fontSize: 11.5, color: '#b91c1c', fontWeight: 600 }}>Out of stock in {selectedColour}</span>
+                    ) : null}
+                    {hasMultiColours && selectedVariant && (() => {
+                      const activeRow = sizeRowsForSelector.find(r => String(r.size).toUpperCase() === String(selectedVariant.size).toUpperCase());
+                      if (!activeRow || product.colours.length <= 1) return null;
+                      return (
+                        <span style={{ fontSize: 11, color: '#6b7280', background: '#f3f4f6', padding: '2px 7px', borderRadius: 999 }}>
+                          {activeRow.totalColoursAvail}/{product.colours.length} colour{product.colours.length > 1 ? 's' : ''} in {selectedVariant.size}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                    <button type="button" onClick={() => setFindSizeOpen(true)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: '#111827', background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 6, cursor: 'pointer', padding: '4px 9px' }}>
+                      <Sparkles size={12} color="#c9a96e" /> Find Your Size
+                    </button>
+                    <button type="button" onClick={() => setSizeGuideOpen(true)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: '#c9a96e', background: 'none', border: 'none', cursor: 'pointer', padding: 0, textDecoration: 'underline', textUnderlineOffset: 3 }}>
+                      <Ruler size={13} /> Size Guide
+                    </button>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {sizeRowsForSelector.map(({ size, currentVar, otherAvailVars, totalColoursAvail }) => {
+                    const inSelectedColour = Boolean(currentVar && currentVar.is_available !== false && Number(currentVar.stock) > 0);
+                    const availInOtherColour = !inSelectedColour && otherAvailVars.length > 0;
+                    const totallyOutEverywhere = !inSelectedColour && !availInOtherColour;
+                    const isSelected = Boolean(currentVar && selectedVariant?.id === currentVar.id);
+                    const otherFirst = otherAvailVars[0] || null;
+                    return (
+                      <button
+                        key={currentVar?.id || `sz-${size}`}
+                        type="button"
+                        onClick={() => handleSelectSizeOrSwitchColour(size, currentVar, otherFirst)}
+                        disabled={totallyOutEverywhere}
+                        title={
+                          inSelectedColour
+                            ? `${size} — ${currentVar.stock} in stock (${selectedColour || 'Standard'})`
+                            : availInOtherColour
+                              ? `Out in ${selectedColour} — available in ${otherAvailVars.map(o => o.color).join(', ')}. Click to switch.`
+                              : `Out of stock in all colours`
+                        }
+                        style={{
+                          position: 'relative',
+                          minWidth: 54,
+                          height: 48,
+                          padding: '0 12px',
+                          borderRadius: 10,
+                          border: isSelected
+                            ? '2px solid #111827'
+                            : availInOtherColour
+                              ? '1.5px dashed #d97706'
+                              : totallyOutEverywhere
+                                ? '1.5px solid #f3f4f6'
+                                : '1.5px solid #e5e7eb',
+                          background: isSelected ? '#111827' : availInOtherColour ? '#fffbeb' : totallyOutEverywhere ? '#f9fafb' : '#fff',
+                          color: isSelected ? '#fff' : availInOtherColour ? '#92400e' : totallyOutEverywhere ? '#9ca3af' : '#374151',
+                          textDecoration: totallyOutEverywhere ? 'line-through' : 'none',
+                          fontSize: 13,
+                          fontWeight: 600,
+                          cursor: totallyOutEverywhere ? 'not-allowed' : 'pointer',
+                          transition: 'all 0.15s',
+                          display: 'inline-flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          lineHeight: 1.1,
+                        }}
+                      >
+                        <span>{size}</span>
+                        {availInOtherColour && (
+                          <span style={{ fontSize: 8.5, fontWeight: 700, color: '#b45309', marginTop: 2 }}>
+                            {otherAvailVars.length === 1 ? otherFirst.color : `${otherAvailVars.length} cols`}
+                          </span>
+                        )}
+                        {inSelectedColour && currentVar.stock < 5 && currentVar.stock > 0 && (
+                          <span style={{ position: 'absolute', top: -6, right: -6, width: 16, height: 16, background: '#c9a96e', color: '#fff', fontSize: 8, fontWeight: 700, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{currentVar.stock}</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <p style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginBottom: 10 }}>Quantity</p>
+              <div style={{ display: 'inline-flex', alignItems: 'center', border: '1.5px solid #e5e7eb', borderRadius: 10, overflow: 'hidden' }}>
+                <button onClick={() => setQuantity(q => Math.max(1, q - 1))} style={{ width: 42, height: 42, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'none', border: 'none', cursor: 'pointer', borderRight: '1px solid #e5e7eb', color: '#374151' }}><Minus size={15} /></button>
+                <span style={{ width: 48, textAlign: 'center', fontSize: 14, fontWeight: 600, color: '#111827' }}>{quantity}</span>
+                <button onClick={() => setQuantity(q => Math.min(selectedVariant?.stock || 10, q + 1))} style={{ width: 42, height: 42, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'none', border: 'none', cursor: 'pointer', borderLeft: '1px solid #e5e7eb', color: '#374151' }}><Plus size={15} /></button>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button onClick={handleAddToCart} disabled={adding || !selectedVariant || selectedVariant?.is_available === false || selectedVariant?.stock < 1} className="btn-outline"
+                style={{ flex: '1 1 120px', padding: '14px 12px', borderRadius: 12, fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: (adding || !selectedVariant || selectedVariant?.is_available === false || selectedVariant?.stock < 1) ? 0.4 : 1, minHeight: 48 }}>
+                <ShoppingCart size={16} /> {adding ? 'Adding...' : 'Add to Cart'}
+              </button>
+              <button onClick={handleBuyNow} disabled={!selectedVariant || selectedVariant?.is_available === false || selectedVariant?.stock < 1} className="btn-orange"
+                style={{ flex: '1 1 120px', padding: '14px 12px', borderRadius: 12, fontSize: 13, minHeight: 48, opacity: (!selectedVariant || selectedVariant?.is_available === false || selectedVariant?.stock < 1) ? 0.4 : 1 }}>
+                Buy Now
+              </button>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button onClick={handleWishlist}
+                  style={{ width: 48, height: 48, borderRadius: 12, border: `2px solid ${wishlisted ? '#fca5a5' : '#e5e7eb'}`, background: wishlisted ? '#fef2f2' : '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, transition: 'all 0.2s' }}>
+                  <Heart size={18} color={wishlisted ? '#ef4444' : '#9ca3af'} fill={wishlisted ? '#ef4444' : 'none'} />
+                </button>
+                <ShareProductButton product={product} />
+              </div>
+            </div>
+
+            {product.description && (
+              <div style={{ borderTop: '1px solid #f3f4f6', paddingTop: 18 }}>
+                <p style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginBottom: 8 }}>Description</p>
+                <p style={{ fontSize: 13, color: '#6b7280', lineHeight: 1.7 }}>{product.description}</p>
+              </div>
+            )}
+
+            {/* Seller Info Card — shown only when product has an external seller */}
+            {product.seller_brand && (
+              <div style={{ borderTop: '1px solid #f3f4f6', paddingTop: 18 }}>
+                <p style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 10 }}>Sold by</p>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', background: '#f8fafc', borderRadius: 12, border: '1px solid #e5e7eb' }}>
+                  {/* Logo / Avatar */}
+                  <div style={{ width: 44, height: 44, borderRadius: 10, background: '#1a1a18', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, overflow: 'hidden' }}>
+                    {product.seller_logo
+                      ? <img src={product.seller_logo} alt={product.seller_brand} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      : <span style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontWeight: 600, fontSize: 18, color: '#c9a96e', letterSpacing: '0.05em' }}>
+                          {(product.seller_brand || product.seller_name || 'S')[0].toUpperCase()}
+                        </span>
+                    }
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 14, color: '#111827', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {product.seller_brand}
+                    </div>
+                    {product.seller_total_products > 0 && (
+                      <div style={{ fontSize: 12, color: '#6b7280', marginTop: 1 }}>
+                        {product.seller_total_products} product{product.seller_total_products !== 1 ? 's' : ''} on Shiv Novelty NX
+                      </div>
+                    )}
+                    {product.seller_description && (
+                      <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {product.seller_description}
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ flexShrink: 0 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 999, background: '#dcfce7', fontSize: 10, fontWeight: 700, color: '#15803d' }}>
+                      ✓ Verified
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
+
+        {/* Complete Your Look Outfit Builder */}
+        {recData?.complete_look && (
+          <CompleteYourLook
+            product={recData.product || product}
+            completeLookData={recData.complete_look}
+            primaryVariantId={selectedVariant?.id || null}
+            onCartUpdated={fetchCart}
+            user={user}
+          />
+        )}
+
+        {/* Multi-Section Fashion Recommendation Discovery */}
+        <RecommendationSections
+          sections={recData?.sections || []}
+          sourceProductId={id}
+          loading={recLoading}
+        />
+
+        <ReviewSection
+          productId={id}
+          reviews={product.reviews || []}
+          avgRating={product.avg_rating}
+          reviewCount={parseInt(product.review_count) || 0}
+          onRefresh={loadProduct}
+        />
+
+        {!recLoading && !recData?.sections?.length && (
+          <RelatedProducts
+            categoryId={product.category_id}
+            categoryName={product.category_name}
+            currentProductId={id}
+            gender={product.gender}
+          />
+        )}
+
       </div>
 
-      {/* Reviews */}
-      <section className="mt-14 pt-10 border-t border-[#E8E4EE] grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div>
-          <h2 className="text-xl font-extrabold text-[#141218]">Customer Reviews</h2>
-          <p className="text-xs text-[#665F73] mt-1">Share your experience with this product</p>
-          <form onSubmit={handleReviewSubmit} className="mt-4 space-y-3 bg-[#F8F7FA] p-4 rounded-xl border border-[#E8E4EE]">
-            <div className="flex gap-2">
-              {[3, 4, 5].map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setReviewForm((f) => ({ ...f, rating: r }))}
-                  className={`px-3 py-1.5 rounded-md text-xs font-bold border cursor-pointer ${
-                    reviewForm.rating === r ? 'bg-[#2D0A4E] border-[#2D0A4E] text-white' : 'bg-white border-[#D5CFE0] text-[#3D3747]'
-                  }`}
-                >
-                  {r} ★
-                </button>
-              ))}
-            </div>
-            <textarea rows={3} value={reviewForm.comment} onChange={(e) => setReviewForm((f) => ({ ...f, comment: e.target.value }))} placeholder="Write a helpful review..." className="w-full p-3 rounded-lg border border-[#D5CFE0] bg-white text-xs outline-none focus:border-[#2D0A4E]" />
-            <button type="submit" disabled={submittingReview} className="snnx-btn-primary w-full">
-              {submittingReview ? 'Submitting...' : 'Submit Review'}
-            </button>
-          </form>
-        </div>
-
-        <div className="lg:col-span-2 space-y-3">
-          {product.reviews?.length > 0 ? product.reviews.map((rev) => (
-            <div key={rev.id} className="p-4 rounded-xl border border-[#E8E4EE] bg-white">
-              <div className="flex items-center justify-between mb-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-[#141218]">{rev.user_name}</span>
-                  <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-700 font-semibold">
-                    <CheckCircle2 className="w-3 h-3" /> Verified Buyer
-                  </span>
-                </div>
-                <span className="text-xs font-bold text-[#2D0A4E] tabular-nums">{rev.rating} ★</span>
-              </div>
-              {rev.comment && <p className="text-xs text-[#3D3747] leading-relaxed">{rev.comment}</p>}
-            </div>
-          )) : (
-            <div className="p-10 rounded-xl border border-dashed border-[#D5CFE0] text-center text-xs text-[#665F73]">
-              No reviews yet. Be the first to review this product!
-            </div>
-          )}
-        </div>
-      </section>
-
-      {related.length > 0 && (
-        <section className="mt-14">
-          <SectionHeader eyebrow="Similar Items" title="Related Products" />
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 lg:gap-4">
-            {related.map((p) => <ProductCard key={p.id} product={p} onQuickView={setQuickViewId} />)}
-          </div>
-        </section>
+      {sizeGuideOpen && <SizeGuideModal product={product} onClose={() => setSizeGuideOpen(false)} />}
+      {findSizeOpen && (
+        <FindYourSizeModal
+          product={product}
+          variants={displayedVariants}
+          onSelectSize={(v) => setSelectedVariant(v)}
+          onClose={() => setFindSizeOpen(false)}
+        />
       )}
-
-      {recent.length > 0 && (
-        <section className="mt-14">
-          <SectionHeader eyebrow="Recently Browsed" title="Recently Viewed" />
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 lg:gap-4">
-            {recent.map((p) => <ProductCard key={p.id} product={p} onQuickView={setQuickViewId} />)}
-          </div>
-        </section>
-      )}
-
-      <QuickViewModal productId={quickViewId} onClose={() => setQuickViewId(null)} />
-    </main>
+    </div>
   );
 }

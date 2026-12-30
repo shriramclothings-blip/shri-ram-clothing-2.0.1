@@ -1,125 +1,160 @@
-import { useEffect, useState } from 'react';
+﻿import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Trash2, Minus, Plus, ShoppingCart, ArrowRight, ShieldCheck, Truck } from 'lucide-react';
-import { useStore } from '../context/StoreContext';
+import { Trash2, Plus, Minus, Tag, ShoppingBag, ArrowRight, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { useTenant } from '../context/TenantContext';
-import { CatalogService } from '../services';
-import { formatINR, resolveImageUrl } from '../api/client';
-import ProductCard from '../components/ProductCard';
-import SeoHead from '../components/SeoHead';
-import { Breadcrumbs, EmptyState, SectionHeader } from '../components/UI';
+import api from '../utils/api';
+import toast from 'react-hot-toast';
 
 export default function Cart() {
-  const { user } = useAuth();
-  const { config } = useTenant();
-  const { cart, cartSubtotal, updateCartQty, removeFromCart, clearCart } = useStore();
+  const { fetchCart, employeePrivilege } = useAuth();
   const navigate = useNavigate();
-  const [recommended, setRecommended] = useState([]);
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [couponCode, setCouponCode] = useState('');
+  const [coupon, setCoupon] = useState(null);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [empDiscountInfo, setEmpDiscountInfo] = useState(null);
+
+  const fetchItems = async () => {
+    try { const res = await api.get('/cart'); setItems(res.data); }
+    catch { setItems([]); } finally { setLoading(false); }
+  };
+  useEffect(() => { fetchItems(); }, []);
 
   useEffect(() => {
-    CatalogService.getProducts({ sort: 'popular', limit: 6 })
-      .then((res) => setRecommended(res.products || []))
-      .catch(() => {});
-  }, []);
+    if (!employeePrivilege?.eligible || !items.length) {
+      setEmpDiscountInfo(null);
+      return;
+    }
+    const calcPayload = items.map((item) => ({
+      product_id: item.product_id,
+      variant_id: item.variant_id,
+      unit_price: getUnitPrice(item),
+      quantity: item.quantity,
+      discount_percent: item.discount_percent,
+    }));
+    api.post('/v1/employee-benefits/calculate', { items: calcPayload, channel: 'website', coupon_code: coupon?.coupon?.code })
+      .then((res) => setEmpDiscountInfo(res.data?.eligible && res.data?.applied ? res.data : null))
+      .catch(() => setEmpDiscountInfo(null));
+  }, [items, employeePrivilege?.eligible, coupon?.coupon?.code]);
 
-  const freeDelivery = cartSubtotal >= config.freeShippingThreshold || cartSubtotal === 0;
-  const shippingFee = freeDelivery ? 0 : config.defaultDeliveryCharge;
-  const remaining = Math.max(0, config.freeShippingThreshold - cartSubtotal);
-  const progressPct = Math.min(100, Math.round((cartSubtotal / Math.max(1, config.freeShippingThreshold)) * 100));
+  const updateQty = async (id, quantity) => {
+    if (quantity < 1) return;
+    try { await api.put(`/cart/${id}`, { quantity }); fetchItems(); fetchCart(); }
+    catch (err) { toast.error(err.response?.data?.message || 'Failed'); }
+  };
+  const removeItem = async (id) => {
+    try { await api.delete(`/cart/${id}`); fetchItems(); fetchCart(); toast.success('Removed'); }
+    catch { toast.error('Failed'); }
+  };
+  const applyCoupon = async () => {
+    if (!couponCode.trim()) return;
+    setCouponLoading(true);
+    try {
+      const res = await api.post('/orders/coupon/validate', { code: couponCode, cart_total: subtotal });
+      setCoupon(res.data); toast.success(`Coupon applied! Save ${res.data.discount}`);
+    } catch (err) { toast.error(err.response?.data?.message || 'Invalid coupon'); setCoupon(null); }
+    finally { setCouponLoading(false); }
+  };
 
-  if (!user) {
-    return (
-      <main className="snnx-container py-16">
-        <EmptyState
-          Icon={ShoppingCart}
-          title="Sign in to view your cart"
-          description="Keep your items synced safely across desktop and mobile."
-          primaryLabel="Sign In"
-          primaryTo="/login"
-          secondaryLabel="Continue Shopping"
-          secondaryTo="/shop"
-        />
-      </main>
-    );
-  }
+  const getUnitPrice = (item) => {
+    if (item.variant_selling_price != null && Number(item.variant_selling_price) > 0) {
+      return Number(item.variant_selling_price);
+    }
+    const base = item.discount_percent > 0 ? Math.round(item.price * (1 - item.discount_percent / 100)) : Number(item.price || 0);
+    return base + Math.round(Number(item.extra_price || 0));
+  };
+
+  const subtotal = items.reduce((sum, item) => sum + getUnitPrice(item) * item.quantity, 0);
+  const comboDiscount = items.reduce((sum, item) => {
+    if (!item.combo_group_id || !(Number(item.combo_discount_percent) > 0)) return sum;
+    return sum + Math.round((getUnitPrice(item) * item.quantity) * (Number(item.combo_discount_percent) / 100));
+  }, 0);
+  const employeeDiscountAmt = empDiscountInfo?.applied ? Number(empDiscountInfo.discount_amount || 0) : 0;
+  const couponBlocked = Boolean(empDiscountInfo?.coupon_blocked);
+  const couponDiscount = couponBlocked ? 0 : (coupon?.discount || 0);
+  const discount = employeeDiscountAmt > 0 ? (employeeDiscountAmt + couponDiscount) : (couponDiscount + comboDiscount);
+  const total = Math.max(0, subtotal - discount);
+  const shipping = total >= 999 ? 0 : 99;
+  const finalTotal = total + shipping;
+
+  if (loading) return (
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div className="spinner" />
+    </div>
+  );
+
+  if (!items.length) return (
+    <div style={{ minHeight: '100vh', background: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, padding: '40px 16px', textAlign: 'center' }}>
+      <div style={{ width: 72, height: 72, background: '#f9fafb', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <ShoppingBag size={32} color="#d1d5db" />
+      </div>
+      <div>
+        <h2 style={{ fontSize: 20, fontWeight: 700, color: '#111827', marginBottom: 6 }}>Your cart is empty</h2>
+        <p style={{ fontSize: 14, color: '#9ca3af' }}>Looks like you haven't added anything yet</p>
+      </div>
+      <Link to="/shop" className="btn-orange" style={{ padding: '12px 32px', borderRadius: 12, fontSize: 14, marginTop: 8 }}>
+        Start Shopping <ArrowRight size={15} />
+      </Link>
+    </div>
+  );
 
   return (
-    <main className="snnx-container py-6 md:py-8">
-      <SeoHead title="Shopping Cart" />
-      <Breadcrumbs items={[{ label: 'Shopping Cart' }]} />
+    <div style={{ minHeight: '100vh', background: '#f9fafb', padding: 'clamp(20px, 4vw, 40px) 0 60px' }}>
+      <div className="wrap">
+        <div style={{ marginBottom: 28 }}>
+          <h1 className="font-display" style={{ fontSize: 'clamp(22px, 4vw, 30px)', fontWeight: 900, color: '#111827' }}>Shopping Cart</h1>
+          <p style={{ fontSize: 13, color: '#9ca3af', marginTop: 4 }}>{items.length} item{items.length !== 1 ? 's' : ''}</p>
+        </div>
 
-      <div className="flex items-center justify-between mb-6 pb-4 border-b border-[#E8E4EE]">
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#141218] tracking-[-0.02em]">
-          Shopping Cart <span className="text-[#8F879C] font-semibold text-lg">({cart.length})</span>
-        </h1>
-        {cart.length > 0 && (
-          <button onClick={clearCart} className="text-xs font-bold text-rose-600 hover:underline cursor-pointer">
-            Clear Cart
-          </button>
-        )}
-      </div>
+        {/* Responsive grid: stacked on mobile, 2/3 + 1/3 on desktop */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 20 }} className="checkout-grid">
 
-      {cart.length === 0 ? (
-        <EmptyState
-          Icon={ShoppingCart}
-          title="Your cart is empty"
-          description="Explore beauty & personal care, jewellery, hair accessories, daily essentials & gadgets."
-          primaryLabel="Start Shopping"
-          primaryTo="/shop"
-          secondaryLabel="Special Deals"
-          secondaryTo="/deals"
-        />
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-8 items-start">
-          <div className="space-y-3.5">
-            {/* Free shipping progress meter */}
-            <div className="p-4 rounded-xl bg-[#F8F5FC] border border-[#E8E4EE]">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#2D0A4E] mb-2">
-                <Truck className="w-4 h-4" />
-                {remaining > 0 ? (
-                  <span>Add <strong className="tabular-nums">{formatINR(remaining)}</strong> more for FREE shipping</span>
-                ) : (
-                  <span>You unlocked <strong>FREE pan-India shipping!</strong></span>
-                )}
-              </div>
-              <div className="h-1.5 w-full rounded-full bg-[#E6DDF0] overflow-hidden">
-                <div className="h-full bg-[#2D0A4E] transition-all duration-300" style={{ width: `${progressPct}%` }} />
-              </div>
-            </div>
-
-            {cart.map((item) => {
-              const unit = Number(item.variant_selling_price || 0) > 0
-                ? Number(item.variant_selling_price)
-                : Number(item.discount_percent || 0) > 0
-                  ? Math.round(Number(item.price || 0) * (1 - Number(item.discount_percent) / 100))
-                  : Number(item.price || 0);
+          {/* Items - spans 2 cols on desktop */}
+          <div className="checkout-main" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {items.map(item => {
+              const price = getUnitPrice(item);
+              const originalPrice = Number(item.price || 0) + Math.round(Number(item.extra_price || 0));
               return (
-                <div key={item.id} className="flex gap-4 p-4 rounded-xl border border-[#E8E4EE] bg-white">
-                  <Link to={`/product/${item.product_code || item.product_id}`} className="w-20 h-20 sm:w-24 sm:h-24 rounded-lg overflow-hidden bg-[#F7F6F9] border border-[#E8E4EE] shrink-0">
-                    <img src={resolveImageUrl(item.image_url)} alt={item.title} className="w-full h-full object-cover" />
+                <div key={item.id} style={{ background: '#fff', borderRadius: 16, padding: 16, display: 'flex', gap: 14, border: '1px solid #f3f4f6' }}>
+                  <Link to={`/product/${item.product_id}`} style={{ flexShrink: 0, textDecoration: 'none' }}>
+                    <img src={item.image_url || 'https://placehold.co/96x112/f5f5f5/999?text=IMG'} alt={item.title}
+                      style={{ width: 80, height: 96, objectFit: 'cover', borderRadius: 10 }} />
                   </Link>
-                  <div className="flex-1 min-w-0 flex flex-col justify-between">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <Link to={`/product/${item.product_code || item.product_id}`} className="text-sm font-bold text-[#141218] hover:text-[#2D0A4E] line-clamp-2">
-                          {item.title}
-                        </Link>
-                        <p className="text-xs text-[#665F73] mt-0.5">
-                          {[item.selected_colour || item.color, item.variant_label || item.size].filter(Boolean).join(' · ') || 'Standard'}
-                        </p>
-                      </div>
-                      <button onClick={() => removeFromCart(item.id)} className="text-[#8F879C] hover:text-rose-600 p-1 cursor-pointer shrink-0" aria-label="Remove item">
-                        <Trash2 className="w-4 h-4" />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+                      <h3 style={{ fontSize: 13, fontWeight: 600, color: '#111827', lineHeight: 1.4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{item.title}</h3>
+                      <button onClick={() => removeItem(item.id)} style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: '#d1d5db', padding: 4, display: 'flex' }}>
+                        <X size={15} />
                       </button>
                     </div>
-                    <div className="mt-3 flex items-center justify-between gap-3">
-                      <div className="inline-flex items-center border border-[#D5CFE0] rounded-lg h-8">
-                        <button onClick={() => item.quantity > 1 && updateCartQty(item.id, item.quantity - 1)} className="w-7 h-full flex items-center justify-center cursor-pointer"><Minus className="w-3 h-3" /></button>
-                        <span className="w-7 text-center text-xs font-bold tabular-nums">{item.quantity}</span>
-                        <button onClick={() => updateCartQty(item.id, item.quantity + 1)} className="w-7 h-full flex items-center justify-center cursor-pointer"><Plus className="w-3 h-3" /></button>
+                    <p style={{ fontSize: 12, color: '#9ca3af', marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span>Size: <strong style={{ color: '#374151' }}>{item.size}</strong></span>
+                      {(item.selected_colour || item.color) && (
+                        <>
+                          <span>&middot;</span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            {item.color_hex && <span style={{ width: 10, height: 10, borderRadius: '50%', background: item.color_hex, border: '1px solid rgba(0,0,0,0.2)', display: 'inline-block' }} />}
+                            Colour: <strong style={{ color: '#374151' }}>{item.selected_colour || item.color}</strong>
+                          </span>
+                        </>
+                      )}
+                    </p>
+                    {item.combo_group_id && Number(item.combo_discount_percent) > 0 && (
+                      <span style={{ display: 'inline-block', marginTop: 4, fontSize: 10.5, fontWeight: 700, color: '#15803d', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 6, padding: '2px 7px' }}>
+                        Complete Look Savings: -{item.combo_discount_percent}%
+                      </span>
+                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden' }}>
+                        <button onClick={() => updateQty(item.id, item.quantity - 1)} style={{ width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'none', border: 'none', cursor: 'pointer', borderRight: '1px solid #e5e7eb' }}><Minus size={13} /></button>
+                        <span style={{ width: 36, textAlign: 'center', fontSize: 13, fontWeight: 600 }}>{item.quantity}</span>
+                        <button onClick={() => updateQty(item.id, item.quantity + 1)} disabled={item.quantity >= item.stock} style={{ width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'none', border: 'none', cursor: 'pointer', borderLeft: '1px solid #e5e7eb', opacity: item.quantity >= item.stock ? 0.3 : 1 }}><Plus size={13} /></button>
                       </div>
-                      <span className="text-base font-extrabold text-[#141218] tabular-nums">{formatINR(unit * item.quantity)}</span>
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontSize: 14, fontWeight: 700, color: '#111827' }}>{price * item.quantity}</div>
+                        {item.discount_percent > 0 && <div style={{ fontSize: 11, color: '#9ca3af', textDecoration: 'line-through' }}>{originalPrice * item.quantity}</div>}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -127,33 +162,78 @@ export default function Cart() {
             })}
           </div>
 
-          <aside className="rounded-xl border border-[#E8E4EE] bg-[#F8F7FA] p-5 lg:sticky lg:top-[128px] space-y-4">
-            <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#141218]">Order Summary</h2>
-            <div className="space-y-2.5 text-xs text-[#3D3747]">
-              <div className="flex justify-between"><span>Items Subtotal</span><span className="font-bold text-[#141218] tabular-nums">{formatINR(cartSubtotal)}</span></div>
-              <div className="flex justify-between"><span>Shipping</span><span className="font-bold text-emerald-700">{shippingFee === 0 ? 'FREE' : formatINR(shippingFee)}</span></div>
-              <div className="border-t border-[#DED8E8] pt-3 flex justify-between text-base font-extrabold text-[#141218]">
-                <span>Total</span><span className="tabular-nums">{formatINR(cartSubtotal + shippingFee)}</span>
+          {/* Summary */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {/* Exclusive Employee Discount Notice (ONLY for verified employees) */}
+            {employeePrivilege?.eligible && empDiscountInfo?.applied && (
+              <div style={{ background: 'linear-gradient(135deg, #112239 0%, #1d3557 100%)', color: '#fff', borderRadius: 16, padding: 16, border: '1px solid rgba(201,169,110,0.45)' }}>
+                <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#E6D5BE' }}>
+                  Your Exclusive Employee Benefit
+                </div>
+                <div style={{ fontSize: 14, fontWeight: 800, marginTop: 4 }}>
+                  Employee Discount Successfully Applied! ({empDiscountInfo.discount_percent}% OFF)
+                </div>
+                <div style={{ fontSize: 12, color: '#86efac', marginTop: 4, fontWeight: 700 }}>
+                  Saving ₹{employeeDiscountAmt.toLocaleString('en-IN')} automatically — no coupon needed.
+                </div>
               </div>
-            </div>
-            <button onClick={() => navigate('/checkout')} className="snnx-btn-primary w-full h-11">
-              Proceed to Checkout <ArrowRight className="w-4 h-4" />
-            </button>
-            <p className="text-[11px] text-[#665F73] text-center flex items-center justify-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#2D0A4E]" /> Secure encrypted checkout
-            </p>
-          </aside>
-        </div>
-      )}
+            )}
 
-      {recommended.length > 0 && (
-        <section className="mt-14 pt-10 border-t border-[#E8E4EE]">
-          <SectionHeader eyebrow="Popular Picks" title="Recommended For You" actionLabel="View All" actionTo="/shop" />
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 lg:gap-4">
-            {recommended.map((p) => <ProductCard key={p.id} product={p} />)}
+            {/* Coupon (hidden/disabled when non-stackable employee discount is active) */}
+            {(!empDiscountInfo?.applied || employeePrivilege?.allow_stacking_with_coupons) && (
+            <div style={{ background: '#fff', borderRadius: 16, padding: 20, border: '1px solid #f3f4f6' }}>
+              <p style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Tag size={14} color="#c9a96e" /> Coupon Code
+              </p>
+              {coupon ? (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10, padding: '10px 14px' }}>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: '#166534' }}>{coupon.coupon?.code}</div>
+                    <div style={{ fontSize: 11, color: '#16a34a', marginTop: 2 }}>Saving {coupon.discount}</div>
+                  </div>
+                  <button onClick={() => { setCoupon(null); setCouponCode(''); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#16a34a', display: 'flex' }}><X size={15} /></button>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input value={couponCode} onChange={e => setCouponCode(e.target.value.toUpperCase())} placeholder="Enter code"
+                    style={{ flex: 1, padding: '9px 12px', fontSize: 13, border: '1.5px solid #e5e7eb', borderRadius: 8, outline: 'none', fontFamily: 'monospace', textTransform: 'uppercase', letterSpacing: '0.05em' }} />
+                  <button onClick={applyCoupon} disabled={couponLoading} className="btn-primary" style={{ padding: '9px 16px', borderRadius: 8, fontSize: 12 }}>
+                    {couponLoading ? '...' : 'Apply'}
+                  </button>
+                </div>
+              )}
+            </div>
+            )}
+
+            {/* Order summary */}
+            <div style={{ background: '#fff', borderRadius: 16, padding: 20, border: '1px solid #f3f4f6' }}>
+              <p style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginBottom: 16 }}>Order Summary</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#6b7280' }}><span>Subtotal</span><span style={{ fontWeight: 600, color: '#111827' }}>₹{subtotal}</span></div>
+                {employeeDiscountAmt > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d', fontWeight: 700 }}><span>Employee Discount ({empDiscountInfo?.discount_percent || 20}%)</span><span>-₹{employeeDiscountAmt}</span></div>}
+                {comboDiscount > 0 && employeeDiscountAmt <= 0 && <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d' }}><span>Complete Look Savings</span><span style={{ fontWeight: 600 }}>-₹{comboDiscount}</span></div>}
+                {couponDiscount > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', color: '#16a34a' }}><span>Coupon Discount</span><span style={{ fontWeight: 600 }}>-₹{couponDiscount}</span></div>}
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#6b7280' }}>
+                  <span>Shipping</span>
+                  <span style={{ fontWeight: 600, color: shipping === 0 ? '#16a34a' : '#111827' }}>{shipping === 0 ? 'FREE' : `₹${shipping}`}</span>
+                </div>
+                {shipping > 0 && <p style={{ fontSize: 11, color: '#c9a96e', background: '#fff7ed', padding: '6px 10px', borderRadius: 8 }}>Add {999 - total} more for free shipping</p>}
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 15, color: '#111827', borderTop: '1px solid #f3f4f6', paddingTop: 12, marginTop: 4 }}>
+                  <span>Total</span><span>₹{finalTotal}</span>
+                </div>
+              </div>
+              {/* IMPORTANT:
+                 Pass "total" as items total (after discount, before shipping).
+                 Checkout page will compute shipping again; sending finalTotal would double-charge shipping. */}
+              <button onClick={() => navigate('/checkout', { state: { items, subtotal, discount, total, shipping, finalTotal, coupon_code: couponBlocked ? null : coupon?.coupon?.code, employee_discount: empDiscountInfo } })}
+                className="btn-orange" style={{ width: '100%', padding: '14px', borderRadius: 12, fontSize: 14, marginTop: 16 }}>
+                Proceed to Checkout <ArrowRight size={16} />
+              </button>
+              <Link to="/shop" style={{ display: 'block', textAlign: 'center', fontSize: 12, color: '#9ca3af', marginTop: 12, textDecoration: 'none' }}> Continue Shopping</Link>
+            </div>
           </div>
-        </section>
-      )}
-    </main>
+        </div>
+      </div>
+    </div>
   );
 }
