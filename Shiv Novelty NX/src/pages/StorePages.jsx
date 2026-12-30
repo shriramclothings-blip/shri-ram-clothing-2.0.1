@@ -77,7 +77,7 @@ export function About() {
         <div className="p-5 rounded-2xl border border-[#ECE9F0] bg-white">
           <ShieldCheck className="w-6 h-6 text-[#2D0A4E] mb-2" />
           <h3 className="text-sm font-bold">Quality &amp; Transparency</h3>
-          <p className="text-xs text-[#6B6478] mt-1">Clear HSN/GST billing, verified packaging, and 7-day easy returns.</p>
+          <p className="text-xs text-[#6B6478] mt-1">Transparent pricing, itemized bills, verified packaging, and 7-day easy returns.</p>
         </div>
         <div className="p-5 rounded-2xl border border-[#ECE9F0] bg-white">
           <Sparkles className="w-6 h-6 text-[#2D0A4E] mb-2" />
@@ -109,7 +109,7 @@ const FAQS = [
   { q: 'Is shipping free?', a: 'Yes! Orders of ₹499 or more qualify for FREE standard pan-India shipping.' },
   { q: 'Do you offer Cash on Delivery (COD)?', a: 'Yes, Cash on Delivery (COD) and secure online payments (UPI, Paytm, Cards, NetBanking) are supported.' },
   { q: 'What is your return policy?', a: 'Unused items in original packaging can be returned within 7 days of delivery. Cosmetics & pierced earrings are returnable if damaged, defective, or incorrect.' },
-  { q: 'Will I receive a GST invoice?', a: 'Yes, every order includes an itemized invoice with applicable HSN codes and GST breakdown printable directly from My Orders.' },
+  { q: 'Will I receive an order bill / invoice?', a: 'Yes, every order includes an itemized invoice printable directly from your Order Detail page inside My Orders.' },
   { q: 'How can I track my order?', a: 'Open Track Order in the top bar or click any order inside My Orders to view live status updates.' },
   { q: 'Who manages the technology platform?', a: `The technology platform and operations are managed by ${TENANT_CONFIG.technologyPartner}.` },
 ];
@@ -120,7 +120,7 @@ export function FAQ() {
     <main className="snnx-container py-10 max-w-3xl">
       <SeoHead title="Help Center & FAQs" />
       <h1 className="text-3xl font-extrabold text-[#16131A]">Help Center &amp; FAQs</h1>
-      <p className="text-sm text-[#6B6478] mt-1 mb-6">Quick answers about orders, shipping, returns, payments &amp; GST invoices.</p>
+      <p className="text-sm text-[#6B6478] mt-1 mb-6">Quick answers about orders, shipping, returns, payments &amp; invoices.</p>
       <div className="space-y-2.5">
         {FAQS.map((f, i) => (
           <div key={f.q} className="rounded-2xl border border-[#ECE9F0] bg-white overflow-hidden">

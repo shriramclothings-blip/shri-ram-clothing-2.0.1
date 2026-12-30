@@ -35,7 +35,6 @@ export default function ProductFormModal({ productId = null, categories = [], on
     sku: '',
     barcode: '',
     hsn_code: '',
-    gst_rate: '18',
     mrp: '',
     selling_price: '',
     purchase_price: '',
@@ -79,7 +78,6 @@ export default function ProductFormModal({ productId = null, categories = [], on
           sku: p.sku || '',
           barcode: p.barcode || '',
           hsn_code: p.hsn_code || '',
-          gst_rate: p.gst_rate !== null && p.gst_rate !== undefined ? String(p.gst_rate) : '18',
           mrp: mrp ? String(mrp) : '',
           selling_price: sell ? String(sell) : '',
           purchase_price: p.purchase_price ? String(p.purchase_price) : '',
@@ -205,7 +203,6 @@ export default function ProductFormModal({ productId = null, categories = [], on
       fd.append('sku', form.sku);
       fd.append('barcode', form.barcode);
       fd.append('hsn_code', form.hsn_code);
-      if (form.gst_rate !== '') fd.append('gst_rate', form.gst_rate);
       fd.append('video_url', form.video_url);
       fd.append('is_featured', String(form.is_featured));
       fd.append('is_trending', String(form.is_trending));
@@ -456,7 +453,7 @@ export default function ProductFormModal({ productId = null, categories = [], on
                 </div>
               )}
 
-              {/* PRICING, SKU, HSN, GST */}
+              {/* PRICING, SKU, HSN */}
               {activeTab === 'pricing' && (
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -478,20 +475,14 @@ export default function ProductFormModal({ productId = null, categories = [], on
                       {marginPct && <p className="text-[11px] font-bold text-emerald-700 mt-1">Estimated Margin: {marginPct}%</p>}
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-[#231E2B] mb-1">GST Rate (%)</label>
-                      <select value={form.gst_rate} onChange={(e) => setForm({ ...form, gst_rate: e.target.value })} className="w-full h-10 px-3 rounded-xl border border-[#DCD7E5] bg-white text-sm outline-none focus:border-[#2D0A4E]">
-                        {['0', '5', '12', '18', '28'].map((g) => <option key={g} value={g}>{g}% GST</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-[#231E2B] mb-1">HSN Code</label>
+                      <label className="block text-xs font-bold text-[#231E2B] mb-1">HSN Code (Optional)</label>
                       <input value={form.hsn_code} onChange={(e) => setForm({ ...form, hsn_code: e.target.value })} placeholder="e.g. 9615 / 7117 / 3304" className="w-full h-10 px-3.5 rounded-xl border border-[#DCD7E5] text-sm outline-none focus:border-[#2D0A4E]" />
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-[#231E2B] mb-1">Master SKU</label>
                       <input value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value.toUpperCase() })} placeholder="e.g. SNNX-HC-001" className="w-full h-10 px-3.5 rounded-xl border border-[#DCD7E5] text-sm outline-none focus:border-[#2D0A4E]" />
                     </div>
-                    <div className="sm:col-span-2">
+                    <div className="sm:col-span-3">
                       <label className="block text-xs font-bold text-[#231E2B] mb-1">Barcode / EAN / UPC</label>
                       <input value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} placeholder="e.g. 8901234567890" className="w-full h-10 px-3.5 rounded-xl border border-[#DCD7E5] text-sm outline-none focus:border-[#2D0A4E]" />
                     </div>

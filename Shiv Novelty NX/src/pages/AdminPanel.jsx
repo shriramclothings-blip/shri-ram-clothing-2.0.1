@@ -66,7 +66,6 @@ export default function AdminPanel() {
     supportEmail: config.supportEmail,
     supportPhone: config.supportPhone,
     address: config.businessAddress || '',
-    gst_number: '',
     assistantName: config.assistantName,
     freeShippingThreshold: String(config.freeShippingThreshold),
     siteTitle: config.seo?.siteTitle || '',
@@ -193,7 +192,6 @@ export default function AdminPanel() {
         phone: bizForm.supportPhone,
         email: bizForm.supportEmail,
         address: bizForm.address,
-        gst_number: bizForm.gst_number || null,
         branding: {
           tagline: bizForm.tagline,
           supportEmail: bizForm.supportEmail,
@@ -359,7 +357,7 @@ export default function AdminPanel() {
                       </td>
                       <td className="p-3.5 text-[#5B5566]">
                         <p className="font-semibold">{p.sku || p.product_code || '—'}</p>
-                        <p className="text-[10px]">{p.hsn_code ? `HSN: ${p.hsn_code}` : ''} {p.gst_rate ? `· ${p.gst_rate}% GST` : ''}</p>
+                        <p className="text-[10px]">{p.hsn_code ? `HSN: ${p.hsn_code}` : ''}</p>
                       </td>
                       <td className="p-3.5 text-[#5B5566]">{p.category_name || '—'}</td>
                       <td className="p-3.5 font-extrabold">{formatINR(p.price)}</td>
@@ -382,7 +380,7 @@ export default function AdminPanel() {
                   {products.length === 0 && (
                     <tr>
                       <td colSpan={7} className="p-12 text-center text-[#6B6478]">
-                        No products yet. Click <strong>+ Add Product</strong> to upload photos, SKU, HSN, GST, variants &amp; specs!
+                        No products yet. Click <strong>+ Add Product</strong> to upload photos, SKU, HSN, variants &amp; specs!
                       </td>
                     </tr>
                   )}
@@ -599,14 +597,13 @@ export default function AdminPanel() {
         {/* SETTINGS & AI */}
         {tab === 'settings' && (
           <form onSubmit={handleSaveSettings} className="max-w-2xl p-6 rounded-2xl bg-white border border-[#ECE9F0] space-y-4">
-            <h2 className="text-base font-extrabold">Business Identity, GST, SEO &amp; AI Chatbot</h2>
+            <h2 className="text-base font-extrabold">Business Identity, SEO &amp; AI Chatbot</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
               <input value={bizForm.name} onChange={(e) => setBizForm({ ...bizForm, name: e.target.value })} placeholder="Business Name" className="h-10 px-3.5 rounded-xl border border-[#DCD7E5]" />
               <input value={bizForm.tagline} onChange={(e) => setBizForm({ ...bizForm, tagline: e.target.value })} placeholder="Tagline" className="h-10 px-3.5 rounded-xl border border-[#DCD7E5]" />
               <input value={bizForm.supportEmail} onChange={(e) => setBizForm({ ...bizForm, supportEmail: e.target.value })} placeholder="Support Email" className="h-10 px-3.5 rounded-xl border border-[#DCD7E5]" />
               <input value={bizForm.supportPhone} onChange={(e) => setBizForm({ ...bizForm, supportPhone: e.target.value })} placeholder="Support Phone" className="h-10 px-3.5 rounded-xl border border-[#DCD7E5]" />
-              <input value={bizForm.gst_number} onChange={(e) => setBizForm({ ...bizForm, gst_number: e.target.value.toUpperCase() })} placeholder="GSTIN (Optional)" className="h-10 px-3.5 rounded-xl border border-[#DCD7E5]" />
-              <input type="number" value={bizForm.freeShippingThreshold} onChange={(e) => setBizForm({ ...bizForm, freeShippingThreshold: e.target.value })} placeholder="Free Shipping Above (₹)" className="h-10 px-3.5 rounded-xl border border-[#DCD7E5]" />
+              <input type="number" value={bizForm.freeShippingThreshold} onChange={(e) => setBizForm({ ...bizForm, freeShippingThreshold: e.target.value })} placeholder="Free Shipping Above (₹)" className="sm:col-span-2 h-10 px-3.5 rounded-xl border border-[#DCD7E5]" />
               <input value={bizForm.address} onChange={(e) => setBizForm({ ...bizForm, address: e.target.value })} placeholder="Business Address" className="sm:col-span-2 h-10 px-3.5 rounded-xl border border-[#DCD7E5]" />
               <input value={bizForm.assistantName} onChange={(e) => setBizForm({ ...bizForm, assistantName: e.target.value })} placeholder="AI Assistant Name" className="sm:col-span-2 h-10 px-3.5 rounded-xl border border-[#DCD7E5]" />
               <input value={bizForm.siteTitle} onChange={(e) => setBizForm({ ...bizForm, siteTitle: e.target.value })} placeholder="SEO Site Title" className="sm:col-span-2 h-10 px-3.5 rounded-xl border border-[#DCD7E5]" />

@@ -44,7 +44,7 @@ export default function Footer() {
             </div>
             <div>
               <p className="text-sm font-bold">Verified Quality Products</p>
-              <p className="text-xs text-white/65">GST invoices on every purchase</p>
+              <p className="text-xs text-white/65">Itemized order bills on every purchase</p>
             </div>
           </div>
         </div>

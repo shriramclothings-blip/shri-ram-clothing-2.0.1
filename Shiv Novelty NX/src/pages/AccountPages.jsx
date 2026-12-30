@@ -30,7 +30,7 @@ export function Orders() {
     <main className="snnx-container py-20 text-center">
       <Package className="w-10 h-10 text-[#6B21A8] mx-auto mb-3" />
       <h1 className="text-2xl font-extrabold">My Orders</h1>
-      <p className="text-xs text-[#6B6478] mt-1">Sign in to view your order history and GST invoices.</p>
+      <p className="text-xs text-[#6B6478] mt-1">Sign in to view your order history and itemized invoices.</p>
       <Link to="/login" className="mt-4 inline-block bg-[#2D0A4E] text-white text-xs font-bold px-6 py-3 rounded-full">Sign In</Link>
     </main>
   );
@@ -46,7 +46,7 @@ export function Orders() {
   });
 
   return (
-    <main className="snnx-container py-8 max-w-5xl">
+    <main className="snnx-container py-8">
       <SeoHead title="My Orders" />
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
@@ -259,7 +259,7 @@ export function Profile() {
   );
 
   return (
-    <main className="snnx-container py-8 max-w-5xl space-y-6">
+    <main className="snnx-container py-8 space-y-6">
       <SeoHead title="My Account" />
       <div className="p-6 rounded-2xl border border-[#ECE9F0] bg-[#FAF8FC] flex flex-wrap items-center justify-between gap-4">
         <div>

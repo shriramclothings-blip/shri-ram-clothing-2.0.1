@@ -40,17 +40,31 @@ html, body {
 
 .snnx-container {
   width: 100%;
-  max-width: 1320px;
+  max-width: 100%;
   margin-left: auto;
   margin-right: auto;
-  padding-left: 1rem;
-  padding-right: 1rem;
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 640px) {
   .snnx-container {
-    padding-left: 1.5rem;
-    padding-right: 1.5rem;
+    padding-left: 1.25rem;
+    padding-right: 1.25rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .snnx-container {
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+}
+
+@media (min-width: 1536px) {
+  .snnx-container {
+    padding-left: 3rem;
+    padding-right: 3rem;
   }
 }
 

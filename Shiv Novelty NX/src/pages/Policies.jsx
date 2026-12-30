@@ -36,7 +36,7 @@ function getPolicySections(type, config) {
           heading: '1. Information We Collect',
           body: [
             'Account Information: Name, email address, phone number, and encrypted password when you register or log in.',
-            'Order & Delivery Details: Recipient name, shipping/billing address, PIN code, landmark, GST number (if applicable), and purchase history.',
+            'Order & Delivery Details: Recipient name, shipping/billing address, PIN code, landmark, and purchase history.',
             'Payment Metadata: Transaction reference ID, payment method (UPI/Card/NetBanking/COD), and payment status. We do NOT store raw card numbers, CVVs, or UPI PINs on our servers.',
             'Technical & Usage Data: IP address, browser type, device type, pages visited, cart items, wishlist items, and AI shopping assistant queries to improve recommendations and prevent fraud.',
           ],
@@ -50,7 +50,7 @@ function getPolicySections(type, config) {
         {
           heading: '3. How We Use Your Data',
           body: [
-            'To process orders, generate GST-compliant invoices, coordinate courier dispatch, and send order status notifications via email, SMS, or WhatsApp.',
+            'To process orders, generate itemized order bills, coordinate courier dispatch, and send order status notifications via email, SMS, or WhatsApp.',
             'To provide personalized shopping assistance through our store AI assistant, respond to support requests, and process returns or refunds.',
             'To detect and prevent unauthorized access, fraud, chargebacks, or abuse of promotional coupons.',
           ],
@@ -66,7 +66,7 @@ function getPolicySections(type, config) {
           heading: '5. Security & Data Retention',
           body: [
             'All traffic is encrypted using HTTPS/TLS. Passwords are stored using salted bcrypt hashing. Administrative access is restricted by role-based permissions and strict tenant boundaries.',
-            'Order and invoice records are retained as required by Indian GST and taxation laws (typically up to 8 financial years).',
+            'Order and invoice records are retained as required by applicable Indian accounting and commercial laws.',
           ],
         },
         {
@@ -93,8 +93,8 @@ function getPolicySections(type, config) {
         {
           heading: '2. Product Information & Pricing',
           body: [
-            'We strive to display accurate titles, SKUs, HSN codes, GST rates, descriptions, pack quantities, and images. Minor color variations may occur due to lighting or screen settings.',
-            'All prices displayed on the storefront are in Indian Rupees (INR) and inclusive of applicable GST unless explicitly noted otherwise.',
+            'We strive to display accurate titles, SKUs, descriptions, pack quantities, and images. Minor color variations may occur due to lighting or screen settings.',
+            'All prices displayed on the storefront are in Indian Rupees (INR) and represent the final listed price unless delivery charges apply.',
             'In the rare event of a clear pricing or stock error, we reserve the right to cancel the affected order and issue a 100% refund promptly.',
           ],
         },

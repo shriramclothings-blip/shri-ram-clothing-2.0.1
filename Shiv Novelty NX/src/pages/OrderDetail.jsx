@@ -55,7 +55,7 @@ export default function OrderDetail() {
   const currentStepIdx = Math.max(0, STEPS.findIndex((s) => s.key === order.status));
 
   return (
-    <main className="snnx-container py-8 max-w-5xl">
+    <main className="snnx-container py-8">
       <SeoHead title={`Order #${order.order_id}`} />
 
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6 print:hidden">
