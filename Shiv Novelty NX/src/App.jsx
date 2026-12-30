@@ -13,6 +13,7 @@ const Checkout = lazy(() => import('./pages/Checkout'));
 const OrderDetail = lazy(() => import('./pages/OrderDetail'));
 const AdminPanel = lazy(() => import('./pages/AdminPanel'));
 const Policies = lazy(() => import('./pages/Policies'));
+const InvoiceVerify = lazy(() => import('./pages/InvoiceVerify'));
 const Login = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Login })));
 const Register = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Register })));
 const Orders = lazy(() => import('./pages/AccountPages').then((m) => ({ default: m.Orders })));
@@ -65,6 +66,7 @@ export default function App() {
             <Route path="/order/:id" element={<OrderDetail />} />
             <Route path="/track-order" element={<TrackOrder />} />
             <Route path="/order-track/:token" element={<TrackOrder />} />
+            <Route path="/verify-invoice/:token" element={<InvoiceVerify />} />
             <Route path="/wishlist" element={<Wishlist />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/about" element={<About />} />

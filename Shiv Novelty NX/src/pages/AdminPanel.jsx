@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   LayoutDashboard, Package, Boxes, Layers, ShoppingBag, Users, Tag, Image as ImageIcon,
   MessageSquare, Settings, Plus, Trash2, Edit3, Search, Menu, X, Eye,
-  Building2, Star, UploadCloud,
+  Building2, Star, UploadCloud, FileText,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
@@ -12,10 +12,12 @@ import { AdminService, TenantService } from '../services';
 import { TENANT_CONFIG } from '../configuration/tenantConfig';
 import { formatINR, resolveImageUrl } from '../api/client';
 import ProductFormModal from '../components/ProductFormModal';
+import OrderDocsCentre from '../components/OrderDocsCentre';
 import SeoHead from '../components/SeoHead';
 
 const NAV = [
   { id: 'overview', label: 'Overview & Analytics', Icon: LayoutDashboard },
+  { id: 'order-docs', label: 'Order & Docs Centre', Icon: FileText },
   { id: 'products', label: 'Products', Icon: Package },
   { id: 'inventory', label: 'Inventory', Icon: Boxes },
   { id: 'categories', label: 'Categories', Icon: Layers },
@@ -311,7 +313,10 @@ export default function AdminPanel() {
             </div>
             {analytics?.recent_orders?.length > 0 && (
               <div className="p-5 rounded-2xl bg-white border border-[#ECE9F0]">
-                <h2 className="text-sm font-extrabold mb-3">Recent Orders</h2>
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="text-sm font-extrabold">Recent Orders</h2>
+                  <button onClick={() => setTab('order-docs')} className="text-xs font-bold text-[#0F2142] hover:underline cursor-pointer">Open Order &amp; Docs Centre →</button>
+                </div>
                 <div className="divide-y divide-[#F1EEF5] text-xs">
                   {analytics.recent_orders.slice(0, 6).map((o) => (
                     <div key={o.order_id} className="py-2.5 flex items-center justify-between gap-2">
@@ -325,6 +330,9 @@ export default function AdminPanel() {
             )}
           </div>
         )}
+
+        {/* ORDER & DOCUMENTATION CENTRE */}
+        {tab === 'order-docs' && <OrderDocsCentre />}
 
         {/* PRODUCTS */}
         {tab === 'products' && (

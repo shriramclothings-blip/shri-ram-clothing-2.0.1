@@ -326,6 +326,8 @@ app.use('/aditi-assets', express.static(aditiAssetsDir, { maxAge: '7d', immutabl
 
 // ── Fulfillment, COD, Payment-Plan & Order Management ────────────────────────
 app.use('/api/fulfillment', require('./routes/fulfillment'));
+// ── Multi-Tenant Order Documentation, Invoice & Fulfilment Centre ────────────
+app.use('/api/order-docs', require('./routes/orderDocs'));
 
 // ── Private File Collection & Customer Document Transfer (strictly isolated) ──
 const privateFileRoutes = require('./routes/privateFiles');
