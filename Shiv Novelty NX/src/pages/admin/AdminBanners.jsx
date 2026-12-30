@@ -268,11 +268,11 @@ export default function AdminBanners() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div style={{ gridColumn: '1 / -1' }}>
               <label style={{ fontSize: 12, fontWeight: 600, color: '#6b7280', display: 'block', marginBottom: 5 }}>Heading</label>
-              <input value={form.heading} onChange={e => setForm(p => ({ ...p, heading: e.target.value }))} placeholder="e.g. New Collection 2024" style={inp} />
+              <input value={form.heading} onChange={e => setForm(p => ({ ...p, heading: e.target.value }))} placeholder="e.g. Festive Beauty & Jewellery Collection" style={inp} />
             </div>
             <div style={{ gridColumn: '1 / -1' }}>
               <label style={{ fontSize: 12, fontWeight: 600, color: '#6b7280', display: 'block', marginBottom: 5 }}>Subheading</label>
-              <input value={form.subheading} onChange={e => setForm(p => ({ ...p, subheading: e.target.value }))} placeholder="e.g. Premium fashion for the modern man" style={inp} />
+              <input value={form.subheading} onChange={e => setForm(p => ({ ...p, subheading: e.target.value }))} placeholder="e.g. Trending beauty, jewellery & everyday essentials" style={inp} />
             </div>
             <div>
               <label style={{ fontSize: 12, fontWeight: 600, color: '#6b7280', display: 'block', marginBottom: 5 }}>CTA Button Text</label>
@@ -324,7 +324,7 @@ export default function AdminBanners() {
             </div>
             {form.banner_slot === 'mid' && (
               <div style={{ marginTop: 10, padding: '10px 14px', background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: 8, fontSize: 12, color: '#6d28d9' }}>
-                💡 Add a <strong>Mid-Page Banner</strong> section in <strong>Admin → Homepage → Sections</strong> to control where it appears on the homepage.
+                Mid-page banners automatically appear on the homepage and auto-scroll every <strong>5 seconds</strong> (supports both photo &amp; video).
               </div>
             )}
           </div>
@@ -357,7 +357,7 @@ export default function AdminBanners() {
               {/* Order controls */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <button onClick={() => moveOrder(b.id, -1, b.sort_order)} disabled={idx === 0}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af', padding: 2, opacity: idx === 0 ? 0.3 : 1, fontSize: 10 }}></button>
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af', padding: 2, opacity: idx === 0 ? 0.3 : 1, fontSize: 10 }}>▲</button>
                 <button onClick={() => moveOrder(b.id, 1, b.sort_order)} disabled={idx === banners.length - 1}
                   style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af', padding: 2, opacity: idx === banners.length - 1 ? 0.3 : 1, fontSize: 10 }}></button>
               </div>

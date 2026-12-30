@@ -1,13 +1,16 @@
-﻿import { useEffect, useState } from 'react';
+﻿import { useEffect, useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowRight, Sparkles, Gem, Scissors, Home as HomeIcon,
+  ArrowRight, ChevronLeft, ChevronRight, Volume2, VolumeX,
+  Sparkles, Gem, Scissors, Home as HomeIcon,
   ShoppingBag, Smartphone, Wrench, Star, Truck, RotateCcw,
   ShieldCheck, Headphones,
 } from 'lucide-react';
 import api from '../utils/api';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import ProductCard from '../components/ProductCard';
+
+const AUTO_SCROLL_MS = 5000;
 
 const CAT_ICONS = {
   'beauty-personal-care': { Icon: Sparkles, bg: '#FDF2F4', color: '#9D174D' },
@@ -20,15 +23,269 @@ const CAT_ICONS = {
   'trending-featured': { Icon: Star, bg: '#FEFCE8', color: '#A16207' },
 };
 
+const DEFAULT_HERO_SLIDES = [
+  {
+    id: 'def-1',
+    kicker: 'SHIV NOVELTY NX · Shop Smart. Live Better.',
+    heading: 'Your One-Stop Shop for Beauty, Style & More',
+    subheading: 'Discover trending beauty, imitation jewellery, hair clips, scrunchies, daily essentials & gadgets at the best prices.',
+    desktop_image: '/images/hero-beauty.jpg',
+    cta_text: 'Shop Now',
+    cta_link: '/shop',
+  },
+  {
+    id: 'def-2',
+    kicker: 'NEW COLLECTION',
+    heading: 'Trendy Hair Accessories',
+    subheading: 'Elegant clutches, scrunchies, hair bands & bridal hair combs for every occasion.',
+    desktop_image: '/images/promo-hair.jpg',
+    cta_text: 'Explore Hair Accessories',
+    cta_link: '/shop?category=hair-accessories',
+  },
+  {
+    id: 'def-3',
+    kicker: 'FESTIVE & EVERYDAY GLAM',
+    heading: 'Imitation Jewellery Sets',
+    subheading: 'Statement necklaces, earrings, bangles & fashion jewellery crafted for lasting shine.',
+    desktop_image: '/images/promo-jewellery.jpg',
+    cta_text: 'Explore Jewellery',
+    cta_link: '/shop?category=jewellery-imitation',
+  },
+];
+
 const PROMO_TILES = [
   { title: 'Trendy Hair Accessories', sub: 'Style Your Hair, Your Way', img: '/images/promo-hair.jpg', to: '/shop?category=hair-accessories', light: false },
   { title: 'Elegant Jewellery', sub: 'Add a Touch of Elegance', img: '/images/promo-jewellery.jpg', to: '/shop?category=jewellery-imitation', light: true },
   { title: 'Everyday Essentials', sub: 'Smart Choices for a Better You', img: '/images/promo-essentials.jpg', to: '/shop?category=daily-essentials', light: false },
 ];
 
+/** Reusable 5-second auto-scrolling Photo + Video Banner Carousel */
+function BannerCarousel({ slides, height = 'clamp(300px, 42vw, 560px)', rounded = false, fallbackLabel = '' }) {
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const timerRef = useRef(null);
+
+  const count = slides.length;
+  const safeIndex = count > 0 ? index % count : 0;
+  const active = slides[safeIndex];
+
+  useEffect(() => {
+    if (count <= 1 || paused) return;
+    timerRef.current = setInterval(() => {
+      setIndex((i) => (i + 1) % count);
+    }, AUTO_SCROLL_MS);
+    return () => clearInterval(timerRef.current);
+  }, [count, paused]);
+
+  const goPrev = () => setIndex((i) => (i - 1 + count) % count);
+  const goNext = () => setIndex((i) => (i + 1) % count);
+
+  if (!active) return null;
+
+  const hasVideo = Boolean(active.video_url);
+  const focal = active.focal_point || '50% 50%';
+  const showText = Boolean(active.heading || active.subheading || active.cta_text);
+
+  return (
+    <div
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      style={{
+        position: 'relative',
+        width: '100%',
+        minHeight: height,
+        overflow: 'hidden',
+        borderRadius: rounded ? 18 : 0,
+        background: '#0F2142',
+        display: 'flex',
+        alignItems: 'center',
+        boxShadow: rounded ? '0 8px 28px rgba(15,33,66,0.1)' : 'none',
+      }}
+    >
+      {/* Background Media: Video (priority) or Responsive Photo */}
+      {slides.map((s, idx) => {
+        const isCurrent = idx === safeIndex;
+        const vid = s.video_url;
+        const pos = s.focal_point || (idx === 0 ? 'center right' : '50% 50%');
+        return (
+          <div
+            key={s.id || idx}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              opacity: isCurrent ? 1 : 0,
+              transition: 'opacity 0.65s ease',
+              pointerEvents: isCurrent ? 'auto' : 'none',
+            }}
+          >
+            {vid ? (
+              <video
+                src={vid}
+                poster={s.desktop_image || undefined}
+                autoPlay
+                muted={muted}
+                loop
+                playsInline
+                style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: pos }}
+              />
+            ) : (
+              <picture>
+                {s.mobile_image && <source media="(max-width: 767px)" srcSet={s.mobile_image} />}
+                <img
+                  src={s.desktop_image || s.mobile_image || '/images/hero-beauty.jpg'}
+                  alt={s.heading || fallbackLabel || 'SHIV NOVELTY NX'}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: pos }}
+                />
+              </picture>
+            )}
+          </div>
+        );
+      })}
+
+      {/* Contrast Scrim (only when text overlay is shown) */}
+      {showText && (
+        <div style={{
+          position: 'absolute', inset: 0, zIndex: 1,
+          background: 'linear-gradient(90deg, rgba(15,33,66,0.82) 0%, rgba(15,33,66,0.48) 46%, rgba(15,33,66,0.08) 100%)',
+        }} />
+      )}
+
+      {/* Overlay Content */}
+      {showText && (
+        <div className={rounded ? '' : 'wrap'} style={{
+          position: 'relative', zIndex: 2, width: '100%',
+          padding: rounded ? 'clamp(22px, 3vw, 44px)' : undefined,
+          paddingTop: 'clamp(28px, 4vw, 56px)',
+          paddingBottom: 'clamp(36px, 4.5vw, 64px)',
+        }}>
+          <div style={{ maxWidth: 'min(620px, 100%)' }}>
+            {(active.kicker || fallbackLabel) && (
+              <span style={{
+                display: 'inline-block', padding: '5px 14px', borderRadius: 999,
+                background: 'rgba(255,255,255,0.16)', backdropFilter: 'blur(6px)',
+                color: '#FDE68A', fontSize: 'clamp(10px, 0.95vw, 12px)', fontWeight: 800,
+                letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: 14,
+                border: '1px solid rgba(255,255,255,0.2)',
+              }}>
+                {active.kicker || fallbackLabel}
+              </span>
+            )}
+            {active.heading && (
+              <h2 style={{
+                fontSize: rounded ? 'clamp(22px, 3.2vw, 40px)' : 'clamp(28px, 4.8vw, 60px)',
+                fontWeight: 900, lineHeight: 1.08, color: '#FFFFFF',
+                margin: '0 0 12px', letterSpacing: '-0.025em',
+                textShadow: '0 2px 16px rgba(0,0,0,0.25)',
+              }}>
+                {active.heading}
+              </h2>
+            )}
+            {active.subheading && (
+              <p style={{
+                fontSize: 'clamp(13px, 1.3vw, 17px)', color: 'rgba(241,245,249,0.92)',
+                lineHeight: 1.55, margin: '0 0 24px', maxWidth: 480,
+              }}>
+                {active.subheading}
+              </p>
+            )}
+            {active.cta_text && (
+              <Link to={active.cta_link || '/shop'}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 8,
+                  padding: '12px 26px', borderRadius: 999,
+                  background: '#FFFFFF', color: '#0F2142',
+                  fontSize: 'clamp(12.5px, 1vw, 14px)', fontWeight: 800,
+                  textDecoration: 'none', boxShadow: '0 6px 22px rgba(0,0,0,0.25)',
+                }}>
+                {active.cta_text} <ArrowRight size={16} />
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Video Mute Toggle */}
+      {hasVideo && (
+        <button
+          onClick={() => setMuted((m) => !m)}
+          aria-label={muted ? 'Unmute video' : 'Mute video'}
+          style={{
+            position: 'absolute', bottom: 16, right: 16, zIndex: 4,
+            width: 36, height: 36, borderRadius: '50%',
+            background: 'rgba(15,33,66,0.75)', color: '#fff',
+            border: '1px solid rgba(255,255,255,0.25)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+          }}
+        >
+          {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+        </button>
+      )}
+
+      {/* Prev / Next Arrows */}
+      {count > 1 && (
+        <>
+          <button
+            onClick={goPrev}
+            aria-label="Previous slide"
+            style={{
+              position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', zIndex: 3,
+              width: 38, height: 38, borderRadius: '50%',
+              background: 'rgba(255,255,255,0.88)', color: '#0F2142',
+              border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              cursor: 'pointer', boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
+            }}
+          >
+            <ChevronLeft size={20} />
+          </button>
+          <button
+            onClick={goNext}
+            aria-label="Next slide"
+            style={{
+              position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', zIndex: 3,
+              width: 38, height: 38, borderRadius: '50%',
+              background: 'rgba(255,255,255,0.88)', color: '#0F2142',
+              border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              cursor: 'pointer', boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
+            }}
+          >
+            <ChevronRight size={20} />
+          </button>
+
+          {/* Pagination Dots + 5s Auto-Scroll Progress */}
+          <div style={{
+            position: 'absolute', bottom: 16, left: '50%', transform: 'translateX(-50%)',
+            zIndex: 3, display: 'flex', alignItems: 'center', gap: 8,
+            padding: '5px 10px', borderRadius: 999, background: 'rgba(15,33,66,0.45)',
+          }}>
+            {slides.map((s, idx) => (
+              <button
+                key={s.id || idx}
+                onClick={() => setIndex(idx)}
+                aria-label={`Slide ${idx + 1}`}
+                style={{
+                  width: idx === safeIndex ? 24 : 8,
+                  height: 8,
+                  borderRadius: 999,
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                  transition: 'all 0.25s ease',
+                  background: idx === safeIndex ? '#FFFFFF' : 'rgba(255,255,255,0.48)',
+                }}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function Home() {
   const { settings, categories = [] } = useSiteSettings();
-  const [banners, setBanners] = useState([]);
+  const [heroBanners, setHeroBanners] = useState([]);
+  const [midBanners, setMidBanners] = useState([]);
   const [products, setProducts] = useState([]);
   const [trending, setTrending] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -37,11 +294,13 @@ export default function Home() {
     let active = true;
     Promise.allSettled([
       api.get('/homepage/banners'),
+      api.get('/homepage/mid-banners'),
       api.get('/products', { params: { limit: 20, sort: 'newest' } }),
       api.get('/products', { params: { limit: 10, trending: 'true' } }),
-    ]).then(([bRes, pRes, tRes]) => {
+    ]).then(([bRes, mRes, pRes, tRes]) => {
       if (!active) return;
-      if (bRes.status === 'fulfilled' && Array.isArray(bRes.value.data)) setBanners(bRes.value.data);
+      if (bRes.status === 'fulfilled' && Array.isArray(bRes.value.data)) setHeroBanners(bRes.value.data);
+      if (mRes.status === 'fulfilled' && Array.isArray(mRes.value.data)) setMidBanners(mRes.value.data);
       if (pRes.status === 'fulfilled') setProducts(pRes.value.data?.products || []);
       if (tRes.status === 'fulfilled') setTrending(tRes.value.data?.products || []);
       setLoading(false);
@@ -49,83 +308,20 @@ export default function Home() {
     return () => { active = false; };
   }, []);
 
-  const heroBanner = banners[0] || null;
+  const heroSlides = heroBanners.length > 0
+    ? heroBanners
+    : DEFAULT_HERO_SLIDES.map((s, i) => i === 0 && settings.hero_heading ? { ...s, heading: settings.hero_heading } : s);
+
   const displayTrending = trending.length ? trending : products.slice(0, 10);
 
   return (
     <main style={{ background: '#FFFFFF', width: '100%', overflowX: 'hidden' }}>
-      {/* Full-Screen Edge-to-Edge Hero Banner */}
-      <section style={{ width: '100%', position: 'relative', overflow: 'hidden', background: '#F5E9E2' }}>
-        <div style={{
-          position: 'relative',
-          width: '100%',
-          minHeight: 'clamp(300px, 42vw, 560px)',
-          display: 'flex',
-          alignItems: 'center',
-        }}>
-          <img
-            src={heroBanner?.desktop_image || '/images/hero-beauty.jpg'}
-            alt={heroBanner?.heading || 'SHIV NOVELTY NX'}
-            style={{
-              position: 'absolute', inset: 0, width: '100%', height: '100%',
-              objectFit: 'cover', objectPosition: 'center right',
-            }}
-          />
-          <div style={{
-            position: 'absolute', inset: 0,
-            background: 'linear-gradient(90deg, rgba(255,248,243,0.96) 0%, rgba(255,248,243,0.82) 42%, rgba(255,248,243,0.12) 100%)',
-          }} />
-          <div className="wrap" style={{ position: 'relative', zIndex: 2, paddingTop: 'clamp(28px, 4vw, 56px)', paddingBottom: 'clamp(28px, 4vw, 56px)' }}>
-            <div style={{ maxWidth: 'min(620px, 100%)' }}>
-              <span style={{
-                display: 'inline-block', padding: '5px 14px', borderRadius: 999,
-                background: 'rgba(157,23,77,0.1)', color: '#9D174D',
-                fontSize: 'clamp(10px, 1vw, 12px)', fontWeight: 800,
-                letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: 14,
-              }}>
-                SHIV NOVELTY NX · Shop Smart. Live Better.
-              </span>
-              <h1 style={{
-                fontSize: 'clamp(28px, 4.8vw, 60px)', fontWeight: 900, lineHeight: 1.06,
-                color: '#0F2142', margin: '0 0 14px', letterSpacing: '-0.028em',
-              }}>
-                {heroBanner?.heading || settings.hero_heading || 'Your One-Stop Shop for Beauty, Style & More'}
-              </h1>
-              <p style={{
-                fontSize: 'clamp(13.5px, 1.35vw, 18px)', color: '#334155', lineHeight: 1.55,
-                margin: '0 0 26px', maxWidth: 500,
-              }}>
-                {heroBanner?.subheading || 'Discover trending beauty, imitation jewellery, hair clips, scrunchies, daily essentials & gadgets at the best prices.'}
-              </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                <Link to={heroBanner?.cta_link || '/shop'}
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: 8,
-                    padding: '13px 28px', borderRadius: 999,
-                    background: '#0F2142', color: '#fff',
-                    fontSize: 'clamp(12.5px, 1vw, 14px)', fontWeight: 700,
-                    textDecoration: 'none', boxShadow: '0 6px 20px rgba(15,33,66,0.22)',
-                  }}>
-                  {heroBanner?.cta_text || 'Shop Now'} <ArrowRight size={16} />
-                </Link>
-                <Link to="/shop?category=jewellery-imitation"
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: 6,
-                    padding: '13px 24px', borderRadius: 999,
-                    background: 'rgba(255,255,255,0.92)', color: '#0F2142',
-                    border: '1.5px solid #cbd5e1',
-                    fontSize: 'clamp(12.5px, 1vw, 14px)', fontWeight: 700,
-                    textDecoration: 'none',
-                  }}>
-                  Explore Jewellery
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* 1. Full-Screen 5-Second Auto-Scrolling Hero Banner (Photo + Video) */}
+      <section style={{ width: '100%' }}>
+        <BannerCarousel slides={heroSlides} height="clamp(300px, 42vw, 560px)" fallbackLabel="SHIV NOVELTY NX · Shop Smart. Live Better." />
       </section>
 
-      {/* Shop By Category — 8 cols Desktop, 4 cols Tablet/Mobile */}
+      {/* 2. Shop By Category — 8 cols Desktop, 4 cols Tablet/Mobile */}
       <section style={{ padding: 'clamp(22px, 3vw, 36px) 0', borderBottom: '1px solid #f1f5f9' }}>
         <div className="wrap">
           <div className="snnx-cat-grid">
@@ -158,7 +354,16 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 3 Full-Width Promo Highlight Cards */}
+      {/* 3. Live Middle Banners Carousel (5s Auto-Scroll + Photo & Video Upload!) */}
+      {midBanners.length > 0 && (
+        <section style={{ padding: 'clamp(20px, 2.5vw, 32px) 0 0' }}>
+          <div className="wrap">
+            <BannerCarousel slides={midBanners} height="clamp(200px, 26vw, 360px)" rounded fallbackLabel="Featured Campaign" />
+          </div>
+        </section>
+      )}
+
+      {/* 4. 3 Full-Width Promo Highlight Cards */}
       <section style={{ padding: 'clamp(20px, 2.5vw, 34px) 0' }}>
         <div className="wrap">
           <div className="snnx-promo-grid">
@@ -199,7 +404,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Trending Products — Full-Width Responsive Grid (2 / 3 / 4 / 5 cols) */}
+      {/* 5. Trending Products — Full-Width Responsive Grid (2 / 3 / 4 / 5 cols) */}
       <section style={{ padding: 'clamp(18px, 2.5vw, 34px) 0 clamp(28px, 3.5vw, 48px)' }}>
         <div className="wrap">
           <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginBottom: 20 }}>
@@ -235,7 +440,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Latest Arrivals */}
+      {/* 6. Latest Arrivals */}
       {products.length > 0 && (
         <section style={{ padding: 'clamp(28px, 3.5vw, 48px) 0', background: '#F8FAFC', borderTop: '1px solid #e2e8f0' }}>
           <div className="wrap">
@@ -259,7 +464,7 @@ export default function Home() {
         </section>
       )}
 
-      {/* Full-Width Trust Strip */}
+      {/* 7. Full-Width Trust Strip */}
       <section style={{ padding: 'clamp(22px, 3vw, 36px) 0', borderTop: '1px solid #e2e8f0', background: '#fff' }}>
         <div className="wrap">
           <div className="snnx-trust-grid">

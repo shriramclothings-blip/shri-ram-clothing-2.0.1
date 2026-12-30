@@ -48,9 +48,9 @@ router.get('/settings', optionalAuth, hp.getSettings);
 // Banners
 router.get('/admin/banners',           ...guard, hp.getBanners);
 router.post('/admin/banners',          ...guard, uploadBanner, hp.createBanner);
+router.put('/admin/banners/reorder',   ...guard, hp.reorderBanners);
 router.put('/admin/banners/:id',       ...guard, uploadBanner, hp.updateBanner);
 router.delete('/admin/banners/:id',    ...guard, hp.deleteBanner);
-router.put('/admin/banners/reorder',   ...guard, hp.reorderBanners);
 
 // Sections
 router.get('/admin/sections',              ...guard, hp.getSections);
