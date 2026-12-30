@@ -336,19 +336,52 @@ const createProduct = async (req, res) => {
     const parsedCustomAttrs = parseJsonField(req.body.custom_attributes, {}) || {};
     const parsedSeoMeta = parseJsonField(req.body.seo_meta, {}) || {};
     const parsedSecondaryCats = parseJsonField(req.body.secondary_category_ids, []) || [];
+    const parsedTags = parseJsonField(req.body.tags, []) || [];
+    const parsedAttrs = parseJsonField(req.body.attributes, {}) || {};
+    const parsedSpecs = parseJsonField(req.body.specifications, {}) || {};
+
+    // Reconcile MRP / selling_price / discount_percent cleanly
+    let effPrice = Number(price || 0);
+    let effMrp = req.body.mrp !== undefined && req.body.mrp !== '' ? Number(req.body.mrp) : effPrice;
+    let effDisc = Number(discount_percent || 0);
+    if (req.body.selling_price !== undefined && req.body.selling_price !== '') {
+      const sellNum = Number(req.body.selling_price);
+      if (Number.isFinite(sellNum) && sellNum > 0) {
+        effMrp = Math.max(effMrp || sellNum, sellNum);
+        effPrice = effMrp;
+        if (discount_percent === undefined || discount_percent === '' || Number(discount_percent) === 0) {
+          effDisc = effMrp > sellNum ? Number((((effMrp - sellNum) / effMrp) * 100).toFixed(2)) : 0;
+        }
+      }
+    }
+    const effPurchasePrice = req.body.purchase_price !== undefined && req.body.purchase_price !== '' ? Number(req.body.purchase_price) : null;
+    const effGstRate = req.body.gst_rate !== undefined && req.body.gst_rate !== '' ? Number(req.body.gst_rate) : null;
+    const effFeatured = req.body.is_featured === true || req.body.is_featured === 'true';
+    const effTrending = req.body.is_trending === true || req.body.is_trending === 'true';
+    const effVisible = req.body.website_visible === undefined ? true : (req.body.website_visible === true || req.body.website_visible === 'true');
 
     const result = await client.query(
       `INSERT INTO src_products
-         (business_id, title, description, price, discount_percent, category_id, seller_id, status, gender,
+         (business_id, title, description, price, mrp, purchase_price, discount_percent, category_id, seller_id, status, gender,
           product_code, size_system, size_template_id, size_guide_id, fit_type, custom_size_guide,
-          product_type, custom_attributes, seo_meta, video_url, sku, secondary_category_ids)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18::jsonb,$19,$20,$21::jsonb) RETURNING *`,
+          product_type, custom_attributes, seo_meta, video_url, sku, secondary_category_ids,
+          hsn_code, gst_rate, barcode, manufacturer, tags, attributes, specifications,
+          is_featured, is_trending, website_visible)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20::jsonb,$21,$22,$23::jsonb,$24,$25,$26,$27,$28::jsonb,$29::jsonb,$30::jsonb,$31,$32,$33) RETURNING *`,
       [
-        businessId, title, description, price, discount_percent, category_id || null, req.user.id, status, effectiveGender,
+        businessId, String(title).trim(), description || null, effPrice, effMrp, effPurchasePrice, effDisc,
+        category_id || null, req.user.id, status, effectiveGender,
         productCode, resolvedSizeSystem, size_template_id || null, size_guide_id || null, fit_type || 'Standard',
         parsedCustomGuide ? JSON.stringify(parsedCustomGuide) : null,
         productType, JSON.stringify(parsedCustomAttrs), JSON.stringify(parsedSeoMeta),
         req.body.video_url || null, req.body.sku || null, JSON.stringify(parsedSecondaryCats),
+        req.body.hsn_code || null, effGstRate, req.body.barcode || null, req.body.manufacturer || null,
+        JSON.stringify(Array.isArray(parsedTags) ? parsedTags : []),
+        JSON.stringify(parsedAttrs || {}),
+        JSON.stringify(parsedSpecs || {}),
+        isAdminRole ? effFeatured : false,
+        isAdminRole ? effTrending : false,
+        effVisible,
       ]
     );
     const product = result.rows[0];

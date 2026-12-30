@@ -39,9 +39,10 @@ export function Login() {
         <button type="submit" disabled={loading} className="w-full h-11 rounded-full bg-[#2D0A4E] hover:bg-[#3E1268] text-white text-sm font-bold cursor-pointer disabled:opacity-50">
           {loading ? 'Signing in...' : 'Sign In'}
         </button>
-        <p className="text-xs text-center text-[#6B6478]">
-          New to {config.shortName}? <Link to="/register" className="text-[#2D0A4E] font-bold hover:underline">Create Account</Link>
-        </p>
+        <div className="flex items-center justify-between text-xs text-[#6B6478]">
+          <Link to="/forgot-password" className="hover:text-[#2D0A4E] font-medium">Forgot password?</Link>
+          <Link to="/register" className="text-[#2D0A4E] font-bold hover:underline">Create Account</Link>
+        </div>
       </form>
     </main>
   );

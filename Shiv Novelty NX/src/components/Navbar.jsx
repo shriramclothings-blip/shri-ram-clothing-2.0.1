@@ -303,7 +303,7 @@ export default function Navbar() {
           </div>
 
           <Link
-            to="/shop?category=special-deals&sort=popular"
+            to="/deals"
             className="inline-flex items-center gap-1.5 bg-[#2D0A4E] hover:bg-[#7A1442] text-white text-xs font-semibold px-4 py-1.5 rounded-full transition-colors shrink-0"
           >
             <Flame className="w-3.5 h-3.5 text-amber-300" />

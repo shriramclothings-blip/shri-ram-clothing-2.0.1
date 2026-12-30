@@ -934,6 +934,27 @@ const updateCategory = async (req, res) => {
   }
 };
 
+const deleteCategory = async (req, res) => {
+  try {
+    const businessId = getEffectiveBusinessId(req);
+    const { invalidate } = require('../services/cacheService');
+    const result = await pool.query(
+      'DELETE FROM src_categories WHERE id=$1 AND business_id=$2 RETURNING id, name',
+      [req.params.id, businessId]
+    );
+    if (!result.rows.length) return res.status(404).json({ message: 'Category not found' });
+    await Promise.all([
+      invalidate(`t:${businessId}:categories:*`),
+      invalidate(`t:${businessId}:products:*`),
+      invalidate('categories:*'),
+      invalidate('products:*'),
+    ]).catch(() => {});
+    res.json({ message: 'Category deleted', deleted: result.rows[0] });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
 // ── Coupons (tenant-scoped) ───────────────────────────────────────────────────
 const getCoupons = async (req, res) => {
   try {
@@ -1004,7 +1025,7 @@ module.exports = {
   setFreeDelivery, getFreeDeliveryUsers, checkFreeDelivery,
   getAdminProducts, updateProductStatus, deleteAdminProduct,
   getAdminOrders, updateOrderStatus,
-  getAdminCategories, createCategory, updateCategory,
+  getAdminCategories, createCategory, updateCategory, deleteCategory,
   getCoupons, createCoupon, toggleCoupon, deleteCoupon,
   getActivityLogs,
 };

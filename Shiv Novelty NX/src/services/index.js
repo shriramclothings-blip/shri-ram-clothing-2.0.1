@@ -80,6 +80,15 @@ export const AdminService = {
   getCategories: () => api.get('/admin/categories').then((r) => r.data),
   createCategory: (payload) => api.post('/admin/categories', payload).then((r) => r.data),
   updateCategory: (id, payload) => api.put(`/admin/categories/${id}`, payload).then((r) => r.data),
+  deleteCategory: (id) => api.delete(`/admin/categories/${id}`).then((r) => r.data),
+  addProductImages: (productId, formData) =>
+    api.post(`/products/${productId}/images`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data),
+  deleteProductImage: (productId, imageId) => api.delete(`/products/${productId}/images/${imageId}`).then((r) => r.data),
+  setPrimaryImage: (productId, imageId) => api.put(`/products/${productId}/images/${imageId}/primary`, { scope: 'global' }).then((r) => r.data),
+  getAdminReviews: (params = {}) => api.get('/products/admin/reviews', { params }).then((r) => r.data),
+  getReviewStats: () => api.get('/products/admin/reviews/stats').then((r) => r.data),
+  updateReview: (reviewId, payload) => api.put(`/products/admin/reviews/${reviewId}`, payload).then((r) => r.data),
+  deleteReview: (reviewId) => api.delete(`/products/admin/reviews/${reviewId}`).then((r) => r.data),
   getCoupons: () => api.get('/admin/coupons').then((r) => r.data),
   createCoupon: (payload) => api.post('/admin/coupons', payload).then((r) => r.data),
   toggleCoupon: (id) => api.put(`/admin/coupons/${id}/toggle`).then((r) => r.data),
@@ -87,5 +96,11 @@ export const AdminService = {
   getBanners: () => api.get('/homepage/admin/banners').then((r) => r.data),
   createBanner: (formData) =>
     api.post('/homepage/admin/banners', formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data),
+  updateBanner: (id, formData) =>
+    api.put(`/homepage/admin/banners/${id}`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data),
   deleteBanner: (id) => api.delete(`/homepage/admin/banners/${id}`).then((r) => r.data),
+  getUserDetail: (id) => api.get(`/admin/users/${id}`).then((r) => r.data),
+  getLogs: () => api.get('/admin/logs').then((r) => r.data),
+  getSiteSettings: () => api.get('/homepage/admin/settings').then((r) => r.data),
+  updateSiteSettings: (payload) => api.put('/homepage/admin/settings', payload).then((r) => r.data),
 };

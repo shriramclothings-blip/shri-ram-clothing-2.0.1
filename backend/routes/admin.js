@@ -146,6 +146,7 @@ router.put('/orders/:id/status', ...guard, admin.updateOrderStatus);
 router.get('/categories', ...guard, admin.getAdminCategories);
 router.post('/categories', ...guard, uploadProduct.single('image'), admin.createCategory);
 router.put('/categories/:id', ...guard, uploadProduct.single('image'), admin.updateCategory);
+router.delete('/categories/:id', ...guard, admin.deleteCategory);
 router.get('/coupons', ...guard, admin.getCoupons);
 router.post('/coupons', ...guard, admin.createCoupon);
 router.put('/coupons/:id/toggle', ...guard, admin.toggleCoupon);

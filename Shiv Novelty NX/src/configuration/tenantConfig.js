@@ -27,6 +27,12 @@ export const TENANT_CONFIG = {
   ],
   assistantName: 'Shivra',
   storagePrefix: 'snnx_',
+  technologyPartner: 'Dinesh Global Enterprises Pvt. Ltd.',
+  technologyPartnerRole: 'Technology Partner, Operations & Platform Managed by',
+  gstPlaceholder: '24AAAAA0000A1Z5',
+  grievanceOfficer: 'Grievance Officer — Shiv Novelty NX',
+  grievanceEmail: 'grievance@shivnoveltynx.com',
+  grievanceResponseSla: '48 hours (resolution within 30 days)',
 };
 
 /**

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { Routes, Route, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import MobileBottomNav from './components/MobileBottomNav';
 import ChatWidget from './components/ChatWidget';
 
 const Home = lazy(() => import('./pages/Home'));
@@ -9,7 +10,9 @@ const Shop = lazy(() => import('./pages/Shop'));
 const ProductDetail = lazy(() => import('./pages/ProductDetail'));
 const Cart = lazy(() => import('./pages/Cart'));
 const Checkout = lazy(() => import('./pages/Checkout'));
+const OrderDetail = lazy(() => import('./pages/OrderDetail'));
 const AdminPanel = lazy(() => import('./pages/AdminPanel'));
+const Policies = lazy(() => import('./pages/Policies'));
 const Login = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Login })));
 const Register = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Register })));
 const Orders = lazy(() => import('./pages/AccountPages').then((m) => ({ default: m.Orders })));
@@ -17,7 +20,10 @@ const TrackOrder = lazy(() => import('./pages/AccountPages').then((m) => ({ defa
 const Wishlist = lazy(() => import('./pages/AccountPages').then((m) => ({ default: m.Wishlist })));
 const Profile = lazy(() => import('./pages/AccountPages').then((m) => ({ default: m.Profile })));
 const Contact = lazy(() => import('./pages/StaticPages').then((m) => ({ default: m.Contact })));
-const PolicyPage = lazy(() => import('./pages/StaticPages').then((m) => ({ default: m.PolicyPage })));
+const Deals = lazy(() => import('./pages/StorePages').then((m) => ({ default: m.Deals })));
+const About = lazy(() => import('./pages/StorePages').then((m) => ({ default: m.About })));
+const FAQ = lazy(() => import('./pages/StorePages').then((m) => ({ default: m.FAQ })));
+const ForgotPassword = lazy(() => import('./pages/StorePages').then((m) => ({ default: m.ForgotPassword })));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -35,6 +41,9 @@ function PageLoader() {
 }
 
 export default function App() {
+  const { pathname } = useLocation();
+  const isAdminRoute = pathname.startsWith('/admin');
+
   return (
     <div className="min-h-screen flex flex-col bg-white">
       <ScrollToTop />
@@ -44,28 +53,43 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/shop" element={<Shop />} />
+            <Route path="/search" element={<Shop />} />
+            <Route path="/deals" element={<Deals />} />
             <Route path="/product/:id" element={<ProductDetail />} />
             <Route path="/cart" element={<Cart />} />
             <Route path="/checkout" element={<Checkout />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/orders" element={<Orders />} />
+            <Route path="/order/:id" element={<OrderDetail />} />
             <Route path="/track-order" element={<TrackOrder />} />
+            <Route path="/order-track/:token" element={<TrackOrder />} />
             <Route path="/wishlist" element={<Wishlist />} />
             <Route path="/profile" element={<Profile />} />
+            <Route path="/about" element={<About />} />
+            <Route path="/faq" element={<FAQ />} />
             <Route path="/contact" element={<Contact />} />
-            <Route path="/privacy" element={<PolicyPage type="privacy" />} />
-            <Route path="/terms" element={<PolicyPage type="terms" />} />
-            <Route path="/shipping-policy" element={<PolicyPage type="shipping" />} />
-            <Route path="/return-policy" element={<PolicyPage type="return" />} />
-            <Route path="/refund-policy" element={<PolicyPage type="refund" />} />
+            {/* All 9 Comprehensive Store Policies */}
+            <Route path="/privacy" element={<Policies type="privacy" />} />
+            <Route path="/terms" element={<Policies type="terms" />} />
+            <Route path="/shipping-policy" element={<Policies type="shipping" />} />
+            <Route path="/return-policy" element={<Policies type="return" />} />
+            <Route path="/refund-policy" element={<Policies type="refund" />} />
+            <Route path="/cancellation-policy" element={<Policies type="cancellation" />} />
+            <Route path="/cookies-policy" element={<Policies type="cookies" />} />
+            <Route path="/disclaimer" element={<Policies type="disclaimer" />} />
+            <Route path="/legal" element={<Policies type="legal" />} />
+            {/* Business Admin Console */}
             <Route path="/admin" element={<AdminPanel />} />
+            <Route path="/admin/*" element={<AdminPanel />} />
             <Route path="*" element={<Home />} />
           </Routes>
         </Suspense>
       </div>
-      <Footer />
-      <ChatWidget />
+      {!isAdminRoute && <Footer />}
+      <MobileBottomNav />
+      {!isAdminRoute && <ChatWidget />}
     </div>
   );
 }
