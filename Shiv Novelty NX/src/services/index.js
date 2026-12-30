@@ -1,0 +1,91 @@
+import api from '../api/client';
+
+export const TenantService = {
+  getConfig: () => api.get('/tenant/config').then((r) => r.data),
+  updateConfig: (payload) => api.put('/tenant/config', payload).then((r) => r.data),
+  getAttributeTemplates: () => api.get('/tenant/attribute-templates').then((r) => r.data),
+};
+
+export const CatalogService = {
+  getCategories: () => api.get('/products/categories').then((r) => r.data),
+  getProducts: (params = {}) => api.get('/products', { params }).then((r) => r.data),
+  getProduct: (id) => api.get(`/products/${id}`).then((r) => r.data),
+  getReviews: (id, params = {}) => api.get(`/products/${id}/reviews`, { params }).then((r) => r.data),
+  addReview: (id, formData) =>
+    api.post(`/products/${id}/reviews`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then((r) => r.data),
+  getBanners: () => api.get('/homepage/banners').then((r) => r.data),
+  getMidBanners: () => api.get('/homepage/mid-banners').then((r) => r.data),
+  getSettings: () => api.get('/homepage/settings').then((r) => r.data),
+};
+
+export const AuthService = {
+  login: (email, password) => api.post('/auth/login', { email, password }).then((r) => r.data),
+  register: (payload) => api.post('/auth/register', payload).then((r) => r.data),
+  me: () => api.get('/auth/me').then((r) => r.data),
+  logout: () => api.post('/auth/logout').then((r) => r.data),
+  updateProfile: (payload) => api.put('/auth/profile', payload).then((r) => r.data),
+  forgotPassword: (email) => api.post('/auth/forgot-password', { email }).then((r) => r.data),
+};
+
+export const CartService = {
+  getCart: () => api.get('/cart').then((r) => r.data),
+  addItem: (payload) => api.post('/cart', payload).then((r) => r.data),
+  updateItem: (id, quantity) => api.put(`/cart/${id}`, { quantity }).then((r) => r.data),
+  removeItem: (id) => api.delete(`/cart/${id}`).then((r) => r.data),
+  clear: () => api.delete('/cart/clear').then((r) => r.data),
+};
+
+export const UserService = {
+  getWishlist: () => api.get('/users/wishlist').then((r) => r.data),
+  toggleWishlist: (product_id) => api.post('/users/wishlist', { product_id }).then((r) => r.data),
+  getAddresses: () => api.get('/users/addresses').then((r) => r.data),
+  addAddress: (payload) => api.post('/users/addresses', payload).then((r) => r.data),
+  updateAddress: (id, payload) => api.put(`/users/addresses/${id}`, payload).then((r) => r.data),
+  deleteAddress: (id) => api.delete(`/users/addresses/${id}`).then((r) => r.data),
+  getNotifications: () => api.get('/users/notifications').then((r) => r.data),
+  markAllRead: () => api.put('/users/notifications/read').then((r) => r.data),
+};
+
+export const OrderService = {
+  placeOrder: (payload) => api.post('/orders', payload).then((r) => r.data),
+  initiatePaytm: (payload) => api.post('/orders/paytm/initiate', payload).then((r) => r.data),
+  getMyOrders: () => api.get('/orders/my').then((r) => r.data),
+  getOrder: (id) => api.get(`/orders/${id}`).then((r) => r.data),
+  validateCoupon: (code, cart_total) => api.post('/orders/coupon/validate', { code, cart_total }).then((r) => r.data),
+  trackPublic: (token) => api.get(`/track/${token}`).then((r) => r.data),
+};
+
+export const ChatbotService = {
+  sendMessage: (message, conversation_history = []) =>
+    api.post('/chatbot/chat', { message, conversation_history }).then((r) => r.data),
+  getSuggestions: () => api.get('/chatbot/suggestions').then((r) => r.data),
+};
+
+export const AdminService = {
+  getStats: () => api.get('/admin/stats').then((r) => r.data),
+  getAnalytics: (period = '30d') => api.get('/admin/analytics', { params: { period } }).then((r) => r.data),
+  getProducts: (params = {}) => api.get('/admin/products', { params }).then((r) => r.data),
+  createProduct: (formData) =>
+    api.post('/products', formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data),
+  updateProduct: (id, formData) =>
+    api.put(`/admin/products/${id}`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data),
+  deleteProduct: (id) => api.delete(`/admin/products/${id}`).then((r) => r.data),
+  getOrders: (params = {}) => api.get('/admin/orders', { params }).then((r) => r.data),
+  updateOrderStatus: (id, status, rejection_reason) =>
+    api.put(`/admin/orders/${id}/status`, { status, rejection_reason }).then((r) => r.data),
+  getUsers: (params = {}) => api.get('/admin/users', { params }).then((r) => r.data),
+  toggleBanUser: (id) => api.put(`/admin/users/${id}/ban`).then((r) => r.data),
+  getCategories: () => api.get('/admin/categories').then((r) => r.data),
+  createCategory: (payload) => api.post('/admin/categories', payload).then((r) => r.data),
+  updateCategory: (id, payload) => api.put(`/admin/categories/${id}`, payload).then((r) => r.data),
+  getCoupons: () => api.get('/admin/coupons').then((r) => r.data),
+  createCoupon: (payload) => api.post('/admin/coupons', payload).then((r) => r.data),
+  toggleCoupon: (id) => api.put(`/admin/coupons/${id}/toggle`).then((r) => r.data),
+  deleteCoupon: (id) => api.delete(`/admin/coupons/${id}`).then((r) => r.data),
+  getBanners: () => api.get('/homepage/admin/banners').then((r) => r.data),
+  createBanner: (formData) =>
+    api.post('/homepage/admin/banners', formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data),
+  deleteBanner: (id) => api.delete(`/homepage/admin/banners/${id}`).then((r) => r.data),
+};

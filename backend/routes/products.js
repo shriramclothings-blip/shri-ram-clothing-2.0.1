@@ -11,16 +11,17 @@ router.get('/categories', getCategories);
 router.get('/', getProducts);
 
 // Admin review management
-router.get('/admin/reviews/export', auth, requireRole('admin', 'super_admin'), exportReviews);
-router.get('/admin/reviews', auth, requireRole('admin', 'super_admin'), getAdminReviews);
-router.get('/admin/reviews/stats', auth, requireRole('admin', 'super_admin'), getReviewStats);
-router.put('/admin/reviews/:reviewId', auth, requireRole('admin', 'super_admin'), updateReview);
-router.delete('/admin/reviews/:reviewId', auth, requireRole('admin', 'super_admin'), deleteReview);
+const tenantAdminRoles = ['admin', 'super_admin', 'business_owner', 'store_admin'];
+router.get('/admin/reviews/export', auth, requireRole(...tenantAdminRoles), exportReviews);
+router.get('/admin/reviews', auth, requireRole(...tenantAdminRoles), getAdminReviews);
+router.get('/admin/reviews/stats', auth, requireRole(...tenantAdminRoles), getReviewStats);
+router.put('/admin/reviews/:reviewId', auth, requireRole(...tenantAdminRoles), updateReview);
+router.delete('/admin/reviews/:reviewId', auth, requireRole(...tenantAdminRoles), deleteReview);
 
 router.get('/:id/reviews', getProductReviews);
 router.get('/:id', getProduct);
 // Create product — POST /products (no id)
-router.post('/', auth, requireRole('seller', 'admin', 'super_admin'), uploadProduct.any(), createProduct);
+router.post('/', auth, requireRole('seller', 'admin', 'super_admin', 'business_owner', 'store_admin', 'store_manager'), uploadProduct.any(), createProduct);
 router.put('/:id', auth, uploadProduct.any(), updateProduct);
 router.delete('/:id', auth, deleteProduct);
 router.post('/:id/reviews', auth, uploadProduct.single('review_image'), addReview);

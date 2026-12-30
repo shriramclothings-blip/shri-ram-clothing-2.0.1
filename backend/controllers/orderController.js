@@ -12,10 +12,11 @@ const { sendInvoiceAutomatically } = require('../services/automaticInvoiceDelive
 const { adjustVariantStock, resolveVariantPricing } = require('../services/SizeManagementService');
 const EmployeePrivilegeService = require('../services/EmployeePrivilegeService');
 const realtime = require('../realtime');
+const { getEffectiveBusinessId } = require('../middleware/tenant');
 let invalidateCache = null;
 try { invalidateCache = require('../services/cacheService').invalidate; } catch {}
 
-async function resolveAuthoritativeOrderItems(client, rawItems = []) {
+async function resolveAuthoritativeOrderItems(client, rawItems = [], businessId = null) {
   const resolved = [];
   let serverSubtotal = 0;
 
@@ -23,9 +24,11 @@ async function resolveAuthoritativeOrderItems(client, rawItems = []) {
     const qty = Math.max(1, parseInt(item.quantity ?? item.qty, 10) || 1);
     const variantId = item.variant_id ? parseInt(item.variant_id, 10) : null;
     if (variantId) {
+      const bizFilter = businessId ? ' AND p.business_id = $2' : '';
+      const vParams = businessId ? [variantId, businessId] : [variantId];
       const vRes = await client.query(
         `SELECT v.*, p.title AS prod_title, p.price AS base_price, p.mrp AS prod_mrp,
-                p.discount_percent, p.primary_colour, p.hex_colour, p.product_code,
+                p.discount_percent, p.primary_colour, p.hex_colour, p.product_code, p.business_id,
                 COALESCE(
                   (SELECT img.image_url FROM src_product_images img
                    WHERE img.product_id = p.id
@@ -38,9 +41,9 @@ async function resolveAuthoritativeOrderItems(client, rawItems = []) {
                 ) AS resolved_image
          FROM src_product_variants v
          JOIN src_products p ON p.id = v.product_id
-         WHERE v.id = $1 AND p.deleted_at IS NULL
+         WHERE v.id = $1 AND p.deleted_at IS NULL${bizFilter}
          FOR UPDATE OF v`,
-        [variantId]
+        vParams
       );
       if (!vRes.rows.length) {
         throw Object.assign(new Error(`Selected variant for "${item.title || 'item'}" was not found`), { status: 404 });
@@ -158,10 +161,11 @@ const createPaytmInitiate = async (req, res) => {
   if (!items?.length || !total || !full_name || !mobile || !address)
     return res.status(400).json({ message: 'Missing required order fields' });
 
+  const businessId = getEffectiveBusinessId(req);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const { resolved: authoritativeItems, serverSubtotal } = await resolveAuthoritativeOrderItems(client, items);
+    const { resolved: authoritativeItems, serverSubtotal } = await resolveAuthoritativeOrderItems(client, items, businessId);
     const computedSubtotal = serverSubtotal > 0 ? serverSubtotal : Number(subtotal || 0);
 
     // Server-authoritative Employee Privilege Check (Website checkout)
@@ -210,15 +214,15 @@ const createPaytmInitiate = async (req, res) => {
       const tryId = attempt === 0 ? orderId : generateOrderId();
       try {
         const orderResult = await client.query(
-          `INSERT INTO src_orders (order_id, user_id, subtotal, discount_amount, total, coupon_code,
+          `INSERT INTO src_orders (business_id, order_id, user_id, subtotal, discount_amount, total, coupon_code,
             free_delivery_applied, delivery_charge,
             payment_method, payment_status,
             full_name, mobile, email, address, city, state, pincode, landmark, notes, status,
             inf_session_token, employee_benefit_user_id, employee_benefit_card_id, employee_benefit_code,
             employee_discount_percent, employee_discount_amount, discount_type)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)
            RETURNING *`,
-          [tryId, req.user.id, computedSubtotal, computedDisc, computedTotal, effectiveCoupon,
+          [businessId, tryId, req.user.id, computedSubtotal, computedDisc, computedTotal, effectiveCoupon,
            !!free_delivery_applied, computedShip,
            'paytm', 'pending',
            full_name, mobile, email, address, city, state, pincode, landmark || null, notes || null,
@@ -344,10 +348,11 @@ const placeOrder = async (req, res) => {
     } catch (_) {}
   }
 
+  const businessId = getEffectiveBusinessId(req);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const { resolved: authoritativeItems, serverSubtotal } = await resolveAuthoritativeOrderItems(client, items);
+    const { resolved: authoritativeItems, serverSubtotal } = await resolveAuthoritativeOrderItems(client, items, businessId);
     const computedSubtotal = serverSubtotal > 0 ? serverSubtotal : Number(subtotal || 0);
 
     // Server-authoritative Employee Privilege Check (Website checkout)
@@ -393,15 +398,15 @@ const placeOrder = async (req, res) => {
       const tryId = attempt === 0 ? orderId : generateOrderId();
       try {
         const orderResult = await client.query(
-          `INSERT INTO src_orders (order_id, user_id, subtotal, discount_amount, total, coupon_code,
+          `INSERT INTO src_orders (business_id, order_id, user_id, subtotal, discount_amount, total, coupon_code,
             free_delivery_applied, delivery_charge,
             payment_method, payment_status,
             full_name, mobile, email, address, city, state, pincode, landmark, notes, status,
             employee_benefit_user_id, employee_benefit_card_id, employee_benefit_code,
             employee_discount_percent, employee_discount_amount, discount_type)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
            RETURNING *`,
-          [tryId, req.user.id, computedSubtotal, computedDisc, computedTotal, effectiveCoupon,
+          [businessId, tryId, req.user.id, computedSubtotal, computedDisc, computedTotal, effectiveCoupon,
            !!free_delivery_applied, computedShip,
            payment_method, payment_method === 'cod' ? 'pending' : 'pending',
            full_name, mobile, email, address, city, state, pincode, landmark || null, notes || null,
@@ -830,12 +835,13 @@ const paytmCallback = async (req, res) => {
 
 const getMyOrders = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const orders = await pool.query(
       `SELECT o.*, 
         (SELECT json_agg(json_build_object('title',oi.title,'size',oi.size,'color',oi.color,'color_hex',oi.color_hex,'sku',oi.sku,'quantity',oi.quantity,'price',oi.price,'image_url',oi.image_url))
          FROM src_order_items oi WHERE oi.order_id=o.id) as items
-       FROM src_orders o WHERE o.user_id=$1 ORDER BY o.created_at DESC`,
-      [req.user.id]
+       FROM src_orders o WHERE o.user_id=$1 AND o.business_id=$2 ORDER BY o.created_at DESC`,
+      [req.user.id, businessId]
     );
     res.json(orders.rows);
   } catch (err) {
@@ -845,12 +851,13 @@ const getMyOrders = async (req, res) => {
 
 const getOrderById = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const result = await pool.query(
       `SELECT o.*,
         (SELECT json_agg(json_build_object('title',oi.title,'size',oi.size,'color',oi.color,'color_hex',oi.color_hex,'sku',oi.sku,'quantity',oi.quantity,'price',oi.price,'image_url',oi.image_url))
          FROM src_order_items oi WHERE oi.order_id=o.id) as items
-       FROM src_orders o WHERE (CASE WHEN $1 ~ '^[0-9]+$' THEN o.id=$1::int ELSE o.order_id=$1 END) AND o.user_id=$2`,
-      [req.params.id, req.user.id]
+       FROM src_orders o WHERE (CASE WHEN $1 ~ '^[0-9]+$' THEN o.id=$1::int ELSE o.order_id=$1 END) AND o.user_id=$2 AND o.business_id=$3`,
+      [req.params.id, req.user.id, businessId]
     );
     if (!result.rows.length) return res.status(404).json({ message: 'Order not found' });
     res.json(result.rows[0]);
@@ -863,6 +870,7 @@ const validateCoupon = async (req, res) => {
   const { code, cart_total } = req.body;
   if (!code) return res.status(400).json({ message: 'Coupon code required' });
   try {
+    const businessId = getEffectiveBusinessId(req);
     if (req.user?.id && EmployeePrivilegeService.isVerifiedEmployeeRole(req.user.role)) {
       const empElig = await EmployeePrivilegeService.evaluateEmployeeEligibility(pool, req.user.id, { channel: 'website' });
       if (empElig.eligible && !empElig.settings?.allow_stacking_with_coupons) {
@@ -872,10 +880,10 @@ const validateCoupon = async (req, res) => {
       }
     }
     const result = await pool.query(
-      `SELECT * FROM src_coupons WHERE code=UPPER($1) AND is_active=TRUE
+      `SELECT * FROM src_coupons WHERE UPPER(code)=UPPER($1) AND business_id=$2 AND is_active=TRUE
        AND (expires_at IS NULL OR expires_at > NOW())
        AND (max_uses IS NULL OR used_count < max_uses)`,
-      [code]
+      [code, businessId]
     );
     if (!result.rows.length) return res.status(404).json({ message: 'Invalid or expired coupon' });
     const coupon = result.rows[0];

@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  --color-plum-950: #1F0636;
+  --color-plum-900: #2D0A4E;
+  --color-plum-800: #3E1268;
+  --color-plum-700: #5B21B6;
+  --color-plum-100: #F3EBF9;
+  --color-plum-50: #FAF5FF;
+  --color-berry-600: #831843;
+  --color-blush-50: #FDF2F4;
+  --color-blush-100: #FCE4EC;
+  --color-cream-50: #FAF6F0;
+  --color-cream-100: #F5ECE0;
+}
+
+:root {
+  --snnx-plum: #2D0A4E;
+  --snnx-plum-hover: #3E1268;
+  --snnx-berry: #7A1442;
+  --snnx-border: #ECE9F0;
+  --snnx-surface: #FFFFFF;
+  --snnx-muted: #F4F3F6;
+  --snnx-text: #16131A;
+  --snnx-text-secondary: #5B5566;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  background-color: #FFFFFF;
+  color: var(--snnx-text);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.snnx-container {
+  width: 100%;
+  max-width: 1320px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+@media (min-width: 768px) {
+  .snnx-container {
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+}
+
+/* Crisp subtle scrollbars for horizontal shelves */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Minimalist spinner */
+.snnx-spinner {
+  width: 28px;
+  height: 28px;
+  border: 2.5px solid rgba(45, 10, 78, 0.12);
+  border-top-color: #2D0A4E;
+  border-radius: 9999px;
+  animation: snnx-spin 0.7s linear infinite;
+}
+
+@keyframes snnx-spin {
+  to { transform: rotate(360deg); }
+}
+
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

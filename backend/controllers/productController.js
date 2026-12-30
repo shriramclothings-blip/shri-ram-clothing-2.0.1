@@ -30,11 +30,14 @@ async function getDisabledGendersList(req) {
   return [...disabled];
 }
 
+const { getEffectiveBusinessId, assertTenantAccess } = require('../middleware/tenant');
+
 const getProducts = async (req, res) => {
   const {
     search, category, page = 1, limit = 12, featured, trending, sort = 'newest', seller, gender,
-    color, colour, size, brand, min_price, max_price, in_stock,
+    color, colour, size, brand, min_price, max_price, in_stock, product_type,
   } = req.query;
+  const businessId = getEffectiveBusinessId(req);
   const disabledGenders = await getDisabledGendersList(req);
   const normalizedGender = gender ? String(gender).trim().toLowerCase() : '';
   if (normalizedGender && disabledGenders.includes(normalizedGender)) {
@@ -42,9 +45,14 @@ const getProducts = async (req, res) => {
   }
 
   const offset = (page - 1) * limit;
-  const conditions = [`p.status = 'approved'`, `p.deleted_at IS NULL`, `COALESCE(p.website_visible, TRUE) = TRUE`];
-  const values = [];
-  let idx = 1;
+  const conditions = [
+    `p.status = 'approved'`,
+    `p.deleted_at IS NULL`,
+    `COALESCE(p.website_visible, TRUE) = TRUE`,
+    `p.business_id = $1`,
+  ];
+  const values = [businessId];
+  let idx = 2;
 
   if (search) {
     conditions.push(`(
@@ -58,7 +66,25 @@ const getProducts = async (req, res) => {
     values.push(`%${search}%`);
     idx++;
   }
-  if (category) { conditions.push(`c.slug = $${idx}`); values.push(category); idx++; }
+  if (category) {
+    conditions.push(`(
+      c.slug = $${idx}
+      OR EXISTS (
+        SELECT 1 FROM src_categories parent_c
+        WHERE parent_c.id = c.parent_id AND parent_c.slug = $${idx} AND parent_c.business_id = $1
+      )
+      OR EXISTS (
+        SELECT 1 FROM src_product_categories pc_map
+        JOIN src_categories cm ON cm.id = pc_map.category_id
+        LEFT JOIN src_categories cm_parent ON cm_parent.id = cm.parent_id
+        WHERE pc_map.product_id = p.id AND pc_map.business_id = $1
+          AND (cm.slug = $${idx} OR cm_parent.slug = $${idx})
+      )
+    )`);
+    values.push(category);
+    idx++;
+  }
+  if (product_type) { conditions.push(`p.product_type = $${idx}`); values.push(String(product_type).trim().toLowerCase()); idx++; }
   if (featured === 'true') { conditions.push(`p.is_featured = TRUE`); }
   if (trending === 'true') { conditions.push(`p.is_trending = TRUE`); }
   if (seller) { conditions.push(`p.seller_id = $${idx}`); values.push(seller); idx++; }
@@ -130,7 +156,7 @@ const getProducts = async (req, res) => {
   const orderBy = orderMap[sort] || 'p.created_at DESC';
 
   const where = conditions.join(' AND ');
-  const _cacheKey = `products:list:${category||''}:${search||''}:${featured||''}:${trending||''}:${seller||''}:${normalizedGender||''}:${filterColor}:${size||''}:${brand||''}:${min_price||''}:${max_price||''}:${in_stock||''}:${disabledGenders.join(',')}:${sort}:${page}:${limit}`;
+  const _cacheKey = `t:${businessId}:products:list:${category||''}:${product_type||''}:${search||''}:${featured||''}:${trending||''}:${seller||''}:${normalizedGender||''}:${filterColor}:${size||''}:${brand||''}:${min_price||''}:${max_price||''}:${in_stock||''}:${disabledGenders.join(',')}:${sort}:${page}:${limit}`;
   try {
     const data = await cached(_cacheKey, CACHE.SHORT, async () => {
       const countRes = await pool.query(
@@ -187,6 +213,7 @@ const getProducts = async (req, res) => {
 
 const getProduct = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const result = await pool.query(
       `SELECT p.*, c.name as category_name, c.slug as category_slug,
         sp.brand_name as seller_brand, sp.description as seller_description,
@@ -199,8 +226,9 @@ const getProduct = async (req, res) => {
        LEFT JOIN src_users u ON p.seller_id = u.id
        LEFT JOIN src_seller_profiles sp ON sp.user_id = u.id
        WHERE (CASE WHEN $1 ~ '^[0-9]+$' THEN p.id = $1::int ELSE UPPER(p.product_code) = UPPER($1) END)
-         AND p.deleted_at IS NULL`,
-      [req.params.id]
+         AND p.deleted_at IS NULL
+         AND p.business_id = $2`,
+      [req.params.id, businessId]
     );
     if (!result.rows.length) return res.status(404).json({ message: 'Product not found' });
     const product = result.rows[0];
@@ -300,18 +328,42 @@ const createProduct = async (req, res) => {
 
     const parsedCustomGuide = parseJsonField(custom_size_guide, null);
     const productCode = await generateUniqueProductCode(client);
+    const businessId = req.user.role === 'super_admin' && req.body.business_id
+      ? Number(req.body.business_id)
+      : getEffectiveBusinessId(req);
+    const effectiveGender = req.tenant?.tenant_key === 'shri_ram' ? (gender || 'men') : (gender || 'unisex');
+    const productType = String(req.body.product_type || 'individual').toLowerCase();
+    const parsedCustomAttrs = parseJsonField(req.body.custom_attributes, {}) || {};
+    const parsedSeoMeta = parseJsonField(req.body.seo_meta, {}) || {};
+    const parsedSecondaryCats = parseJsonField(req.body.secondary_category_ids, []) || [];
+
     const result = await client.query(
       `INSERT INTO src_products
-         (title, description, price, discount_percent, category_id, seller_id, status, gender,
-          product_code, size_system, size_template_id, size_guide_id, fit_type, custom_size_guide)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+         (business_id, title, description, price, discount_percent, category_id, seller_id, status, gender,
+          product_code, size_system, size_template_id, size_guide_id, fit_type, custom_size_guide,
+          product_type, custom_attributes, seo_meta, video_url, sku, secondary_category_ids)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18::jsonb,$19,$20,$21::jsonb) RETURNING *`,
       [
-        title, description, price, discount_percent, category_id || null, req.user.id, status, gender,
-        productCode, resolvedSizeSystem, size_template_id || null, size_guide_id || null, fit_type || 'Regular Fit',
+        businessId, title, description, price, discount_percent, category_id || null, req.user.id, status, effectiveGender,
+        productCode, resolvedSizeSystem, size_template_id || null, size_guide_id || null, fit_type || 'Standard',
         parsedCustomGuide ? JSON.stringify(parsedCustomGuide) : null,
+        productType, JSON.stringify(parsedCustomAttrs), JSON.stringify(parsedSeoMeta),
+        req.body.video_url || null, req.body.sku || null, JSON.stringify(parsedSecondaryCats),
       ]
     );
     const product = result.rows[0];
+
+    // Sync many-to-many categories (primary + secondary)
+    const allCatIds = new Set();
+    if (category_id) allCatIds.add(Number(category_id));
+    for (const cid of parsedSecondaryCats) { if (Number(cid)) allCatIds.add(Number(cid)); }
+    for (const cid of allCatIds) {
+      await client.query(
+        `INSERT INTO src_product_categories (business_id, product_id, category_id, is_primary)
+         VALUES ($1,$2,$3,$4) ON CONFLICT (product_id, category_id) DO NOTHING`,
+        [businessId, product.id, cid, Number(category_id) === cid]
+      ).catch(() => {});
+    }
 
     const savedColours = await syncProductColours(client, product, parsedColoursPre, parsedVariantsPre);
     await syncColourImages(client, {
@@ -348,7 +400,9 @@ const createProduct = async (req, res) => {
 
     await client.query('COMMIT');
 
-    // Clear product list cache (all pages, filters)
+    // Clear tenant-scoped & global product list cache
+    await invalidate(`t:${businessId}:products:*`);
+    await invalidate(`t:${businessId}:categories:*`);
     await invalidate('products:*');
     await invalidate('categories:*');
     await invalidate('rec:catalog:*');
@@ -395,6 +449,7 @@ const updateProduct = async (req, res) => {
       return res.status(404).json({ message: 'Product not found' });
     }
     const p = existing.rows[0];
+    assertTenantAccess(req, p.business_id);
 
     const isAdmin = ADMIN_ROLES.includes(req.user.role);
     if (!isAdmin && p.seller_id !== req.user.id) {
@@ -603,18 +658,21 @@ const updateProduct = async (req, res) => {
 
 const deleteProduct = async (req, res) => {
   try {
-    const existing = await pool.query('SELECT seller_id FROM src_products WHERE id=$1', [req.params.id]);
+    const existing = await pool.query('SELECT seller_id, business_id FROM src_products WHERE id=$1', [req.params.id]);
     if (!existing.rows.length) return res.status(404).json({ message: 'Product not found' });
+    assertTenantAccess(req, existing.rows[0].business_id);
     const isAdmin = ADMIN_ROLES.includes(req.user.role);
     if (!isAdmin && existing.rows[0].seller_id !== req.user.id)
       return res.status(403).json({ message: 'Not authorized' });
     await pool.query('UPDATE src_products SET deleted_at=NOW() WHERE id=$1', [req.params.id]);
-    // Clear product list cache
+    // Clear tenant-scoped & global product list cache
+    await invalidate(`t:${existing.rows[0].business_id}:products:*`);
+    await invalidate(`t:${existing.rows[0].business_id}:categories:*`);
     await invalidate('products:*');
     await invalidate('categories:*');
     res.json({ message: 'Product deleted' });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(err.status || 500).json({ message: err.message });
   }
 };
 
@@ -630,20 +688,23 @@ const addReview = async (req, res) => {
     return res.status(400).json({ message: 'Please keep reviews positive and constructive' });
   }
   try {
+    const businessId = getEffectiveBusinessId(req);
+    const prodCheck = await pool.query('SELECT id, business_id FROM src_products WHERE id=$1 AND business_id=$2 AND deleted_at IS NULL', [req.params.id, businessId]);
+    if (!prodCheck.rows.length) return res.status(404).json({ message: 'Product not found' });
     const image_url = req.file?.path || null;
     const rating_label = getRatingLabel(rating);
     const result = await pool.query(
-      `INSERT INTO src_reviews (user_id, product_id, rating, rating_label, suggestion, comment, image_url)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)
+      `INSERT INTO src_reviews (business_id, user_id, product_id, rating, rating_label, suggestion, comment, image_url)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
        ON CONFLICT (user_id, product_id) DO UPDATE SET
-         rating=$3,
-         rating_label=$4,
-         suggestion=$5,
-         comment=$6,
-         image_url=COALESCE($7, src_reviews.image_url),
+         rating=$4,
+         rating_label=$5,
+         suggestion=$6,
+         comment=$7,
+         image_url=COALESCE($8, src_reviews.image_url),
          updated_at=NOW()
        RETURNING *`,
-      [req.user.id, req.params.id, rating, rating_label, suggestion, comment, image_url]
+      [businessId, req.user.id, req.params.id, rating, rating_label, suggestion, comment, image_url]
     );
     res.json(result.rows[0]);
   } catch (err) {
@@ -674,38 +735,40 @@ const getProductReviews = async (req, res) => {
 };
 
 const getCategories = async (req, res) => {
-  const { gender } = req.query;
+  const { gender, include_children = 'true' } = req.query;
+  const businessId = getEffectiveBusinessId(req);
   const disabledGenders = await getDisabledGendersList(req);
   const normalizedGender = gender ? String(gender).trim().toLowerCase() : '';
   if (normalizedGender && disabledGenders.includes(normalizedGender)) {
     return res.json([]);
   }
-  const cacheKey = `categories:${normalizedGender || 'all'}:${disabledGenders.join(',')}`;
+  const cacheKey = `t:${businessId}:categories:${normalizedGender || 'all'}:${include_children}:${disabledGenders.join(',')}`;
   try {
     const data = await cached(cacheKey, CACHE.LONG, async () => {
-      const conditions = ['c.is_active=TRUE'];
-      const values = [];
-      let idx = 1;
+      const conditions = ['c.is_active=TRUE', 'c.business_id=$1'];
+      const values = [businessId];
+      let idx = 2;
       if (normalizedGender) {
         conditions.push(`(LOWER(c.gender) = $${idx} OR c.gender IS NULL)`);
         values.push(normalizedGender);
         idx++;
       }
-      if (disabledGenders.length > 0) {
+      if (disabledGenders.length > 0 && req.tenant?.tenant_key === 'shri_ram') {
         conditions.push(`(c.gender IS NULL OR LOWER(c.gender) != ALL($${idx}))`);
         values.push(disabledGenders);
         idx++;
       }
-      const productJoinExtra = disabledGenders.length > 0
+      const productJoinExtra = (disabledGenders.length > 0 && req.tenant?.tenant_key === 'shri_ram')
         ? ` AND (p.gender IS NULL OR LOWER(p.gender) != ALL($${idx}))`
         : '';
-      if (disabledGenders.length > 0) values.push(disabledGenders);
+      if (disabledGenders.length > 0 && req.tenant?.tenant_key === 'shri_ram') values.push(disabledGenders);
 
       const where = conditions.join(' AND ');
       const result = await pool.query(
-        `SELECT c.*, COUNT(p.id) as product_count
+        `SELECT c.*, COUNT(DISTINCT p.id) as product_count
          FROM src_categories c
-         LEFT JOIN src_products p ON p.category_id=c.id AND p.status='approved' AND p.deleted_at IS NULL${productJoinExtra}
+         LEFT JOIN src_products p ON p.business_id=$1 AND p.status='approved' AND p.deleted_at IS NULL
+           AND (p.category_id=c.id OR EXISTS (SELECT 1 FROM src_product_categories pc WHERE pc.product_id=p.id AND pc.category_id=c.id))${productJoinExtra}
          WHERE ${where} GROUP BY c.id ORDER BY c.sort_order ASC, c.id ASC`,
         values
       );
@@ -788,9 +851,10 @@ const setPrimaryImage = async (req, res) => {
 const getAdminReviews = async (req, res) => {
   const { page = 1, limit = 20, search, filter, product_id, sort } = req.query;
   const offset = (page - 1) * limit;
-  const conditions = [];
-  const values = [];
-  let idx = 1;
+  const businessId = getEffectiveBusinessId(req);
+  const conditions = ['p.business_id = $1'];
+  const values = [businessId];
+  let idx = 2;
   if (search) { conditions.push(`(u.name ILIKE $${idx} OR r.comment ILIKE $${idx} OR p.title ILIKE $${idx})`); values.push(`%${search}%`); idx++; }
   if (filter === 'hidden')  { conditions.push(`r.is_hidden = TRUE`); }
   if (filter === 'visible') { conditions.push(`r.is_hidden = FALSE`); }
@@ -877,6 +941,7 @@ const exportReviews = async (req, res) => {
 const updateReview = async (req, res) => {
   const { is_hidden, is_pinned, admin_note, remove_media } = req.body;
   try {
+    const businessId = getEffectiveBusinessId(req);
     const fields = [], values = [];
     let idx = 1;
     if (is_hidden !== undefined) { fields.push(`is_hidden=$${idx++}`); values.push(is_hidden); }
@@ -884,8 +949,8 @@ const updateReview = async (req, res) => {
     if (admin_note !== undefined) { fields.push(`admin_note=$${idx++}`); values.push(admin_note); }
     if (remove_media === true || remove_media === 'true') { fields.push('image_url=NULL'); }
     if (!fields.length) return res.status(400).json({ message: 'Nothing to update' });
-    values.push(req.params.reviewId);
-    const result = await pool.query(`UPDATE src_reviews SET ${fields.join(',')} WHERE id=$${idx} RETURNING *`, values);
+    values.push(req.params.reviewId, businessId);
+    const result = await pool.query(`UPDATE src_reviews SET ${fields.join(',')} WHERE id=$${idx} AND business_id=$${idx+1} RETURNING *`, values);
     if (!result.rows.length) return res.status(404).json({ message: 'Review not found' });
     res.json(result.rows[0]);
   } catch (err) { res.status(500).json({ message: err.message }); }
@@ -893,25 +958,29 @@ const updateReview = async (req, res) => {
 
 const deleteReview = async (req, res) => {
   try {
-    await pool.query('DELETE FROM src_reviews WHERE id=$1', [req.params.reviewId]);
+    const businessId = getEffectiveBusinessId(req);
+    await pool.query('DELETE FROM src_reviews WHERE id=$1 AND business_id=$2', [req.params.reviewId, businessId]);
     res.json({ message: 'Review deleted' });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
 const getReviewStats = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const summary = await pool.query(`
       SELECT
         COUNT(*) as total,
-        COUNT(*) FILTER (WHERE is_hidden = FALSE) as visible,
-        COUNT(*) FILTER (WHERE is_hidden = TRUE) as hidden,
-        COUNT(*) FILTER (WHERE is_pinned = TRUE) as pinned,
-        COUNT(*) FILTER (WHERE rating = 5) as five_star,
-        COUNT(*) FILTER (WHERE rating = 4) as four_star,
-        COUNT(*) FILTER (WHERE rating = 3) as three_star,
-        ROUND(AVG(rating)::NUMERIC, 1) as avg_rating
-      FROM src_reviews
-    `);
+        COUNT(*) FILTER (WHERE r.is_hidden = FALSE) as visible,
+        COUNT(*) FILTER (WHERE r.is_hidden = TRUE) as hidden,
+        COUNT(*) FILTER (WHERE r.is_pinned = TRUE) as pinned,
+        COUNT(*) FILTER (WHERE r.rating = 5) as five_star,
+        COUNT(*) FILTER (WHERE r.rating = 4) as four_star,
+        COUNT(*) FILTER (WHERE r.rating = 3) as three_star,
+        ROUND(AVG(r.rating)::NUMERIC, 1) as avg_rating
+      FROM src_reviews r
+      JOIN src_products p ON p.id = r.product_id
+      WHERE p.business_id = $1
+    `, [businessId]);
     const topProducts = await pool.query(`
       SELECT p.id, p.title as product_title,
         (SELECT image_url FROM src_product_images WHERE product_id=p.id AND is_primary=TRUE LIMIT 1) as product_image,
@@ -919,11 +988,11 @@ const getReviewStats = async (req, res) => {
         ROUND(AVG(r.rating)::NUMERIC, 1) as avg_rating
       FROM src_reviews r
       JOIN src_products p ON r.product_id = p.id
-      WHERE r.is_hidden = FALSE
+      WHERE r.is_hidden = FALSE AND p.business_id = $1
       GROUP BY p.id
       ORDER BY review_count DESC, avg_rating DESC
       LIMIT 6
-    `);
+    `, [businessId]);
     res.json({ ...summary.rows[0], top_products: topProducts.rows });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };

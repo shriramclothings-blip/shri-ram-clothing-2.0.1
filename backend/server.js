@@ -38,14 +38,24 @@ const envOrigins = (process.env.FRONTEND_URL || '')
   .map(normalizeOrigin)
   .filter(Boolean);
 
+const tenantEnvOrigins = (process.env.TENANT_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map(normalizeOrigin)
+  .filter(Boolean);
+
 const allowedOrigins = [
   ...envOrigins,
+  ...tenantEnvOrigins,
   'https://www.shriramclothings.in',
   'https://shriramclothings.in',
   'https://seller.shriramclothings.in',
   'https://support.shriramclothings.in',
   'https://shipment.shriramclothings.in',
   'https://email.shriramclothings.in',
+  'https://shivnoveltynx.com',
+  'https://www.shivnoveltynx.com',
+  'https://shivnoveltynx.in',
+  'https://www.shivnoveltynx.in',
   'https://shri-ram-clothing-2-0-1.onrender.com',
   'http://localhost:5173',
   'http://localhost:5174',
@@ -62,15 +72,23 @@ app.use(cors({
     const o = normalizeOrigin(origin);
     if (allowedOrigins.includes(o)) return cb(null, true);
     if (/\.shriramclothings\.in$/.test(o)) return cb(null, true);
+    if (/\.shivnoveltynx\.(com|in)$/.test(o)) return cb(null, true);
     if (/\.vercel\.app$/.test(o)) return cb(null, true);
     if (/\.onrender\.com$/.test(o)) return cb(null, true);
     if (process.env.NODE_ENV !== 'production') return cb(null, true);
+    // Allow dynamically registered active tenant hosts from src_domains
+    try {
+      const { getRegisteredHosts } = require('./middleware/tenant');
+      const host = new URL(o).hostname.toLowerCase();
+      if (getRegisteredHosts().includes(host)) return cb(null, true);
+    } catch {}
     return cb(new Error('CORS blocked: ' + origin));
   },
   credentials: true,
   methods: ['GET','POST','PUT','DELETE','PATCH','OPTIONS'],
   allowedHeaders: [
     'Content-Type','Authorization','X-Session-Id','x-session-id','X-Requested-With','Accept',
+    'X-Tenant-Key','x-tenant-key','X-Tenant-Slug','x-tenant-slug','X-Business-Id','x-business-id',
     'X-Inf-Session','x-inf-session','X-Inf-Ref','x-inf-ref','Idempotency-Key','idempotency-key',
     'X-POS-Installation-Id','x-pos-installation-id','X-POS-Device-Code','x-pos-device-code',
     'X-POS-Device-Key','x-pos-device-key','X-POS-Download-Id',
@@ -140,7 +158,9 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')), async (req,
   }
   return res.redirect('https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=800&auto=format&fit=crop');
 });
-app.use(require('./middleware/tenant').tenant);
+const tenantMw = require('./middleware/tenant');
+app.use(tenantMw.tenant);
+app.use(tenantMw.enforceNoTenantSpoof);
 
 const sysUploadsDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(sysUploadsDir)) fs.mkdirSync(sysUploadsDir, { recursive: true });
@@ -204,6 +224,7 @@ app.use((req, res, next) => {
 const { sanitize } = require('./middleware/sanitize');
 app.use('/api/erp', sanitize);
 
+app.use('/api/tenant', require('./routes/tenant'));
 app.use('/api/diagnostic', require('./routes/diagnostic'));  // Diagnostic endpoints
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/products', require('./routes/products'));

@@ -1,9 +1,10 @@
 const { pool } = require('../config/db');
+const { getEffectiveBusinessId } = require('../middleware/tenant');
 
-const log = async (client, adminId, action, targetType, targetId, details) => {
+const log = async (client, adminId, action, targetType, targetId, details, businessId = null) => {
   await client.query(
-    'INSERT INTO src_activity_logs (admin_id, action, target_type, target_id, details) VALUES ($1,$2,$3,$4,$5)',
-    [adminId, action, targetType, targetId, details]
+    'INSERT INTO src_activity_logs (business_id, admin_id, action, target_type, target_id, details) VALUES ($1,$2,$3,$4,$5,$6)',
+    [businessId, adminId, action, targetType, targetId, details]
   ).catch(() => {});
 };
 
@@ -33,11 +34,12 @@ const getAnalytics = async (req, res) => {
   const prevTo   = from;
 
   try {
+    const businessId = getEffectiveBusinessId(req);
     const [
       current, previous, revenueChart, ordersChart,
       topProducts, categoryStats, orderStatusBreakdown, recentOrders
     ] = await Promise.all([
-      // Current period metrics
+      // Current period metrics (tenant-scoped)
       pool.query(`
         SELECT
           COALESCE(SUM(total) FILTER (WHERE payment_status='paid'), 0) as revenue,
@@ -48,41 +50,41 @@ const getAnalytics = async (req, res) => {
           COUNT(*) FILTER (WHERE status='pending') as pending,
           COUNT(*) FILTER (WHERE status='cancelled') as cancelled,
           COUNT(*) FILTER (WHERE status='refunded') as refunded
-        FROM src_orders WHERE created_at BETWEEN $1 AND $2
-      `, [from, to]),
+        FROM src_orders WHERE created_at BETWEEN $1 AND $2 AND business_id = $3
+      `, [from, to, businessId]),
 
-      // Previous period for comparison
+      // Previous period for comparison (tenant-scoped)
       pool.query(`
         SELECT
           COALESCE(SUM(total) FILTER (WHERE payment_status='paid'), 0) as revenue,
           COUNT(*) as orders
-        FROM src_orders WHERE created_at BETWEEN $1 AND $2
-      `, [prevFrom, prevTo]),
+        FROM src_orders WHERE created_at BETWEEN $1 AND $2 AND business_id = $3
+      `, [prevFrom, prevTo, businessId]),
 
-      // Revenue chart — daily
+      // Revenue chart — daily (tenant-scoped)
       pool.query(`
         SELECT
           DATE_TRUNC('day', created_at) as date,
           COALESCE(SUM(total) FILTER (WHERE payment_status='paid'), 0) as revenue,
           COUNT(*) as orders
         FROM src_orders
-        WHERE created_at BETWEEN $1 AND $2
+        WHERE created_at BETWEEN $1 AND $2 AND business_id = $3
         GROUP BY DATE_TRUNC('day', created_at)
         ORDER BY date ASC
-      `, [from, to]),
+      `, [from, to, businessId]),
 
-      // New customers chart
+      // New customers chart (tenant-scoped)
       pool.query(`
         SELECT
           DATE_TRUNC('day', created_at) as date,
           COUNT(*) as new_users
         FROM src_users
-        WHERE created_at BETWEEN $1 AND $2 AND role != 'admin'
+        WHERE created_at BETWEEN $1 AND $2 AND role NOT IN ('admin','super_admin') AND business_id = $3
         GROUP BY DATE_TRUNC('day', created_at)
         ORDER BY date ASC
-      `, [from, to]),
+      `, [from, to, businessId]),
 
-      // Top products by revenue
+      // Top products by revenue (tenant-scoped)
       pool.query(`
         SELECT
           oi.title,
@@ -94,13 +96,13 @@ const getAnalytics = async (req, res) => {
         FROM src_order_items oi
         JOIN src_orders o ON oi.order_id = o.id
         LEFT JOIN src_products p ON oi.product_id = p.id
-        WHERE o.created_at BETWEEN $1 AND $2 AND o.payment_status = 'paid'
+        WHERE o.created_at BETWEEN $1 AND $2 AND o.payment_status = 'paid' AND o.business_id = $3
         GROUP BY oi.title, p.id
         ORDER BY revenue DESC
         LIMIT 10
-      `, [from, to]),
+      `, [from, to, businessId]),
 
-      // Category-wise sales
+      // Category-wise sales (tenant-scoped)
       pool.query(`
         SELECT
           COALESCE(c.name, 'Uncategorized') as category,
@@ -110,26 +112,26 @@ const getAnalytics = async (req, res) => {
         JOIN src_orders o ON oi.order_id = o.id
         LEFT JOIN src_products p ON oi.product_id = p.id
         LEFT JOIN src_categories c ON p.category_id = c.id
-        WHERE o.created_at BETWEEN $1 AND $2 AND o.payment_status = 'paid'
+        WHERE o.created_at BETWEEN $1 AND $2 AND o.payment_status = 'paid' AND o.business_id = $3
         GROUP BY c.name
         ORDER BY revenue DESC
-      `, [from, to]),
+      `, [from, to, businessId]),
 
-      // Order status breakdown
+      // Order status breakdown (tenant-scoped)
       pool.query(`
         SELECT status, COUNT(*) as count
         FROM src_orders
-        WHERE created_at BETWEEN $1 AND $2
+        WHERE created_at BETWEEN $1 AND $2 AND business_id = $3
         GROUP BY status
-      `, [from, to]),
+      `, [from, to, businessId]),
 
-      // Recent orders
+      // Recent orders (tenant-scoped)
       pool.query(`
         SELECT o.order_id, o.total, o.status, o.payment_status, o.full_name, o.created_at
         FROM src_orders o
-        WHERE o.created_at BETWEEN $1 AND $2
+        WHERE o.created_at BETWEEN $1 AND $2 AND o.business_id = $3
         ORDER BY o.created_at DESC LIMIT 10
-      `, [from, to]),
+      `, [from, to, businessId]),
     ]);
 
     const cur = current.rows[0];
@@ -402,15 +404,16 @@ const exportAnalytics = async (req, res) => {
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
-// ── Stats (existing) ────────────────────────────────────────────────────────────
+// ── Stats (tenant-scoped) ─────────────────────────────────────────────────────
 const getStats = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const [users, products, orders, revenue, pending] = await Promise.all([
-      pool.query('SELECT COUNT(*) FROM src_users WHERE role != \'admin\''),
-      pool.query('SELECT COUNT(*) FROM src_products WHERE deleted_at IS NULL'),
-      pool.query('SELECT COUNT(*) FROM src_orders'),
-      pool.query('SELECT COALESCE(SUM(total),0) as total FROM src_orders WHERE payment_status=\'paid\''),
-      pool.query('SELECT COUNT(*) FROM src_products WHERE status=\'pending\' AND deleted_at IS NULL'),
+      pool.query('SELECT COUNT(*) FROM src_users WHERE role != \'admin\' AND role != \'super_admin\' AND business_id = $1', [businessId]),
+      pool.query('SELECT COUNT(*) FROM src_products WHERE deleted_at IS NULL AND business_id = $1', [businessId]),
+      pool.query('SELECT COUNT(*) FROM src_orders WHERE business_id = $1', [businessId]),
+      pool.query('SELECT COALESCE(SUM(total),0) as total FROM src_orders WHERE payment_status=\'paid\' AND business_id = $1', [businessId]),
+      pool.query('SELECT COUNT(*) FROM src_products WHERE status=\'pending\' AND deleted_at IS NULL AND business_id = $1', [businessId]),
     ]);
     res.json({
       totalUsers: parseInt(users.rows[0].count),
@@ -424,14 +427,15 @@ const getStats = async (req, res) => {
   }
 };
 
-// ── Users ─────────────────────────────────────────────────────────────────────
+// ── Users (tenant-scoped) ─────────────────────────────────────────────────────
 const getUsers = async (req, res) => {
   const { page = 1, limit = 20, search, filter } = req.query;
   const offset = (page - 1) * limit;
+  const businessId = getEffectiveBusinessId(req);
   try {
-    const conditions = [];
-    const values = [];
-    let idx = 1;
+    const conditions = ['u.business_id = $1'];
+    const values = [businessId];
+    let idx = 2;
 
     if (search) {
       conditions.push(`(u.name ILIKE $${idx} OR u.email ILIKE $${idx} OR u.phone ILIKE $${idx})`);
@@ -481,15 +485,16 @@ const getUserStats = async (req, res) => {
 
 const getUserDetail = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const user = await pool.query(
       `SELECT u.id, u.name, u.email, u.phone, u.role, u.avatar_url, u.is_banned, u.created_at,
         COUNT(DISTINCT o.id) as total_orders,
         COALESCE(SUM(o.total) FILTER (WHERE o.payment_status='paid'), 0) as total_spend
        FROM src_users u
-       LEFT JOIN src_orders o ON o.user_id = u.id
-       WHERE u.id = $1
+       LEFT JOIN src_orders o ON o.user_id = u.id AND o.business_id = $2
+       WHERE u.id = $1 AND u.business_id = $2
        GROUP BY u.id`,
-      [req.params.id]
+      [req.params.id, businessId]
     );
     if (!user.rows.length) return res.status(404).json({ message: 'User not found' });
 
@@ -651,9 +656,10 @@ const deleteUser = async (req, res) => {
 const getAdminProducts = async (req, res) => {
   const { page = 1, limit = 20, status, search, gender } = req.query;
   const offset = (page - 1) * limit;
-  const conditions = ['p.deleted_at IS NULL'];
-  const values = [];
-  let idx = 1;
+  const businessId = getEffectiveBusinessId(req);
+  const conditions = ['p.deleted_at IS NULL', 'p.business_id = $1'];
+  const values = [businessId];
+  let idx = 2;
   if (status) { conditions.push(`p.status=$${idx++}`); values.push(status); }
   if (search) {
     conditions.push(`(p.title ILIKE $${idx} OR COALESCE(p.product_code,'') ILIKE $${idx} OR COALESCE(p.barcode,'') ILIKE $${idx} OR p.id::text = $${idx+1})`);
@@ -714,23 +720,27 @@ const updateProductStatus = async (req, res) => {
 
 const deleteAdminProduct = async (req, res) => {
   try {
-    await pool.query('UPDATE src_products SET deleted_at=NOW() WHERE id=$1', [req.params.id]);
-    await log(pool, req.user.id, 'delete_product', 'product', req.params.id, '');
-    if (invalidateCache) invalidateCache('products:*').catch(() => {});
+    const businessId = getEffectiveBusinessId(req);
+    await pool.query('UPDATE src_products SET deleted_at=NOW() WHERE id=$1 AND business_id=$2', [req.params.id, businessId]);
+    await log(pool, req.user.id, 'delete_product', 'product', req.params.id, '', businessId);
+    const { invalidate } = require('../services/cacheService');
+    invalidate(`t:${businessId}:products:*`).catch(() => {});
+    invalidate('products:*').catch(() => {});
     res.json({ message: 'Product deleted' });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
 };
 
-// ── Orders ────────────────────────────────────────────────────────────────────
+// ── Orders (tenant-scoped) ────────────────────────────────────────────────────
 const getAdminOrders = async (req, res) => {
   const { page = 1, limit = 20, status, search, channel } = req.query;
   const offset = (page - 1) * limit;
+  const businessId = getEffectiveBusinessId(req);
   try {
-    const conditions = [];
-    const values = [];
-    let idx = 1;
+    const conditions = ['o.business_id = $1'];
+    const values = [businessId];
+    let idx = 2;
 
     if (status) { conditions.push(`o.status=$${idx++}`); values.push(status); }
     if (channel && channel !== 'all') {
@@ -795,9 +805,10 @@ const updateOrderStatus = async (req, res) => {
   const validStatuses = ['pending','confirmed','processing','shipped','delivered','cancelled','refunded'];
   if (!validStatuses.includes(status)) return res.status(400).json({ message: 'Invalid status' });
   try {
+    const businessId = getEffectiveBusinessId(req);
     const result = await pool.query(
-      `UPDATE src_orders SET status=$1, rejection_reason=$2, updated_at=NOW() WHERE id=$3 RETURNING *`,
-      [status, rejection_reason || null, req.params.id]
+      `UPDATE src_orders SET status=$1, rejection_reason=$2, updated_at=NOW() WHERE id=$3 AND business_id=$4 RETURNING *`,
+      [status, rejection_reason || null, req.params.id, businessId]
     );
     if (!result.rows.length) return res.status(404).json({ message: 'Order not found' });
     const order = result.rows[0];
@@ -861,10 +872,11 @@ const { sendMail } = require('../services/mailService');
   }
 };
 
-// ── Categories ────────────────────────────────────────────────────────────────
+// ── Categories (tenant-scoped, flexible parent/subcategory) ───────────────────
 const getAdminCategories = async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM src_categories ORDER BY sort_order ASC');
+    const businessId = getEffectiveBusinessId(req);
+    const result = await pool.query('SELECT * FROM src_categories WHERE business_id=$1 ORDER BY sort_order ASC, id ASC', [businessId]);
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -872,42 +884,49 @@ const getAdminCategories = async (req, res) => {
 };
 
 const createCategory = async (req, res) => {
-  const { name, slug, sort_order, gender } = req.body;
+  const { name, slug, sort_order, gender, parent_id, description, icon, is_featured } = req.body;
   if (!name || !slug) return res.status(400).json({ message: 'Name and slug required' });
   try {
+    const businessId = getEffectiveBusinessId(req);
     const { invalidate } = require('../services/cacheService');
     const image_url = req.file?.path || null;
     const cleanGender = gender ? String(gender).trim().toLowerCase() : null;
     const result = await pool.query(
-      'INSERT INTO src_categories (name, slug, image_url, sort_order, gender) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-      [name.trim(), slug.trim().toLowerCase(), image_url, sort_order || 0, cleanGender]
+      `INSERT INTO src_categories (business_id, parent_id, name, slug, description, icon, image_url, sort_order, gender, is_featured)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [businessId, parent_id || null, name.trim(), slug.trim().toLowerCase(), description || null, icon || null, image_url, sort_order || 0, cleanGender, !!is_featured]
     );
-    await Promise.all([invalidate('categories:*'), invalidate('products:*')]).catch(() => {});
+    await Promise.all([invalidate(`t:${businessId}:categories:*`), invalidate(`t:${businessId}:products:*`), invalidate('categories:*'), invalidate('products:*')]).catch(() => {});
     res.status(201).json(result.rows[0]);
   } catch (err) {
-    if (err.code === '23505') return res.status(409).json({ message: 'Category slug already exists' });
+    if (err.code === '23505') return res.status(409).json({ message: 'Category slug already exists for this business' });
     res.status(500).json({ message: err.message });
   }
 };
 
 const updateCategory = async (req, res) => {
-  const { name, slug, is_active, sort_order, gender } = req.body;
+  const { name, slug, is_active, sort_order, gender, parent_id, description, icon, is_featured } = req.body;
   try {
+    const businessId = getEffectiveBusinessId(req);
     const { invalidate } = require('../services/cacheService');
     const image_url = req.file?.path;
     const fields = [], values = [];
     let idx = 1;
-    if (name !== undefined)       { fields.push(`name=$${idx++}`);       values.push(name.trim()); }
-    if (slug !== undefined)       { fields.push(`slug=$${idx++}`);       values.push(slug.trim().toLowerCase()); }
-    if (is_active !== undefined)  { fields.push(`is_active=$${idx++}`);  values.push(is_active === 'true' || is_active === true); }
-    if (sort_order !== undefined) { fields.push(`sort_order=$${idx++}`); values.push(sort_order); }
-    if (image_url)                { fields.push(`image_url=$${idx++}`);  values.push(image_url); }
-    if (gender !== undefined)     { fields.push(`gender=$${idx++}`);     values.push(gender ? String(gender).trim().toLowerCase() : null); }
+    if (name !== undefined)        { fields.push(`name=$${idx++}`);        values.push(name.trim()); }
+    if (slug !== undefined)        { fields.push(`slug=$${idx++}`);        values.push(slug.trim().toLowerCase()); }
+    if (parent_id !== undefined)   { fields.push(`parent_id=$${idx++}`);   values.push(parent_id || null); }
+    if (description !== undefined) { fields.push(`description=$${idx++}`); values.push(description); }
+    if (icon !== undefined)        { fields.push(`icon=$${idx++}`);        values.push(icon); }
+    if (is_featured !== undefined) { fields.push(`is_featured=$${idx++}`); values.push(is_featured === 'true' || is_featured === true); }
+    if (is_active !== undefined)   { fields.push(`is_active=$${idx++}`);   values.push(is_active === 'true' || is_active === true); }
+    if (sort_order !== undefined)  { fields.push(`sort_order=$${idx++}`);  values.push(sort_order); }
+    if (image_url)                 { fields.push(`image_url=$${idx++}`);   values.push(image_url); }
+    if (gender !== undefined)      { fields.push(`gender=$${idx++}`);      values.push(gender ? String(gender).trim().toLowerCase() : null); }
     if (!fields.length) return res.status(400).json({ message: 'Nothing to update' });
-    values.push(req.params.id);
-    const result = await pool.query(`UPDATE src_categories SET ${fields.join(',')} WHERE id=$${idx} RETURNING *`, values);
+    values.push(req.params.id, businessId);
+    const result = await pool.query(`UPDATE src_categories SET ${fields.join(',')} WHERE id=$${idx} AND business_id=$${idx+1} RETURNING *`, values);
     if (!result.rows.length) return res.status(404).json({ message: 'Category not found' });
-    await Promise.all([invalidate('categories:*'), invalidate('products:*')]).catch(() => {});
+    await Promise.all([invalidate(`t:${businessId}:categories:*`), invalidate(`t:${businessId}:products:*`), invalidate('categories:*'), invalidate('products:*')]).catch(() => {});
     res.json(result.rows[0]);
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ message: 'Slug already exists' });
@@ -915,10 +934,11 @@ const updateCategory = async (req, res) => {
   }
 };
 
-// ── Coupons ───────────────────────────────────────────────────────────────────
+// ── Coupons (tenant-scoped) ───────────────────────────────────────────────────
 const getCoupons = async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM src_coupons ORDER BY created_at DESC');
+    const businessId = getEffectiveBusinessId(req);
+    const result = await pool.query('SELECT * FROM src_coupons WHERE business_id=$1 ORDER BY created_at DESC', [businessId]);
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -929,21 +949,24 @@ const createCoupon = async (req, res) => {
   const { code, discount_percent, discount_flat, min_order_amount, max_uses, expires_at } = req.body;
   if (!code || (!discount_percent && !discount_flat)) return res.status(400).json({ message: 'Code and discount required' });
   try {
+    const businessId = getEffectiveBusinessId(req);
     const result = await pool.query(
-      `INSERT INTO src_coupons (code, discount_percent, discount_flat, min_order_amount, max_uses, expires_at)
-       VALUES (UPPER($1),$2,$3,$4,$5,$6) RETURNING *`,
-      [code, discount_percent || null, discount_flat || null, min_order_amount || 0, max_uses || null, expires_at || null]
+      `INSERT INTO src_coupons (business_id, code, discount_percent, discount_flat, min_order_amount, max_uses, expires_at)
+       VALUES ($1,UPPER($2),$3,$4,$5,$6,$7) RETURNING *`,
+      [businessId, code, discount_percent || null, discount_flat || null, min_order_amount || 0, max_uses || null, expires_at || null]
     );
     res.status(201).json(result.rows[0]);
   } catch (err) {
-    if (err.code === '23505') return res.status(409).json({ message: 'Coupon code already exists' });
+    if (err.code === '23505') return res.status(409).json({ message: 'Coupon code already exists for this business' });
     res.status(500).json({ message: err.message });
   }
 };
 
 const toggleCoupon = async (req, res) => {
   try {
-    const result = await pool.query('UPDATE src_coupons SET is_active=NOT is_active WHERE id=$1 RETURNING *', [req.params.id]);
+    const businessId = getEffectiveBusinessId(req);
+    const result = await pool.query('UPDATE src_coupons SET is_active=NOT is_active WHERE id=$1 AND business_id=$2 RETURNING *', [req.params.id, businessId]);
+    if (!result.rows.length) return res.status(404).json({ message: 'Coupon not found' });
     res.json(result.rows[0]);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -952,7 +975,8 @@ const toggleCoupon = async (req, res) => {
 
 const deleteCoupon = async (req, res) => {
   try {
-    await pool.query('DELETE FROM src_coupons WHERE id=$1', [req.params.id]);
+    const businessId = getEffectiveBusinessId(req);
+    await pool.query('DELETE FROM src_coupons WHERE id=$1 AND business_id=$2', [req.params.id, businessId]);
     res.json({ message: 'Coupon deleted' });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -961,9 +985,12 @@ const deleteCoupon = async (req, res) => {
 
 const getActivityLogs = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const result = await pool.query(
       `SELECT l.*, u.name as admin_name FROM src_activity_logs l
-       LEFT JOIN src_users u ON l.admin_id=u.id ORDER BY l.created_at DESC LIMIT 100`
+       LEFT JOIN src_users u ON l.admin_id=u.id
+       WHERE l.business_id=$1 ORDER BY l.created_at DESC LIMIT 100`,
+      [businessId]
     );
     res.json(result.rows);
   } catch (err) {

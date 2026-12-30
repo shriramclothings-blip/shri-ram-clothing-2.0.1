@@ -1,43 +1,48 @@
 const { pool } = require('../config/db');
 const { invalidate } = require('../services/cacheService');
 const HomepageContentService = require('../services/HomepageContentService');
+const { getEffectiveBusinessId } = require('../middleware/tenant');
 
 // ── BANNERS ───────────────────────────────────────────────────────────────────
 
 const getBanners = async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM src_banners ORDER BY sort_order ASC, created_at DESC');
+    const businessId = getEffectiveBusinessId(req);
+    const result = await pool.query('SELECT * FROM src_banners WHERE business_id=$1 ORDER BY sort_order ASC, created_at DESC', [businessId]);
     res.json(result.rows);
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
 const getActiveBanners = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const result = await pool.query(`
       SELECT * FROM src_banners
-      WHERE is_active = TRUE
+      WHERE business_id = $1
+        AND is_active = TRUE
         AND (banner_slot = 'hero' OR banner_slot IS NULL)
         AND (starts_at IS NULL OR starts_at <= NOW())
         AND (ends_at IS NULL OR ends_at >= NOW())
       ORDER BY sort_order ASC
-    `);
+    `, [businessId]);
     res.json(result.rows);
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
 const getActiveMidBanners = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const result = await pool.query(`
       SELECT * FROM src_banners
-      WHERE is_active = TRUE
+      WHERE business_id = $1
+        AND is_active = TRUE
         AND banner_slot = 'mid'
         AND (starts_at IS NULL OR starts_at <= NOW())
         AND (ends_at IS NULL OR ends_at >= NOW())
       ORDER BY sort_order ASC
-    `);
+    `, [businessId]);
     res.json(result.rows);
   } catch (err) {
-    // If banner_slot column doesn't exist yet, return empty array gracefully
     console.warn('mid-banners query failed (column may not exist yet):', err.message);
     res.json([]);
   }
@@ -45,14 +50,15 @@ const getActiveMidBanners = async (req, res) => {
 
 const createBanner = async (req, res) => {
   const { heading, subheading, description, cta_text, cta_link, sort_order, is_active, starts_at, ends_at, banner_slot, aspect_ratio, focal_point, style_config } = req.body;
+  const businessId = getEffectiveBusinessId(req);
   const desktop_image = req.files?.desktop?.[0]?.path || req.body.desktop_image || null;
   const mobile_image  = req.files?.mobile?.[0]?.path  || req.body.mobile_image  || null;
   const video_url     = req.files?.video?.[0]?.path   || req.body.video_url     || null;
   try {
     const result = await pool.query(
-      `INSERT INTO src_banners (heading, subheading, description, cta_text, cta_link, desktop_image, mobile_image, video_url, banner_slot, aspect_ratio, focal_point, style_config, sort_order, is_active, starts_at, ends_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16) RETURNING *`,
-      [heading || null, subheading || null, description || null, cta_text || null, cta_link || null,
+      `INSERT INTO src_banners (business_id, heading, subheading, description, cta_text, cta_link, desktop_image, mobile_image, video_url, banner_slot, aspect_ratio, focal_point, style_config, sort_order, is_active, starts_at, ends_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17) RETURNING *`,
+      [businessId, heading || null, subheading || null, description || null, cta_text || null, cta_link || null,
        desktop_image, mobile_image, video_url, banner_slot || 'hero',
        aspect_ratio || '16:6.5', focal_point || '50% 50%',
        typeof style_config === 'string' ? style_config : JSON.stringify(style_config || {}),
@@ -104,16 +110,18 @@ const updateBanner = async (req, res) => {
 
 const deleteBanner = async (req, res) => {
   try {
-    await pool.query('DELETE FROM src_banners WHERE id=$1', [req.params.id]);
+    const businessId = getEffectiveBusinessId(req);
+    await pool.query('DELETE FROM src_banners WHERE id=$1 AND business_id=$2', [req.params.id, businessId]);
     res.json({ message: 'Banner deleted' });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
 const reorderBanners = async (req, res) => {
   const { orders } = req.body; // [{ id, sort_order }]
+  const businessId = getEffectiveBusinessId(req);
   try {
     for (const item of orders) {
-      await pool.query('UPDATE src_banners SET sort_order=$1 WHERE id=$2', [item.sort_order, item.id]);
+      await pool.query('UPDATE src_banners SET sort_order=$1 WHERE id=$2 AND business_id=$3', [item.sort_order, item.id, businessId]);
     }
     res.json({ message: 'Reordered' });
   } catch (err) { res.status(500).json({ message: err.message }); }
@@ -123,7 +131,8 @@ const reorderBanners = async (req, res) => {
 
 const getSections = async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM src_homepage_sections ORDER BY sort_order ASC');
+    const businessId = getEffectiveBusinessId(req);
+    const result = await pool.query('SELECT * FROM src_homepage_sections WHERE business_id=$1 ORDER BY sort_order ASC', [businessId]);
     res.json(result.rows);
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
@@ -139,7 +148,8 @@ const getActiveSections = async (req, res) => {
       const builderState = await HomepageContentService.getBuilderState(getScopedBusinessId(req) || 1);
       rawRows = (builderState.draft_sections || []).filter(s => s.is_active !== false);
     } else {
-      const result = await pool.query('SELECT * FROM src_homepage_sections WHERE is_active=TRUE ORDER BY sort_order ASC, id ASC');
+      const bizId = getEffectiveBusinessId(req);
+      const result = await pool.query('SELECT * FROM src_homepage_sections WHERE business_id=$1 AND is_active=TRUE ORDER BY sort_order ASC, id ASC', [bizId]);
       rawRows = result.rows || [];
     }
 

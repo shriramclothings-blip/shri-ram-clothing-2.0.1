@@ -7,7 +7,7 @@ const { pool } = require('../config/db');
 const bcrypt = require('bcryptjs');
 const { getTrackingLinkAnalytics } = require('../controllers/orderTrackingController');
 
-const guard = [auth, requireRole('admin', 'super_admin')];
+const guard = [auth, requireRole('admin', 'super_admin', 'business_owner', 'store_admin')];
 
 // ── Order tracking link analytics ────────────────────────────────────────────
 router.get('/orders/:orderId/tracking-analytics', ...guard, getTrackingLinkAnalytics);
@@ -157,8 +157,8 @@ const cloud = require('../controllers/adminCloudController');
 const q = require('../controllers/queryController');
 const multer = require('multer');
 const { CloudinaryStorage } = require('multer-storage-cloudinary');
-const { cloudinary } = require('../config/cloudinary');
-const attachStorage = new CloudinaryStorage({ cloudinary, params: { folder: 'shriram-clothings/attachments', allowed_formats: ['jpg','jpeg','png','pdf','webp'], transformation: [{ quality: 'auto' }] } });
+const { cloudinary, resolveTenantFolder } = require('../config/cloudinary');
+const attachStorage = new CloudinaryStorage({ cloudinary, params: async (req) => ({ folder: resolveTenantFolder(req, 'attachments'), allowed_formats: ['jpg','jpeg','png','pdf','webp'], transformation: [{ quality: 'auto' }] }) });
 const uploadAttach = multer({ storage: attachStorage, limits: { fileSize: 5 * 1024 * 1024 } });
 
 const buildResourceFolder = (mimetype) => {

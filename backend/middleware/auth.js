@@ -19,6 +19,30 @@ const auth = async (req, res, next) => {
     const user = userRes.rows[0];
     if (user.is_banned) return res.status(403).json({ message: 'Account has been banned' });
 
+    // Strict Multi-Tenant Session Isolation:
+    // Non-super_admin users may ONLY access the business tenant they belong to.
+    if (user.role !== 'super_admin' && req.tenant?.business_id && req.tenant?.is_explicit_tenant) {
+      const userBizId = user.business_id ? Number(user.business_id) : null;
+      const reqBizId = Number(req.tenant.business_id);
+      let belongs = userBizId === reqBizId;
+
+      if (!belongs) {
+        try {
+          const mem = await pool.query(
+            `SELECT 1 FROM src_tenant_memberships WHERE business_id=$1 AND user_id=$2 AND is_active=TRUE LIMIT 1`,
+            [reqBizId, user.id]
+          );
+          belongs = mem.rows.length > 0;
+        } catch {
+          belongs = false;
+        }
+      }
+
+      if (!belongs) {
+        return res.status(403).json({ message: 'Access denied: account does not belong to this business' });
+      }
+    }
+
     const permRes = await pool.query(
       `SELECT p.name
        FROM src_permissions p
@@ -27,17 +51,21 @@ const auth = async (req, res, next) => {
       [user.role]
     );
 
-    // For super_admin/admin with no business_id, auto-resolve to the first active business
+    // For super_admin with no business_id, resolve to active tenant or first business
     if (!user.business_id && (user.role === 'super_admin' || user.role === 'admin')) {
-      try {
-        const bizRes = await pool.query(
-          `SELECT id FROM src_businesses WHERE is_active = TRUE ORDER BY id ASC LIMIT 1`
-        );
-        if (bizRes.rows.length) {
-          user.business_id = bizRes.rows[0].id;
+      if (req.tenant?.business_id) {
+        user.business_id = req.tenant.business_id;
+      } else {
+        try {
+          const bizRes = await pool.query(
+            `SELECT id FROM src_businesses WHERE is_active = TRUE ORDER BY id ASC LIMIT 1`
+          );
+          if (bizRes.rows.length) {
+            user.business_id = bizRes.rows[0].id;
+          }
+        } catch {
+          // silently ignore
         }
-      } catch (e) {
-        // silently ignore — business may not exist yet
       }
     }
 
@@ -62,7 +90,6 @@ const requireRole = (...roles) => (req, res, next) => {
 };
 
 const requirePermission = (permission) => (req, res, next) => {
-  // super_admin and admin bypass all permission checks
   if (req.user?.role === 'super_admin' || req.user?.role === 'admin') return next();
   if (!req.user || !req.user.permissions || !req.user.permissions.includes(permission)) {
     return res.status(403).json({ message: 'Permission denied' });
@@ -71,7 +98,6 @@ const requirePermission = (permission) => (req, res, next) => {
 };
 
 const requireAnyPermission = (...permissions) => (req, res, next) => {
-  // super_admin and admin bypass all permission checks
   if (req.user?.role === 'super_admin' || req.user?.role === 'admin') return next();
   const userPermissions = req.user?.permissions || [];
   if (!permissions.length || permissions.some((permission) => userPermissions.includes(permission))) {
@@ -100,19 +126,23 @@ const optionalAuth = async (req, res, next) => {
       [payload.id]
     );
 
-    if (!userRes.rows.length) {
+    if (!userRes.rows.length || userRes.rows[0].is_banned) {
       req.user = { id: 0, role: 'guest' };
       return next();
     }
     const user = userRes.rows[0];
-    if (user.is_banned) {
-      req.user = { id: 0, role: 'guest' };
-      return next();
+
+    // Treat cross-tenant token as guest for optional public routes
+    if (user.role !== 'super_admin' && req.tenant?.business_id && req.tenant?.is_explicit_tenant) {
+      if (user.business_id && Number(user.business_id) !== Number(req.tenant.business_id)) {
+        req.user = { id: 0, role: 'guest' };
+        return next();
+      }
     }
 
     req.user = user;
     next();
-  } catch (err) {
+  } catch {
     req.user = { id: 0, role: 'guest' };
     next();
   }

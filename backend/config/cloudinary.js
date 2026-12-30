@@ -8,18 +8,28 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
+function resolveTenantFolder(req, subFolder) {
+  const rawPrefix = req?.tenant?.storage_prefix || (req?.tenant?.business_slug ? `tenants/${req.tenant.business_slug}` : 'tenants/shri-ram');
+  const safePrefix = String(rawPrefix).replace(/[^a-zA-Z0-9/_-]/g, '').replace(/^\/+|\/+$/g, '');
+  return `${safePrefix}/${subFolder}`;
+}
+
 const productStorage = new CloudinaryStorage({
   cloudinary,
-  params: {
-    folder: 'shriram-clothings/products',
+  params: async (req) => ({
+    folder: resolveTenantFolder(req, 'products'),
     allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
     transformation: [{ width: 1200, crop: 'limit', quality: 'auto:good', fetch_format: 'auto' }],
-  },
+  }),
 });
 
 const avatarStorage = new CloudinaryStorage({
   cloudinary,
-  params: { folder: 'shriram-clothings/avatars', allowed_formats: ['jpg', 'jpeg', 'png', 'webp'], transformation: [{ width: 400, height: 400, crop: 'fill', quality: 'auto' }] },
+  params: async (req) => ({
+    folder: resolveTenantFolder(req, 'avatars'),
+    allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
+    transformation: [{ width: 400, height: 400, crop: 'fill', quality: 'auto' }],
+  }),
 });
 
 const fileFilter = (req, file, cb) => {
@@ -37,7 +47,6 @@ function makeUpload(instance) {
       return function (...args) {
         const middleware = method.apply(target, args);
         return function (req, res, next) {
-          // If client disconnects mid-upload, just move on silently
           req.on('aborted', () => {
             console.warn('⚠️  Upload aborted by client (cloudinary stream)');
           });
@@ -54,4 +63,4 @@ function makeUpload(instance) {
 const uploadProduct = makeUpload(multer({ storage: productStorage, limits: { fileSize: 10 * 1024 * 1024 }, fileFilter }));
 const uploadAvatar  = makeUpload(multer({ storage: avatarStorage,  limits: { fileSize: 5  * 1024 * 1024 }, fileFilter }));
 
-module.exports = { cloudinary, uploadProduct, uploadAvatar };
+module.exports = { cloudinary, uploadProduct, uploadAvatar, resolveTenantFolder };

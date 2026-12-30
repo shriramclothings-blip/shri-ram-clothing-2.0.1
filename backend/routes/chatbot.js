@@ -3,42 +3,44 @@
 const express = require('express');
 const router = express.Router();
 const { chat, getSuggestions, sendProductEmail, placeAIOrder, getMyAddresses } = require('../controllers/chatbotController');
+const { chatTenant, getTenantSuggestions } = require('../services/tenantChatbotService');
 const { auth, optionalAuth } = require('../middleware/auth');
+
+const isNonPrimaryTenant = (req) =>
+  req.tenant?.tenant_key && req.tenant.tenant_key !== 'shri_ram' && req.tenant.business_slug !== 'shriramclothings';
 
 /**
  * POST /api/chatbot/chat
- * Main chatbot endpoint — handles customer messages.
- * Uses optionalAuth so logged-in users get user_context automatically injected
- * by the middleware, while guests still work.
- * Body: { message: string, conversation_history: array, user_context?: object }
+ * Tenant-routed AI assistant:
+ *   - shri_ram -> legacy Shri Ram Clothings chatbot (unchanged)
+ *   - shiv_novelty_nx & future tenants -> strictly isolated tenantChatbotService
  */
-router.post('/chat', chat);
+router.post('/chat', optionalAuth, (req, res, next) => {
+  if (isNonPrimaryTenant(req)) return chatTenant(req, res, next);
+  return chat(req, res, next);
+});
 
 /**
  * GET /api/chatbot/suggestions
- * Quick suggestions, popular products, and categories.
+ * Quick suggestions, popular products, and categories scoped to the resolved tenant.
  */
-router.get('/suggestions', getSuggestions);
+router.get('/suggestions', (req, res, next) => {
+  if (isNonPrimaryTenant(req)) return getTenantSuggestions(req, res, next);
+  return getSuggestions(req, res, next);
+});
 
 /**
  * POST /api/chatbot/send-product-email
- * Send complete product catalog or specific product details via email.
- * Body: { email: string, customerName?: string, productQuery?: string, isSpecificProduct?: boolean }
  */
-router.post('/send-product-email', sendProductEmail);
+router.post('/send-product-email', optionalAuth, sendProductEmail);
 
 /**
  * POST /api/chatbot/place-order
- * AI places a COD order on behalf of the logged-in user.
- * Requires JWT authentication.
- * Body: { productQuery: string, qty?: number, size?: string, addressOverride?: object }
  */
 router.post('/place-order', auth, placeAIOrder);
 
 /**
  * GET /api/chatbot/my-addresses
- * Returns the logged-in user's saved address book for the in-chat address picker.
- * Requires JWT authentication.
  */
 router.get('/my-addresses', auth, getMyAddresses);
 

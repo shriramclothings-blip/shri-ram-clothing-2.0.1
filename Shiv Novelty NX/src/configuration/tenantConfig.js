@@ -1,0 +1,175 @@
+/**
+ * Tenant Configuration — SHIV NOVELTY NX
+ * Single source of truth for independent branding, categories, policies & defaults.
+ * Dynamic values from GET /api/tenant/config automatically override these defaults.
+ */
+export const TENANT_CONFIG = {
+  tenantKey: import.meta.env.VITE_TENANT_KEY || 'shiv_novelty_nx',
+  apiUrl: import.meta.env.VITE_API_URL || '/api',
+  siteUrl: import.meta.env.VITE_SITE_URL || 'https://shivnoveltynx.com',
+  brandName: 'SHIV NOVELTY NX',
+  tagline: 'Shop Smart. Live Better.',
+  shortName: 'Shiv Novelty NX',
+  primaryColor: '#2D0A4E',
+  accentColor: '#7A1442',
+  currency: 'INR',
+  currencySymbol: '₹',
+  freeShippingThreshold: 499,
+  defaultDeliveryCharge: 49,
+  supportEmail: 'support@shivnoveltynx.com',
+  supportPhone: '+91 98765 43210',
+  businessAddress: 'Shiv Novelty NX Retail Hub, India',
+  announcementText: 'Free Shipping on Orders Above ₹499',
+  announcementBadges: [
+    'Free Shipping on Orders Above ₹499',
+    'Easy Returns & Exchange',
+    'Trusted by 50K+ Happy Customers',
+  ],
+  assistantName: 'Shivra',
+  storagePrefix: 'snnx_',
+};
+
+/**
+ * Initial Multi-Category Retail Structure (NO gender restrictions).
+ * When the centralized backend returns live categories from src_categories,
+ * those dynamically override/extend this fallback list.
+ */
+export const INITIAL_CATEGORIES = [
+  {
+    name: 'Beauty & Personal Care',
+    shortName: 'Beauty & Personal Care',
+    slug: 'beauty-personal-care',
+    icon: 'sparkles',
+    accentBg: '#FDF2F4',
+    accentColor: '#9D174D',
+    subcategories: [
+      { name: 'Skincare', slug: 'skincare' },
+      { name: 'Haircare', slug: 'haircare' },
+      { name: 'Beauty Accessories', slug: 'beauty-accessories' },
+      { name: 'Cosmetics', slug: 'cosmetics' },
+      { name: 'Makeup Accessories', slug: 'makeup-accessories' },
+      { name: 'Personal Grooming', slug: 'personal-grooming' },
+      { name: 'Beauty Tools', slug: 'beauty-tools' },
+    ],
+  },
+  {
+    name: 'Jewellery & Imitation Jewellery',
+    shortName: 'Jewellery & Imitation Jewellery',
+    slug: 'jewellery-imitation',
+    icon: 'gem',
+    accentBg: '#FEF7EC',
+    accentColor: '#92400E',
+    subcategories: [
+      { name: 'Earrings', slug: 'earrings' },
+      { name: 'Necklaces', slug: 'necklaces' },
+      { name: 'Bracelets', slug: 'bracelets' },
+      { name: 'Bangles', slug: 'bangles' },
+      { name: 'Rings', slug: 'rings' },
+      { name: 'Pendants', slug: 'pendants' },
+      { name: 'Jewellery Sets', slug: 'jewellery-sets' },
+      { name: 'Fashion Jewellery', slug: 'fashion-jewellery' },
+    ],
+  },
+  {
+    name: 'Hair Accessories',
+    shortName: 'Hair Accessories',
+    slug: 'hair-accessories',
+    icon: 'scissors',
+    accentBg: '#F8F0FA',
+    accentColor: '#6B21A8',
+    subcategories: [
+      { name: 'Hair Clips', slug: 'hair-clips' },
+      { name: 'Clutches', slug: 'clutches' },
+      { name: 'Hair Bands', slug: 'hair-bands' },
+      { name: 'Rubber Bands', slug: 'rubber-bands' },
+      { name: 'Hair Pins', slug: 'hair-pins' },
+      { name: 'Scrunchies', slug: 'scrunchies' },
+      { name: 'Hair Accessories Sets', slug: 'hair-accessories-sets' },
+    ],
+  },
+  {
+    name: 'Daily Essentials',
+    shortName: 'Daily Essentials',
+    slug: 'daily-essentials',
+    icon: 'home',
+    accentBg: '#F3F4F6',
+    accentColor: '#1F2937',
+    subcategories: [
+      { name: 'Household Essentials', slug: 'household-essentials' },
+      { name: 'Personal Essentials', slug: 'personal-essentials' },
+      { name: 'Everyday Utility Products', slug: 'everyday-utility-products' },
+      { name: 'Storage Accessories', slug: 'storage-accessories' },
+      { name: 'Cleaning Accessories', slug: 'cleaning-accessories' },
+      { name: 'Daily-use Accessories', slug: 'daily-use-accessories' },
+    ],
+  },
+  {
+    name: 'General Accessories',
+    shortName: 'General Accessories',
+    slug: 'general-accessories',
+    icon: 'shopping-bag',
+    accentBg: '#FDF2F8',
+    accentColor: '#831843',
+    subcategories: [
+      { name: 'Fashion Accessories', slug: 'fashion-accessories' },
+      { name: 'Wallets', slug: 'wallets' },
+      { name: 'Keychains', slug: 'keychains' },
+      { name: 'Bags', slug: 'bags' },
+      { name: 'Small Utility Accessories', slug: 'small-utility-accessories' },
+      { name: 'Decorative Accessories', slug: 'decorative-accessories' },
+    ],
+  },
+  {
+    name: 'Electronics & Gadgets',
+    shortName: 'Electronics & Gadgets',
+    slug: 'electronics-gadgets',
+    icon: 'smartphone',
+    accentBg: '#EFF6FF',
+    accentColor: '#1E3A8A',
+    subcategories: [
+      { name: 'Mobile Accessories', slug: 'mobile-accessories' },
+      { name: 'Charging Accessories', slug: 'charging-accessories' },
+      { name: 'Small Electronic Gadgets', slug: 'small-electronic-gadgets' },
+      { name: 'LED Accessories', slug: 'led-accessories' },
+      { name: 'Utility Electronics', slug: 'utility-electronics' },
+    ],
+  },
+  {
+    name: 'General Purpose Tools',
+    shortName: 'General Purpose Tools',
+    slug: 'general-purpose-tools',
+    icon: 'wrench',
+    accentBg: '#F4F4F5',
+    accentColor: '#27272A',
+    subcategories: [
+      { name: 'Household Tools', slug: 'household-tools' },
+      { name: 'Repair Accessories', slug: 'repair-accessories' },
+      { name: 'Utility Tools', slug: 'utility-tools' },
+      { name: 'Small Equipment', slug: 'small-equipment' },
+      { name: 'Multipurpose Tools', slug: 'multipurpose-tools' },
+    ],
+  },
+  {
+    name: 'Trending & Featured',
+    shortName: 'Trending & Featured',
+    slug: 'trending-featured',
+    icon: 'star',
+    accentBg: '#F3F4F6',
+    accentColor: '#111827',
+    subcategories: [
+      { name: 'Trending Now', slug: 'trending-now' },
+      { name: 'New Arrivals', slug: 'new-arrivals' },
+      { name: 'Best Sellers', slug: 'best-sellers' },
+      { name: 'Most Popular', slug: 'most-popular' },
+      { name: 'Featured Products', slug: 'featured-products' },
+      { name: 'Special Deals', slug: 'special-deals' },
+    ],
+  },
+];
+
+export const PRODUCT_TYPES = [
+  { value: 'individual', label: 'Individual' },
+  { value: 'multipack', label: 'Multipack' },
+  { value: 'combo', label: 'Combo Offer' },
+  { value: 'bundle', label: 'Value Bundle' },
+];

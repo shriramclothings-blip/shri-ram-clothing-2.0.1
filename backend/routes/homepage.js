@@ -2,18 +2,18 @@ const router = require('express').Router();
 const { auth, optionalAuth, requireRole } = require('../middleware/auth');
 const multer = require('multer');
 const { CloudinaryStorage } = require('multer-storage-cloudinary');
-const cloudinary = require('../config/cloudinary').cloudinary;
+const { cloudinary, resolveTenantFolder } = require('../config/cloudinary');
 const hp = require('../controllers/homepageController');
 
-const guard = [auth, requireRole('admin', 'super_admin')];
+const guard = [auth, requireRole('admin', 'super_admin', 'business_owner', 'store_admin')];
 
-// Cloudinary storage for banners (images + videos)
+// Cloudinary storage for banners (images + videos) — strictly tenant-scoped
 const bannerStorage = new CloudinaryStorage({
   cloudinary,
   params: (req, file) => {
     const isVideo = file.mimetype.startsWith('video/');
     return {
-      folder: 'shriram-clothings/banners',
+      folder: resolveTenantFolder(req, 'banners'),
       resource_type: isVideo ? 'video' : 'image',
       allowed_formats: isVideo ? ['mp4','mov','webm'] : ['jpg','jpeg','png','webp'],
       transformation: isVideo ? [] : [{ quality: 'auto', fetch_format: 'auto' }],
@@ -21,11 +21,11 @@ const bannerStorage = new CloudinaryStorage({
   },
 });
 
-// Cloudinary storage for reels (videos + thumbnails)
+// Cloudinary storage for reels (videos + thumbnails) — strictly tenant-scoped
 const reelStorage = new CloudinaryStorage({
   cloudinary,
   params: (req, file) => ({
-    folder: 'shriram-clothings/reels',
+    folder: resolveTenantFolder(req, 'reels'),
     resource_type: file.mimetype.startsWith('video') ? 'video' : 'image',
     allowed_formats: file.mimetype.startsWith('video') ? ['mp4','mov','webm'] : ['jpg','jpeg','png','webp'],
   }),

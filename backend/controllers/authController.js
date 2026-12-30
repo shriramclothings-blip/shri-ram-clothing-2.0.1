@@ -6,8 +6,22 @@ const { sendMail } = require('../services/mailService');
 const { recordSession } = require('../services/sessionService');
 const loginBlock = require('../services/loginBlockService');
 const { sendLoginAlert } = require('../utils/whatsappNotifications');
+const { getEffectiveBusinessId } = require('../middleware/tenant');
 // Lazy import to avoid circular — notificationController requires db which is fine
 const getNotifCtrl = () => require('./notificationController');
+
+function getTenantBranding(req) {
+  const b = req?.tenant || {};
+  const brandName = b.business_name || 'Shri Ram Clothings';
+  const supportEmail = b.branding?.supportEmail || 'support@shriramclothings.in';
+  const primaryColor = b.branding?.primaryColor || '#1e1b18';
+  const accentColor = b.branding?.accentColor || '#c9a96e';
+  const tagline = b.branding?.tagline || 'Style | Comfort | Confidence';
+  const origin = req?.headers?.origin && /^https?:\/\//i.test(req.headers.origin)
+    ? req.headers.origin.replace(/\/$/, '')
+    : require('../utils/publicUrls').getPublicSiteUrl();
+  return { brandName, supportEmail, primaryColor, accentColor, tagline, siteUrl: origin };
+}
 
 // ── Login Block Check Middleware ──────────────────────────────────────────────
 const checkLoginBlock = async (req, res, next) => {
@@ -69,7 +83,9 @@ const register = async (req, res) => {
   if (!name || !email || !password)
     return res.status(400).json({ message: 'Name, email and password are required' });
   try {
-    const exists = await pool.query('SELECT id FROM src_users WHERE email=$1', [email]);
+    const businessId = getEffectiveBusinessId(req);
+    const brand = getTenantBranding(req);
+    const exists = await pool.query('SELECT id FROM src_users WHERE LOWER(email)=LOWER($1)', [email]);
     if (exists.rows.length) return res.status(409).json({ message: 'Email already registered' });
     const hash = await bcrypt.hash(password, 12);
     // Generate unique 6-digit user code
@@ -81,47 +97,57 @@ const register = async (req, res) => {
       `INSERT INTO src_users (name, email, password, phone, business_id, store_id, user_code)
        VALUES ($1,$2,$3,$4,$5,$6,$7)
        RETURNING id, name, email, role, avatar_url, phone, business_id, store_id, warehouse_id, user_code`,
-      [name, email, hash, phone || null, req.tenant?.business_id || null, req.tenant?.store_id || null, userCode]
+      [name, email, hash, phone || null, businessId, req.tenant?.store_id || null, userCode]
     );
     const user = result.rows[0];
+
+    // Record explicit tenant membership for strict multi-tenant authorization
+    await pool.query(
+      `INSERT INTO src_tenant_memberships (business_id, user_id, role, is_active)
+       VALUES ($1,$2,$3,TRUE)
+       ON CONFLICT (business_id, user_id) DO NOTHING`,
+      [businessId, user.id, user.role || 'user']
+    ).catch(() => {});
+
     // Record registration session
     await recordSession(req, user.id, 'register');
 
-    // Welcome email
-    sendMail(email, 'Welcome to Shri Ram Clothings – Account Created',
-      `<div style="font-family:'Inter',Arial,sans-serif;max-width:520px;margin:auto;background:#faf7f2;padding:0;border:1px solid #e6e0d8">
-        <div style="background:#1e1b18;padding:26px 40px;text-align:center;border-bottom:2px solid #c9a96e">
-          <img src="https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png" alt="Shri Ram Clothings" style="height:52px;width:auto;max-width:220px;display:block;margin:0 auto 8px" />
-          <div style="font-size:8px;letter-spacing:0.28em;color:#c9a96e;text-transform:uppercase">Style | Comfort | Confidence</div>
+    // Tenant-branded Welcome email
+    sendMail(email, `Welcome to ${brand.brandName} – Account Created`,
+      `<div style="font-family:'Inter',Arial,sans-serif;max-width:520px;margin:auto;background:#ffffff;padding:0;border:1px solid #e6e0d8;border-radius:12px;overflow:hidden">
+        <div style="background:${brand.primaryColor};padding:26px 40px;text-align:center;border-bottom:3px solid ${brand.accentColor}">
+          <div style="font-size:22px;font-weight:800;letter-spacing:0.06em;color:#ffffff">${brand.brandName.toUpperCase()}</div>
+          <div style="font-size:10px;letter-spacing:0.22em;color:rgba(255,255,255,0.85);text-transform:uppercase;margin-top:6px">${brand.tagline}</div>
         </div>
-        <div style="padding:40px 40px 32px">
-          <p style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#c9a96e;margin-bottom:12px">Welcome</p>
-          <h2 style="font-family:Georgia,serif;font-size:24px;font-weight:600;color:#1e1b18;margin:0 0 20px">Hi ${name},</h2>
-          <p style="color:#5a5750;line-height:1.8;font-size:14px;margin-bottom:24px">Your Shri Ram Clothings account has been created successfully. You can now explore our collections and place orders.</p>
-          <div style="background:#f5f0e8;padding:20px 24px;margin-bottom:28px">
-            <p style="margin:0;font-size:12px;color:#5a5750;letter-spacing:0.1em;text-transform:uppercase;margin-bottom:6px">Registered Email</p>
-            <p style="margin:0;font-size:14px;color:#1e1b18;font-weight:500">${email}</p>
+        <div style="padding:36px 40px 28px">
+          <p style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:${brand.accentColor};margin-bottom:10px">Welcome</p>
+          <h2 style="font-size:22px;font-weight:700;color:#111827;margin:0 0 16px">Hi ${name},</h2>
+          <p style="color:#4b5563;line-height:1.7;font-size:14px;margin-bottom:24px">Your ${brand.brandName} account has been created successfully. You can now explore our catalogue and place orders.</p>
+          <div style="background:#f9fafb;padding:16px 20px;border-radius:8px;margin-bottom:24px;border:1px solid #e5e7eb">
+            <p style="margin:0 0 4px;font-size:11px;color:#6b7280;letter-spacing:0.08em;text-transform:uppercase">Registered Email</p>
+            <p style="margin:0;font-size:14px;color:#111827;font-weight:600">${email}</p>
           </div>
-          <a href="${require('../utils/publicUrls').getPublicSiteUrl()}" style="display:inline-block;background:#1e1b18;color:#faf7f2;padding:14px 36px;text-decoration:none;font-size:11px;font-weight:600;letter-spacing:0.18em;text-transform:uppercase">Shop Now</a>
-          <p style="color:#8a8275;font-size:12px;margin-top:28px;padding-top:24px;border-top:1px solid #e6e0d8">If you did not create this account, please contact us at support@shriramclothings.in</p>
+          <a href="${brand.siteUrl}" style="display:inline-block;background:${brand.primaryColor};color:#ffffff;padding:13px 32px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:600">Start Shopping</a>
+          <p style="color:#9ca3af;font-size:12px;margin-top:28px;padding-top:20px;border-top:1px solid #e5e7eb">If you did not create this account, please contact us at ${brand.supportEmail}</p>
         </div>
-        <div style="padding:20px 40px;text-align:center;background:#f5f0e8">
-          <p style="color:#6d665c;font-size:11px;letter-spacing:0.06em">© ${new Date().getFullYear()} Shri Ram Clothings. All Rights Reserved.</p>
+        <div style="padding:18px 40px;text-align:center;background:#f9fafb">
+          <p style="color:#6b7280;font-size:11px;margin:0">© ${new Date().getFullYear()} ${brand.brandName}. All Rights Reserved.</p>
         </div>
       </div>`
     ).catch(() => {});
 
-    // Notify super_admin — new user registered
-    getNotifCtrl().notifyAdminNewUser({ userId: user.id, name, email }).catch(() => {});
+    // Notify admin — new user registered (tenant-scoped)
+    getNotifCtrl().notifyAdminNewUser({ userId: user.id, name, email, businessId }).catch(() => {});
     require('../services/businessEventService').recordBusinessEvent({
       idempotencyKey: `customer.created:${user.id}`,
       eventType: 'customer.created',
       source: 'website',
       title: 'New Customer Registered',
-      message: `${name} (${email}) joined Shri Ram Clothings`,
+      message: `${name} (${email}) joined ${brand.brandName}`,
       entityType: 'customer',
       entityId: String(user.id),
       actorUserId: user.id,
+      businessId,
     }).catch(() => {});
 
     emitAuthEvent('signup', 'New Registration', `${name} (${email})`, 'success', { email, role: user.role });
@@ -147,11 +173,28 @@ const login = async (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) return res.status(400).json({ message: 'Email and password required' });
   try {
-    const result = await pool.query('SELECT * FROM src_users WHERE email=$1', [email]);
+    const businessId = getEffectiveBusinessId(req);
+    const brand = getTenantBranding(req);
+    const result = await pool.query('SELECT * FROM src_users WHERE LOWER(email)=LOWER($1)', [email]);
     const user = result.rows[0];
     if (!user || !(await bcrypt.compare(password, user.password || '')))
       return res.status(401).json({ message: 'Invalid credentials' });
     if (user.is_banned) return res.status(403).json({ message: 'Account has been banned' });
+
+    // Strict tenant isolation on login: non-super_admin users cannot log into another business
+    if (user.role !== 'super_admin' && req.tenant?.is_explicit_tenant && businessId) {
+      let belongs = Number(user.business_id) === Number(businessId);
+      if (!belongs) {
+        const mem = await pool.query(
+          `SELECT 1 FROM src_tenant_memberships WHERE business_id=$1 AND user_id=$2 AND is_active=TRUE LIMIT 1`,
+          [businessId, user.id]
+        ).catch(() => ({ rows: [] }));
+        belongs = mem.rows.length > 0;
+      }
+      if (!belongs) {
+        return res.status(401).json({ message: 'Invalid credentials' });
+      }
+    }
 
     // Record session & capture client details
     const ip = req.headers['cf-connecting-ip'] || (req.headers['x-forwarded-for'] ? req.headers['x-forwarded-for'].split(',')[0].trim() : req.socket.remoteAddress || '').replace('::ffff:', '');
@@ -164,17 +207,17 @@ const login = async (req, res) => {
       const locationStr = [geo.city, geo.region, geo.country].filter(Boolean).join(', ') || 'Unknown Location';
       const loginTime = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'full', timeStyle: 'medium' });
 
-      // Detailed Security Email
-      sendMail(user.email, 'Security Alert: New Login to Your Shri Ram Clothings Account',
+      // Detailed Security Email (tenant-branded)
+      sendMail(user.email, `Security Alert: New Login to Your ${brand.brandName} Account`,
         `<div style="font-family:'Inter',Arial,sans-serif;max-width:560px;margin:auto;background:#1e1b18;color:#ffffff;padding:0;border-radius:16px;overflow:hidden;border:1px solid #35302a">
-          <div style="background:#141210;padding:26px 40px;text-align:center;border-bottom:1px solid #c9a96e">
-            <img src="https://res.cloudinary.com/dhrrfafxm/image/upload/v1797316793/shriram-clothings/branding/logo-light-official.png" alt="Shri Ram Clothings" style="height:50px;width:auto;max-width:210px;display:block;margin:0 auto 8px" />
-            <div style="font-size:9px;letter-spacing:0.2em;color:#c9a96e;text-transform:uppercase">Account Security Notification</div>
+          <div style="background:${brand.primaryColor};padding:26px 40px;text-align:center;border-bottom:2px solid ${brand.accentColor}">
+            <div style="font-size:20px;font-weight:800;letter-spacing:0.06em;color:#ffffff">${brand.brandName.toUpperCase()}</div>
+            <div style="font-size:9px;letter-spacing:0.2em;color:rgba(255,255,255,0.85);text-transform:uppercase;margin-top:6px">Account Security Notification</div>
           </div>
           <div style="padding:32px 36px">
-            <div style="display:inline-block;padding:4px 12px;border-radius:20px;background:rgba(239,68,68,0.15);color:#f87171;font-size:11px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;margin-bottom:16px;border:1px solid rgba(239,68,68,0.3)">New Login Attempt</div>
+            <div style="display:inline-block;padding:4px 12px;border-radius:20px;background:rgba(239,68,68,0.15);color:#f87171;font-size:11px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;margin-bottom:16px;border:1px solid rgba(239,68,68,0.3)">New Login Alert</div>
             <h2 style="font-size:20px;font-weight:700;color:#ffffff;margin:0 0 12px">Hi ${user.name},</h2>
-            <p style="color:#cccccc;line-height:1.6;font-size:13px;margin-bottom:24px">A new login was detected for your Shri Ram Clothings account. Here are the precise connection details:</p>
+            <p style="color:#cccccc;line-height:1.6;font-size:13px;margin-bottom:24px">A new login was detected for your ${brand.brandName} account. Here are the connection details:</p>
 
             <div style="background:#141210;border-radius:12px;padding:20px;border:1px solid rgba(255,255,255,0.1);margin-bottom:24px">
               <table style="width:100%;font-size:12px;color:#dddddd;border-collapse:collapse">
@@ -185,18 +228,18 @@ const login = async (req, res) => {
               </table>
             </div>
 
-            <p style="color:#888888;font-size:11px;line-height:1.5">If this login was you, no action is needed. If you did not perform this login, please reset your password immediately or contact our security team.</p>
+            <p style="color:#888888;font-size:11px;line-height:1.5">If this login was you, no action is needed. If you did not perform this login, please reset your password immediately or contact ${brand.supportEmail}.</p>
           </div>
           <div style="padding:16px 36px;background:#141210;text-align:center;border-top:1px solid rgba(255,255,255,0.08)">
-            <p style="color:#9e9a94;font-size:10px;margin:0">© ${new Date().getFullYear()} Shri Ram Clothings. All rights reserved.</p>
+            <p style="color:#9e9a94;font-size:10px;margin:0">© ${new Date().getFullYear()} ${brand.brandName}. All rights reserved.</p>
           </div>
         </div>`
       ).catch(() => {});
 
-      // Record In-App Notification
+      // Record In-App Notification (tenant-scoped)
       pool.query(
-        `INSERT INTO src_notifications (user_id, message, type, is_read) VALUES ($1, $2, 'security', FALSE)`,
-        [user.id, `New login from ${locationStr} (IP: ${ip})`]
+        `INSERT INTO src_notifications (business_id, user_id, message, type, is_read) VALUES ($1, $2, $3, 'security', FALSE)`,
+        [businessId, user.id, `New login from ${locationStr} (IP: ${ip})`]
       ).catch(() => {});
 
       // Send WhatsApp login alert
