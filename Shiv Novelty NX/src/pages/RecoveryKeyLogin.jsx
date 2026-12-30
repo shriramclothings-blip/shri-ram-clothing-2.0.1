@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { KeyRound, Eye, EyeOff, CheckCircle2, ShieldAlert, ArrowLeft } from 'lucide-react';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
+import BrandLogo from '../components/BrandLogo';
 
 /* ── Strength meter ── */
 function PasswordStrength({ password }) {
@@ -34,7 +35,7 @@ function PasswordStrength({ password }) {
 function BrandWordmark() {
   return (
     <Link to="/" style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 4, textDecoration: 'none' }}>
-      <img src="/logo-dark.png" alt="Shiv Novelty NX" style={{ height: 54, width: 'auto', objectFit: 'contain', display: 'block' }} />
+      <BrandLogo variant="dark" size="lg" />
     </Link>
   );
 }
@@ -247,7 +248,7 @@ export default function RecoveryKeyLogin() {
         </div>
 
         <p style={{ textAlign: 'center', fontSize: 11, color: '#b8a898', marginTop: 20, letterSpacing: '0.06em' }}>
-          Timeless By Design.
+          Shop Smart. Live Better.
         </p>
       </div>
     </div>

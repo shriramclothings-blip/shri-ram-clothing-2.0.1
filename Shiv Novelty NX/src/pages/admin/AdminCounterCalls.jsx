@@ -32,7 +32,7 @@ export default function AdminCounterCalls() {
     stopCamRef.current?.();
     setLiveCamTarget({ counterKey, label });
     setLiveCamStatus('connecting');
-    const token = localStorage.getItem('token') || localStorage.getItem('snnx_token') || '';
+    const token = localStorage.getItem('snnx_token') || '';
     stopCamRef.current = startAdminCameraViewer({
       token,
       counterKey,

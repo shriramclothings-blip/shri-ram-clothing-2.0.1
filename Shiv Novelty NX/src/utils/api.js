@@ -41,14 +41,15 @@ api.interceptors.request.use(config => {
   return config;
 });
 
-// Handle 401 globally — token expired or invalid
+// Handle 401 globally — only clear session on authenticated non-auth requests
 api.interceptors.response.use(
   res => res,
   err => {
-    if (err.response?.status === 401) {
+    const status = err.response?.status;
+    const reqUrl = String(err.config?.url || '');
+    const isAuthSubmit = /\/auth\/(login|register|google|phone-send-otp|phone-verify-otp|forgot-password|verify-otp|reset-password|recover-with-key)/i.test(reqUrl);
+    if (status === 401 && !isAuthSubmit && localStorage.getItem(TOKEN_KEY)) {
       localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem('snnx_user');
-      localStorage.removeItem('snnx_token');
       localStorage.removeItem('snnx_user');
       if (window.location.pathname !== '/login') {
         window.location.href = '/login';

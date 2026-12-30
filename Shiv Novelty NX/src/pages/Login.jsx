@@ -8,7 +8,7 @@ import GoogleButton from '../components/GoogleButton';
 
 import BrandLogo from '../components/BrandLogo';
 
-const ADMIN_ROLES = ['admin', 'super_admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'warehouse_manager', 'accountant'];
+const ADMIN_ROLES = ['admin', 'super_admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager', 'cashier', 'warehouse_manager', 'accountant', 'auditor', 'employee'];
 
 function BrandWordmark() {
   return (
@@ -249,13 +249,15 @@ export default function Login() {
 
   const redirectAfterLogin = (user) => {
     if (user.role === 'influencer') {
-      navigate('/influencer/dashboard');
+      navigate('/influencer/dashboard', { replace: true });
     } else {
-      navigate(state?.from || (ADMIN_ROLES.includes(user.role) ? '/admin/dashboard' : '/'));
+      const target = state?.from && state.from !== '/login' ? state.from : (ADMIN_ROLES.includes(user.role) ? '/admin/dashboard' : '/');
+      navigate(target, { replace: true });
     }
   };
 
   const handleGoogleSuccess = (data) => {
+    if (!data?.token || !data?.user) return toast.error('Google login response invalid');
     login(data.token, data.user);
     toast.success(`Welcome, ${data.user.name}.`);
     redirectAfterLogin(data.user);
@@ -265,12 +267,16 @@ export default function Login() {
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await api.post('/auth/login', form);
+      const payload = { email: form.email.trim().toLowerCase(), password: form.password };
+      const res = await api.post('/auth/login', payload);
+      if (!res.data?.token || !res.data?.user) {
+        return toast.error('Unexpected login response. Please try again.');
+      }
       login(res.data.token, res.data.user);
       toast.success(`Welcome back, ${res.data.user.name}.`);
       redirectAfterLogin(res.data.user);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Login failed. Please try again.');
+      toast.error(err.response?.data?.message || 'Login failed. Please check your email and password.');
     } finally { setLoading(false); }
   };
 
@@ -422,7 +428,7 @@ export default function Login() {
                 <div style={{ position: 'relative' }}>
                   <input type={showPw ? 'text' : 'password'} required value={form.password}
                     onChange={e => setForm(p => ({ ...p, password: e.target.value }))}
-                    placeholder=""
+                    placeholder="Enter your password"
                     className="input" style={{ paddingRight: 44, fontSize: 16 }} />
                   <button type="button" onClick={() => setShowPw(s => !s)}
                     style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#9e9a94', display: 'flex', padding: 8, minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>

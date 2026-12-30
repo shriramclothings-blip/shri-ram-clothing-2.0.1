@@ -46,7 +46,8 @@ export function AuthProvider({ children }) {
     if (!localStorage.getItem(TOKEN_KEY)) return;
     try {
       const res = await api.get('/cart');
-      setCartCount(res.data.reduce((s, i) => s + i.quantity, 0));
+      const items = Array.isArray(res.data) ? res.data : (res.data?.items || []);
+      setCartCount(items.reduce((s, i) => s + Number(i.quantity || 1), 0));
     } catch { setCartCount(0); }
   }, []);
 
@@ -54,7 +55,8 @@ export function AuthProvider({ children }) {
     if (!localStorage.getItem(TOKEN_KEY)) return;
     try {
       const res = await api.get('/users/wishlist');
-      setWishlistCount(res.data.length);
+      const items = Array.isArray(res.data) ? res.data : (res.data?.items || []);
+      setWishlistCount(items.length);
     } catch { setWishlistCount(0); }
   }, []);
 
@@ -87,12 +89,9 @@ export function AuthProvider({ children }) {
         fetchEmployeePrivilege(u.role);
       })
       .catch(() => {
-        // Token invalid — clear everything
+        // Token invalid — clear tenant-scoped session only
         localStorage.removeItem(TOKEN_KEY);
         localStorage.removeItem(USER_KEY);
-        // also clear legacy keys
-        localStorage.removeItem('snnx_token');
-        localStorage.removeItem('snnx_user');
         setUser(null);
       })
       .finally(() => {
@@ -111,12 +110,10 @@ export function AuthProvider({ children }) {
   }, [user, fetchNotifCount]);
 
   const login = (token, userData) => {
+    if (!token || !userData) return;
     const u = { ...userData, permissions: userData.permissions || [] };
     localStorage.setItem(TOKEN_KEY, token);
     localStorage.setItem(USER_KEY, JSON.stringify(u));
-    // clear any legacy keys from old brand
-    localStorage.removeItem('snnx_token');
-    localStorage.removeItem('snnx_user');
     setUser(u);
     fetchCart();
     fetchWishlist();
@@ -128,8 +125,6 @@ export function AuthProvider({ children }) {
     try { await api.post('/auth/logout'); } catch { /* ignore */ }
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
-    localStorage.removeItem('snnx_token');
-    localStorage.removeItem('snnx_user');
     setUser(null);
     setEmployeePrivilege(null);
     setCartCount(0);

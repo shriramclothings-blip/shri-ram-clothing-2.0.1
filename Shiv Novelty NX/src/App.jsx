@@ -190,7 +190,7 @@ export default function App() {
           <Routes>
             {/* Admin  no navbar/footer */}
             <Route path="/admin/*" element={
-              <ProtectedRoute roles={['admin','super_admin','business_owner','store_admin','store_manager','cashier','warehouse_manager','accountant']}>
+              <ProtectedRoute roles={['admin','super_admin','business_owner','store_admin','store_manager','inventory_manager','cashier','warehouse_manager','accountant','auditor','employee']}>
                 <AdminDashboard />
               </ProtectedRoute>
             } />

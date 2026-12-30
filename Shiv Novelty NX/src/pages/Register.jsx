@@ -28,10 +28,11 @@ export default function Register() {
     if (form.password.length < 6) return toast.error('Password must be at least 6 characters');
     setLoading(true);
     try {
-      const res = await api.post('/auth/register', form);
+      const res = await api.post('/auth/register', { ...form, name: form.name.trim(), email: form.email.trim().toLowerCase() });
+      if (!res.data?.token || !res.data?.user) return toast.error('Registration response invalid');
       login(res.data.token, res.data.user);
-      toast.success(`Welcome, ${res.data.user.name}! `);
-      navigate('/');
+      toast.success(`Welcome, ${res.data.user.name}!`);
+      navigate('/', { replace: true });
     } catch (err) {
       toast.error(err.response?.data?.message || 'Registration failed');
     } finally { setLoading(false); }

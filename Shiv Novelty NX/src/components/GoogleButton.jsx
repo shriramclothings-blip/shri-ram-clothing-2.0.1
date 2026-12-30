@@ -42,16 +42,18 @@ export default function GoogleButton({ onSuccess, label = 'Continue with Google'
 
     const initGSI = () => {
       if (!window.google?.accounts?.id) return;
-
-      window.google.accounts.id.initialize({
-        client_id: clientId,
-        callback: (r) => callbackRef.current(r),
-        auto_select: false,
-        cancel_on_tap_outside: true,
-        ux_mode: 'popup',
-      });
-
-      setGsiReady(true);
+      try {
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: (r) => callbackRef.current(r),
+          auto_select: false,
+          cancel_on_tap_outside: true,
+          ux_mode: 'popup',
+        });
+        setGsiReady(true);
+      } catch (e) {
+        console.warn('Google Sign-In init warning:', e?.message);
+      }
     };
 
     if (window.google?.accounts?.id) {

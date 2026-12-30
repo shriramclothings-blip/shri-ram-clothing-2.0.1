@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, CheckCircle, Mail, MessageCircle } from 'lucide-react';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
+import BrandLogo from '../components/BrandLogo';
 
 export default function ForgotPassword() {
   const navigate = useNavigate();
@@ -149,7 +150,7 @@ export default function ForgotPassword() {
 
       {/* Logo */}
       <Link to="/" style={{ textDecoration: 'none', marginBottom: 24, display: 'inline-block' }}>
-        <img src="/logo-dark.png" alt="Shiv Novelty NX" style={{ height: 54, width: 'auto', objectFit: 'contain', display: 'block' }} />
+        <BrandLogo variant="dark" size="lg" />
       </Link>
 
       {/* Step bar */}

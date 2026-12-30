@@ -11,6 +11,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, CheckCircle } from 'lucide-react';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
+import BrandLogo from '../components/BrandLogo';
 
 const inputStyle = {
   width: '100%', boxSizing: 'border-box',
@@ -36,8 +37,8 @@ export default function ResetPassword() {
     return (
       <div style={{ minHeight: '100vh', background: '#f5f0e8', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 16px' }}>
         <div style={{ textAlign: 'center', maxWidth: 380 }}>
-          <Link to="/" style={{ display: 'inline-block', marginBottom: 24 }}>
-            <img src="/logo-dark.png" alt="Shiv Novelty NX" style={{ height: 52, width: 'auto', objectFit: 'contain' }} />
+          <Link to="/" style={{ display: 'inline-block', marginBottom: 24, textDecoration: 'none' }}>
+            <BrandLogo variant="dark" size="lg" />
           </Link>
           <h2 style={{ fontFamily: 'Georgia, serif', fontSize: 20, color: '#1a1a18', marginBottom: 12 }}>Reset Link Invalid</h2>
           <p style={{ fontSize: 14, color: '#5a5750', marginBottom: 24, lineHeight: 1.7 }}>

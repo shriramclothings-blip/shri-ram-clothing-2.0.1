@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../../utils/api';
 import { 
   Server, 
   Activity, 
@@ -37,12 +37,9 @@ export default function POSManagement() {
   const loadDashboardData = async () => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      const config = { headers: { Authorization: `Bearer ${token}` } };
-
       const [devicesRes, statsRes] = await Promise.all([
-        axios.get('/api/erp/pos/integration/devices', config),
-        axios.get('/api/erp/pos/integration/admin/overview', config)
+        api.get('/erp/pos/integration/devices'),
+        api.get('/erp/pos/integration/admin/overview')
       ]);
 
       setDevices(devicesRes.data.devices || []);
@@ -57,10 +54,7 @@ export default function POSManagement() {
 
   const loadInvoices = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const config = { headers: { Authorization: `Bearer ${token}` } };
-      
-      const response = await axios.get('/api/erp/pos/integration/invoices', config);
+      const response = await api.get('/erp/pos/integration/invoices');
       setInvoices(response.data.invoices || []);
     } catch (error) {
       console.error('Failed to load invoices:', error);
@@ -70,13 +64,9 @@ export default function POSManagement() {
 
   const handleDeviceStatusChange = async (deviceId, newStatus) => {
     try {
-      const token = localStorage.getItem('token');
-      const config = { headers: { Authorization: `Bearer ${token}` } };
-
-      await axios.put(
-        `/api/erp/pos/integration/devices/${deviceId}/status`,
-        { status: newStatus },
-        config
+      await api.put(
+        `/erp/pos/integration/devices/${deviceId}/status`,
+        { status: newStatus }
       );
 
       toast.success(`Device ${newStatus === 'active' ? 'activated' : 'suspended'}`);
