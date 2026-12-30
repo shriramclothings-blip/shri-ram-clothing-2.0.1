@@ -169,30 +169,26 @@ export default function InvoicePreviewModal({ doc, onClose, onEmailSent }) {
           </div>
         )}
 
-        {/* 1. Geometric Navy Header Band */}
+        {/* 1. Clean Geometric Navy Header Band (zero overlap at all widths!) */}
         <div className="relative bg-white overflow-hidden">
           <div
-            className="hidden sm:block absolute top-0 right-0 bottom-0 w-[42%]"
-            style={{ backgroundColor: accent, clipPath: 'polygon(22% 0, 100% 0, 100% 100%, 0% 100%)' }}
+            className="hidden sm:block absolute top-0 right-0 bottom-0 w-[34%]"
+            style={{ backgroundColor: accent, clipPath: 'polygon(14% 0, 100% 0, 100% 100%, 0% 100%)' }}
           />
-          <div
-            className="hidden sm:block absolute top-0 right-[34%] bottom-0 w-10 bg-slate-200/70"
-            style={{ clipPath: 'polygon(55% 0, 100% 0, 45% 100%, 0% 100%)' }}
-          />
-          <div className="relative px-6 sm:px-8 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="relative px-5 sm:px-8 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             {/* Brand Emblem + Wordmark */}
-            <div className="flex items-center gap-3.5">
+            <div className="flex items-center gap-3.5 sm:max-w-[60%] min-w-0">
               <div className="w-12 h-12 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm relative" style={{ backgroundColor: accent }}>
                 <ShoppingBag className="w-7 h-7 stroke-[2.1]" />
                 <span className="absolute text-[10px] font-black top-[54%] left-1/2 -translate-x-1/2 -translate-y-1/2">
                   {(biz.name || 'S').charAt(0)}
                 </span>
               </div>
-              <div className="border-l border-slate-300 pl-3.5">
-                <h2 className="text-xl sm:text-2xl font-black tracking-tight leading-none" style={{ color: accent }}>
+              <div className="border-l border-slate-300 pl-3.5 min-w-0">
+                <h2 className="text-lg sm:text-xl font-black tracking-tight leading-tight break-words" style={{ color: accent }}>
                   {(biz.name || 'SHIV NOVELTY NX').toUpperCase()}
                 </h2>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500 mt-1">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500 mt-1">
                   {biz.tagline || 'SHOP SMART. LIVE BETTER.'}
                 </p>
                 {showGst && biz.gstin && (
@@ -202,12 +198,12 @@ export default function InvoicePreviewModal({ doc, onClose, onEmailSent }) {
             </div>
 
             {/* Document Title + Sequential No */}
-            <div className="sm:text-right text-white">
+            <div className="sm:text-right text-white sm:max-w-[34%] shrink-0">
               <div className="rounded-xl px-4 py-2 sm:p-0 max-sm:bg-[var(--snx-accent)] sm:bg-transparent" style={{ '--snx-accent': accent }}>
-                <p className="text-2xl sm:text-[28px] font-black tracking-wider leading-none">
+                <p className="text-xl sm:text-2xl font-black tracking-wider leading-none whitespace-nowrap">
                   {DOC_TITLES[docType] || 'INVOICE'}
                 </p>
-                <p className="text-xs font-bold text-slate-200 mt-1 tracking-wide">
+                <p className="text-xs font-bold text-slate-200 mt-1.5 tracking-wide break-all">
                   #{doc.doc_number}
                 </p>
                 {doc.version > 1 && <p className="text-[10px] text-amber-300 font-bold">Revised v{doc.version}</p>}
@@ -308,12 +304,16 @@ export default function InvoicePreviewModal({ doc, onClose, onEmailSent }) {
                   <tr key={i} className={i % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
                     <td className="py-2.5 px-2.5 text-center font-semibold text-slate-600">{i + 1}</td>
                     <td className="py-2.5 px-3">
-                      <div className="flex items-center gap-2.5">
-                        {it.image_url && (
-                          <img src={resolveImageUrl(it.image_url)} alt="" className="w-9 h-9 rounded-md object-cover border border-slate-200 shrink-0 bg-slate-100" />
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {it.image_url ? (
+                          <img src={resolveImageUrl(it.image_url)} alt={it.title} className="w-10 h-10 rounded-md object-cover border border-slate-200 shrink-0 bg-slate-100" />
+                        ) : (
+                          <div className="w-10 h-10 rounded-md border border-slate-200 shrink-0 bg-slate-100 flex items-center justify-center text-xs font-black" style={{ color: accent }}>
+                            {String(it.title || 'P').charAt(0).toUpperCase()}
+                          </div>
                         )}
-                        <div>
-                          <p className="font-bold text-slate-900 leading-tight">{it.title}</p>
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-900 leading-tight break-words">{it.title}</p>
                           <p className="text-[10px] text-slate-500 mt-0.5">{it.variant || 'Standard'}</p>
                         </div>
                       </div>
