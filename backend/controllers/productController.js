@@ -21,6 +21,8 @@ const {
 async function getDisabledGendersList(req) {
   if (req.query.include_disabled === 'true') return [];
   const cs = await getResolvedCategorySettings(req.tenant?.business_id || null);
+  // Multi-category retail tenants (non-clothing) never filter products by clothing gender
+  if (cs.is_multi_category) return [];
   const disabled = new Set();
   if (!cs.men_enabled) disabled.add('men');
   if (!cs.women_enabled) disabled.add('women');
@@ -331,7 +333,7 @@ const createProduct = async (req, res) => {
     const businessId = req.user.role === 'super_admin' && req.body.business_id
       ? Number(req.body.business_id)
       : getEffectiveBusinessId(req);
-    const effectiveGender = req.tenant?.tenant_key === 'shri_ram' ? (gender || 'men') : (gender || 'unisex');
+    const effectiveGender = req.tenant?.tenant_key === 'shri_ram' ? (gender || 'men') : null;
     const productType = String(req.body.product_type || 'individual').toLowerCase();
     const parsedCustomAttrs = parseJsonField(req.body.custom_attributes, {}) || {};
     const parsedSeoMeta = parseJsonField(req.body.seo_meta, {}) || {};

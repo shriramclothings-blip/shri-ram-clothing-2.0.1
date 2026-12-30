@@ -61,6 +61,7 @@ async function getRecommendationConfig(businessId = 1) {
 
 async function getDisabledGenders(businessId = null) {
   const cs = await getResolvedCategorySettings(businessId);
+  if (cs.is_multi_category) return [];
   const disabled = [];
   if (!cs.men_enabled) disabled.push('men');
   if (!cs.women_enabled) disabled.push('women');
