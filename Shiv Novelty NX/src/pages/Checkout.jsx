@@ -1,27 +1,76 @@
-﻿import { useState, useEffect, useRef } from 'react';
+﻿import { useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { MapPin, Plus, X } from 'lucide-react';
+import {
+  MapPin, Plus, X, ShieldCheck, Lock, QrCode, Smartphone,
+  CheckCircle2, Sparkles, ArrowRight, RefreshCw, AlertTriangle, Truck,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
 import YoupiPaymentModal from '../components/YoupiPaymentModal';
 
+const NAVY = '#0F2142';
+const MAGENTA = '#9D174D';
+
+const UPI_APP_BADGES = [
+  { name: 'Google Pay', bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' },
+  { name: 'PhonePe', bg: '#f5f3ff', color: '#6d28d9', border: '#ddd6fe' },
+  { name: 'Paytm', bg: '#ecfeff', color: '#0e7490', border: '#a5f3fc' },
+  { name: 'BHIM', bg: '#ecfdf5', color: '#047857', border: '#a7f3d0' },
+  { name: 'Amazon Pay', bg: '#fffbeb', color: '#b45309', border: '#fde68a' },
+  { name: 'CRED', bg: '#f8fafc', color: '#0f172a', border: '#cbd5e1' },
+];
+
 export default function Checkout() {
   const { state } = useLocation();
   const navigate = useNavigate();
-  const formRef = useRef(null);
   const { user, employeePrivilege } = useAuth();
   const [addresses, setAddresses] = useState([]);
   const [selectedAddr, setSelectedAddr] = useState(null);
   const [showAddrForm, setShowAddrForm] = useState(false);
   const [placing, setPlacing] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState('cod');
   const [freeDelivery, setFreeDelivery] = useState(null);
-  const [paySettings, setPaySettings] = useState(null); // loaded from admin
+  const [paySettings, setPaySettings] = useState(null);
   const [youpiConfig, setYoupiConfig] = useState(null);
+  const [loadingPay, setLoadingPay] = useState(true);
   const [youpiModal, setYoupiModal] = useState({ open: false, session: null, order: null });
   const [empDiscount, setEmpDiscount] = useState(state?.employee_discount || null);
-  const [addrForm, setAddrForm] = useState({ full_name: user?.name || '', mobile: user?.phone || '', address: '', city: '', state: '', pincode: '', landmark: '', is_default: false });
+  const [addrForm, setAddrForm] = useState({
+    full_name: user?.name || '',
+    mobile: user?.phone || '',
+    address: '',
+    city: '',
+    state: '',
+    pincode: '',
+    landmark: '',
+    is_default: false,
+  });
+
+  const buildOrderPayload = useCallback(() => (state?.items || []).map((item) => ({
+    product_id: item.product_id,
+    variant_id: item.variant_id,
+    title: item.title,
+    size: item.size,
+    color: item.selected_colour || item.color || null,
+    color_hex: item.color_hex || null,
+    sku: item.sku || null,
+    price: item.variant_selling_price != null && Number(item.variant_selling_price) > 0
+      ? Number(item.variant_selling_price)
+      : ((item.discount_percent > 0 ? Math.round(item.price * (1 - item.discount_percent / 100)) : Number(item.price || 0)) + Math.round(Number(item.extra_price || 0))),
+    quantity: item.quantity,
+    image_url: item.image_url,
+  })), [state?.items]);
+
+  const loadPaymentConfig = useCallback(() => {
+    setLoadingPay(true);
+    Promise.all([
+      api.get(`/homepage/settings?t=${Date.now()}`).catch(() => ({ data: {} })),
+      api.get(`/youpi/public-config?t=${Date.now()}`).catch(() => ({ data: { enabled: false } })),
+    ]).then(([sRes, yRes]) => {
+      setPaySettings(sRes.data || {});
+      setYoupiConfig(yRes.data || { enabled: false });
+    }).finally(() => setLoadingPay(false));
+  }, []);
 
   useEffect(() => {
     if (!state?.items?.length) { navigate('/cart'); return; }
@@ -42,55 +91,30 @@ export default function Checkout() {
     } else {
       setEmpDiscount(null);
     }
-    api.get('/users/addresses').then(r => {
+    api.get('/users/addresses').then((r) => {
       setAddresses(r.data);
-      const def = r.data.find(a => a.is_default) || r.data[0];
+      const def = r.data.find((a) => a.is_default) || r.data[0];
       if (def) setSelectedAddr(def);
     }).catch(() => {});
     api.get('/users/free-delivery')
-      .then(r => setFreeDelivery(r.data))
+      .then((r) => setFreeDelivery(r.data))
       .catch(() => setFreeDelivery({ eligible: false }));
-    // Load payment settings from admin (cache-busted so COD/method toggles reflect immediately)
-    api.get(`/homepage/settings?t=${Date.now()}`)
-      .then(r => setPaySettings(r.data))
-      .catch(() => setPaySettings({}));
-    // Load YouPI-PG public config
-    api.get(`/youpi/public-config?t=${Date.now()}`)
-      .then(r => setYoupiConfig(r.data))
-      .catch(() => setYoupiConfig({ enabled: false }));
-  }, [state, navigate]);
+    loadPaymentConfig();
+  }, [state, navigate, employeePrivilege?.eligible, buildOrderPayload, loadPaymentConfig]);
 
   const flagOn = (val, fallback = true) => {
     if (val === undefined || val === null || val === '') return fallback;
     return val === true || String(val).toLowerCase() === 'true';
   };
 
-  // Derive payment options from settings (Paytm gateway removed)
-  const youpiEnabled    = Boolean(youpiConfig?.enabled) && flagOn(paySettings?.payment_youpi_enabled, true);
-  const codEnabled      = flagOn(paySettings?.payment_cod_enabled, true);
-  const razorpayEnabled = flagOn(paySettings?.payment_razorpay_enabled, false);
-  const freeThreshold   = Number(paySettings?.shipping_free_threshold ?? 999);
-  const standardCost    = Number(paySettings?.shipping_standard_cost  ?? 99);
-  const alwaysFree      = flagOn(paySettings?.shipping_free_always, false);
-  const codExtraCharge  = Number(paySettings?.cod_extra_charge ?? 0);
-  const codExtraLabel   = paySettings?.cod_extra_label || 'COD handling fee';
-  const minOrderAmt     = Number(paySettings?.min_order_amount ?? 0);
-  const codNote         = paySettings?.checkout_cod_note    || 'Pay when your order is delivered.';
-  const onlineNote      = paySettings?.checkout_online_note || 'Secure online payment.';
-
-  // Keep selected paymentMethod strictly synchronized with enabled options
-  useEffect(() => {
-    if (!paySettings || youpiConfig === null) return;
-    const isCurrentValid =
-      (paymentMethod === 'youpi_upi' && youpiEnabled) ||
-      (paymentMethod === 'cod' && codEnabled) ||
-      (paymentMethod === 'razorpay' && razorpayEnabled);
-    if (isCurrentValid) return;
-    if (youpiEnabled) setPaymentMethod('youpi_upi');
-    else if (codEnabled) setPaymentMethod('cod');
-    else if (razorpayEnabled) setPaymentMethod('razorpay');
-    else setPaymentMethod('');
-  }, [paySettings, youpiConfig, youpiEnabled, codEnabled, razorpayEnabled, paymentMethod]);
+  // Shiv Novelty NX accepts ONLY online UPI payments via the YouPI-PG open-source gateway.
+  const youpiEnabled = Boolean(youpiConfig?.enabled) && flagOn(paySettings?.payment_youpi_enabled, true);
+  const freeThreshold = Number(paySettings?.shipping_free_threshold ?? 499);
+  const standardCost = Number(paySettings?.shipping_standard_cost ?? 99);
+  const alwaysFree = flagOn(paySettings?.shipping_free_always, false);
+  const minOrderAmt = Number(paySettings?.min_order_amount ?? 0);
+  const onlineNote = paySettings?.checkout_online_note
+    || 'Instant, secure online UPI payment via Google Pay, PhonePe, Paytm, BHIM or any UPI app. Zero gateway fee.';
 
   const effectiveSubtotal = empDiscount?.applied ? Number(empDiscount.product_subtotal) : Number(state?.subtotal || 0);
   const effectiveDiscount = empDiscount?.applied
@@ -100,70 +124,29 @@ export default function Checkout() {
   const baseTotal = empDiscount?.applied
     ? Math.max(0, effectiveSubtotal - effectiveDiscount)
     : (Number.isFinite(state?.total)
-        ? state.total
-        : Number.isFinite(state?.finalTotal) ? state.finalTotal : 0);
+      ? state.total
+      : Number.isFinite(state?.finalTotal) ? state.finalTotal : 0);
 
   const isFreeDelivery = alwaysFree || freeDelivery?.eligible || baseTotal >= freeThreshold;
   const shippingCost = isFreeDelivery ? 0 : standardCost;
-  const codCharge = paymentMethod === 'cod' ? codExtraCharge : 0;
-  const finalTotal = baseTotal + shippingCost + codCharge;
+  const finalTotal = baseTotal + shippingCost;
 
   const saveAddress = async (e) => {
     e.preventDefault();
     try {
       const res = await api.post('/users/addresses', addrForm);
-      setAddresses(prev => [...prev, res.data]);
+      setAddresses((prev) => [...prev, res.data]);
       setSelectedAddr(res.data);
       setShowAddrForm(false);
-      toast.success('Address saved');
-    } catch (err) { toast.error(err.response?.data?.message || 'Failed'); }
-  };
-
-  const buildOrderPayload = () => state.items.map(item => ({
-    product_id: item.product_id,
-    variant_id: item.variant_id,
-    title: item.title,
-    size: item.size,
-    color: item.selected_colour || item.color || null,
-    color_hex: item.color_hex || null,
-    sku: item.sku || null,
-    price: item.variant_selling_price != null && Number(item.variant_selling_price) > 0
-      ? Number(item.variant_selling_price)
-      : ((item.discount_percent > 0 ? Math.round(item.price * (1 - item.discount_percent / 100)) : Number(item.price || 0)) + Math.round(Number(item.extra_price || 0))),
-    quantity: item.quantity,
-    image_url: item.image_url,
-  }));
-
-  const handlePayment = async () => {
-    if (!selectedAddr) return toast.error('Please select a delivery address');
-    if (!codEnabled) return toast.error('Cash on Delivery is currently disabled. Please choose online payment.');
-    setPlacing(true);
-
-    const payload = {
-      items: buildOrderPayload(),
-      subtotal: effectiveSubtotal,
-      discount_amount: effectiveDiscount,
-      total: finalTotal,
-      delivery_charge: shippingCost,
-      free_delivery_applied: isFreeDelivery,
-      coupon_code: empDiscount?.coupon_blocked ? null : state.coupon_code,
-      ...selectedAddr,
-      email: user.email,
-      payment_method: 'cod',
-    };
-
-    try {
-      const res = await api.post('/orders', payload);
-      navigate('/order-success', { state: { order: res.data.order } });
+      toast.success('Delivery address saved');
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Order placement failed');
-    } finally {
-      setPlacing(false);
+      toast.error(err.response?.data?.message || 'Failed to save address');
     }
   };
 
-  const handleYoupi = async () => {
-    if (!selectedAddr) return toast.error('Please select a delivery address');
+  const handlePayOnline = async () => {
+    if (!selectedAddr) return toast.error('Please select or add a delivery address');
+    if (!youpiEnabled) return toast.error('Online UPI gateway is temporarily unavailable. Please retry in a moment.');
     setPlacing(true);
     try {
       const payload = {
@@ -175,21 +158,19 @@ export default function Checkout() {
         free_delivery_applied: isFreeDelivery,
         coupon_code: empDiscount?.coupon_blocked ? null : state.coupon_code,
         ...selectedAddr,
-        email: user.email,
+        email: user?.email || selectedAddr.email,
       };
       const res = await api.post('/youpi/website/initiate', payload);
       const { order, session } = res.data || {};
-      if (!session?.sessionId) throw new Error('Invalid YouPI-PG session response');
+      if (!session?.sessionId) throw new Error('Invalid payment session response');
 
-      // External YouPI-PG portal mode redirects to hosted branded checkout
       if (session.mode === 'external' && session.externalCheckoutUrl) {
         window.location.href = session.externalCheckoutUrl;
         return;
       }
-      // Built-in mode opens Shiv Novelty NX branded live QR modal
       setYoupiModal({ open: true, session, order });
     } catch (err) {
-      toast.error(err.response?.data?.message || err.message || 'Direct UPI payment initiation failed');
+      toast.error(err.response?.data?.message || err.message || 'Unable to launch online UPI payment');
     } finally {
       setPlacing(false);
     }
@@ -220,54 +201,81 @@ export default function Checkout() {
     } else if (finalSession.status === 'FAILED') {
       setYoupiModal({ open: false, session: null, order: null });
       navigate(`/order-failed?orderId=${encodeURIComponent(ordRef)}`, {
-        state: { message: finalSession.rejectionReason || 'UPI verification timed out. If deducted, share your UTR with support.', orderId: ordRef },
+        state: { message: finalSession.rejectionReason || 'UPI verification timed out. If debited, share your UTR with support.', orderId: ordRef },
       });
     }
   };
 
   if (!state?.items?.length) return null;
 
-  const inp = { width: '100%', padding: '9px 12px', fontSize: 13, border: '1.5px solid #e5e7eb', borderRadius: 8, outline: 'none', fontFamily: 'inherit', color: '#111827', background: '#fff' };
+  const inp = {
+    width: '100%', padding: '10px 13px', fontSize: 13,
+    border: '1.5px solid #cbd5e1', borderRadius: 9, outline: 'none',
+    fontFamily: 'inherit', color: '#0f172a', background: '#fff', boxSizing: 'border-box',
+  };
+
+  const canPay = !placing && !loadingPay && Boolean(selectedAddr) && youpiEnabled && !(minOrderAmt > 0 && baseTotal < minOrderAmt);
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f9fafb', padding: 'clamp(20px, 4vw, 40px) 0 60px' }}>
+    <div style={{ minHeight: '100vh', background: '#f1f5f9', padding: 'clamp(18px, 3vw, 34px) 0 60px' }}>
       <div className="wrap">
-        <div style={{ marginBottom: 28 }}>
-          <h1 className="font-display" style={{ fontSize: 'clamp(22px, 4vw, 30px)', fontWeight: 900, color: '#111827' }}>Checkout</h1>
-          <p style={{ fontSize: 13, color: '#9ca3af', marginTop: 4 }}>Complete your order</p>
+        {/* Page Header */}
+        <div style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12,
+          marginBottom: 22,
+        }}>
+          <div>
+            <h1 style={{ fontSize: 'clamp(22px, 3.2vw, 28px)', fontWeight: 900, color: NAVY, letterSpacing: '-0.02em', margin: 0 }}>
+              Secure Checkout
+            </h1>
+            <p style={{ fontSize: 13, color: '#64748b', marginTop: 4 }}>
+              Review your delivery address &amp; pay securely online via Direct UPI
+            </p>
+          </div>
+          <div style={{
+            display: 'inline-flex', alignItems: 'center', gap: 6,
+            background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: 99,
+            padding: '7px 14px', fontSize: 12, fontWeight: 700, color: NAVY,
+          }}>
+            <Lock size={13} color="#16a34a" /> 100% Encrypted Online Checkout
+          </div>
         </div>
 
         <div className="checkout-grid">
-          <div className="checkout-main">
-            <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #f3f4f6', overflow: 'hidden' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', borderBottom: '1px solid #f3f4f6' }}>
-                <p style={{ fontSize: 13, fontWeight: 600, color: '#111827', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <MapPin size={15} color="#c9a96e" /> Delivery Address
+          {/* Left Column: Address + Single Online UPI Payment Card */}
+          <div className="checkout-main" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            {/* Delivery Address Card */}
+            <div style={{ background: '#fff', borderRadius: 14, border: '1px solid #e2e8f0', overflow: 'hidden' }}>
+              <div style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                padding: '15px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc',
+              }}>
+                <p style={{ fontSize: 14, fontWeight: 800, color: NAVY, display: 'flex', alignItems: 'center', gap: 7, margin: 0 }}>
+                  <MapPin size={16} color={MAGENTA} /> 1. Delivery Address
                 </p>
                 <button
+                  type="button"
                   onClick={() => setShowAddrForm((s) => !s)}
-                  style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: '#c9a96e', background: 'none', border: 'none', cursor: 'pointer' }}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 700,
+                    color: MAGENTA, background: 'none', border: 'none', cursor: 'pointer',
+                  }}
                 >
-                  {showAddrForm ? (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <X size={13} /> Cancel
-                    </span>
-                  ) : (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <Plus size={13} /> Add New
-                    </span>
-                  )}
+                  {showAddrForm ? <><X size={14} /> Cancel</> : <><Plus size={14} /> Add New Address</>}
                 </button>
               </div>
 
               <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {showAddrForm && (
-                  <form onSubmit={saveAddress} style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 12, padding: 16, marginBottom: 4 }}>
+                  <form onSubmit={saveAddress} style={{
+                    background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 12,
+                    padding: 16, marginBottom: 4,
+                  }}>
                     <div className="form-grid-2">
                       {[
                         ['full_name', 'Full Name', true],
-                        ['mobile', 'Mobile Number', true],
-                        ['address', 'Street Address', true],
+                        ['mobile', 'Mobile Number (10 digits)', true],
+                        ['address', 'House No., Street, Area', true],
                         ['city', 'City', true],
                         ['state', 'State', true],
                         ['pincode', 'Pincode', true],
@@ -285,135 +293,230 @@ export default function Checkout() {
                       ))}
                     </div>
                     <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
-                      <button type="submit" className="btn-orange" style={{ padding: '9px 20px', borderRadius: 10, fontSize: 13 }}>Save Address</button>
-                      <button type="button" onClick={() => setShowAddrForm(false)} style={{ padding: '9px 20px', borderRadius: 10, fontSize: 13, border: '1.5px solid #e5e7eb', background: '#fff', cursor: 'pointer', color: '#374151' }}>Cancel</button>
+                      <button type="submit" style={{
+                        padding: '10px 22px', borderRadius: 9, fontSize: 13, fontWeight: 700,
+                        background: NAVY, color: '#fff', border: 'none', cursor: 'pointer',
+                      }}>
+                        Save Address
+                      </button>
+                      <button type="button" onClick={() => setShowAddrForm(false)} style={{
+                        padding: '10px 20px', borderRadius: 9, fontSize: 13, fontWeight: 600,
+                        border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer', color: '#334155',
+                      }}>
+                        Cancel
+                      </button>
                     </div>
                   </form>
                 )}
 
-                {addresses.map((addr) => (
-                  <label
-                    key={addr.id}
-                    style={{
-                      display: 'flex',
-                      gap: 12,
-                      padding: 16,
-                      borderRadius: 12,
-                      border: `2px solid ${selectedAddr?.id === addr.id ? '#111827' : '#f3f4f6'}`,
-                      cursor: 'pointer',
-                      background: selectedAddr?.id === addr.id ? '#f9fafb' : '#fff',
-                      transition: 'all 0.15s',
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="address"
-                      checked={selectedAddr?.id === addr.id}
-                      onChange={() => setSelectedAddr(addr)}
-                      style={{ marginTop: 2, accentColor: '#c9a96e', flexShrink: 0 }}
-                    />
-                    <div style={{ fontSize: 13, minWidth: 0 }}>
-                      <p style={{ fontWeight: 600, color: '#111827' }}>
-                        {addr.full_name} <span style={{ color: '#9ca3af', fontWeight: 400 }}>· {addr.mobile}</span>
-                      </p>
-                      <p style={{ color: '#6b7280', marginTop: 3, fontSize: 12, lineHeight: 1.5 }}>
-                        {addr.address}, {addr.city}, {addr.state} - {addr.pincode}
-                      </p>
-                      {addr.landmark ? <p style={{ color: '#9ca3af', fontSize: 12 }}>Near: {addr.landmark}</p> : null}
-                      {addr.is_default ? (
-                        <span style={{ fontSize: 10, fontWeight: 700, color: '#c9a96e', background: '#fff7ed', padding: '2px 7px', borderRadius: 10, display: 'inline-block', marginTop: 4 }}>
-                          Default
-                        </span>
-                      ) : null}
-                    </div>
-                  </label>
-                ))}
+                {addresses.map((addr) => {
+                  const active = selectedAddr?.id === addr.id;
+                  return (
+                    <label
+                      key={addr.id}
+                      style={{
+                        display: 'flex', gap: 12, padding: 15, borderRadius: 12,
+                        border: `2px solid ${active ? NAVY : '#e2e8f0'}`,
+                        cursor: 'pointer', background: active ? '#f8fafc' : '#fff',
+                        transition: 'border-color 0.15s',
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="address"
+                        checked={active}
+                        onChange={() => setSelectedAddr(addr)}
+                        style={{ marginTop: 3, accentColor: NAVY, flexShrink: 0 }}
+                      />
+                      <div style={{ fontSize: 13, minWidth: 0 }}>
+                        <p style={{ fontWeight: 700, color: NAVY, margin: 0 }}>
+                          {addr.full_name} <span style={{ color: '#64748b', fontWeight: 500 }}>· {addr.mobile}</span>
+                        </p>
+                        <p style={{ color: '#475569', marginTop: 3, fontSize: 12.5, lineHeight: 1.5 }}>
+                          {addr.address}, {addr.city}, {addr.state} - {addr.pincode}
+                        </p>
+                        {addr.landmark ? <p style={{ color: '#64748b', fontSize: 12, marginTop: 2 }}>Near: {addr.landmark}</p> : null}
+                        {addr.is_default ? (
+                          <span style={{
+                            fontSize: 10, fontWeight: 700, color: MAGENTA, background: '#fdf2f8',
+                            border: '1px solid #fbcfe8', padding: '2px 8px', borderRadius: 99,
+                            display: 'inline-block', marginTop: 5,
+                          }}>
+                            Default
+                          </span>
+                        ) : null}
+                      </div>
+                    </label>
+                  );
+                })}
 
-                {!addresses.length && !showAddrForm ? (
-                  <div style={{ textAlign: 'center', padding: '32px 0', color: '#9ca3af' }}>
-                    <MapPin size={28} style={{ margin: '0 auto 8px', opacity: 0.3 }} />
-                    <p style={{ fontSize: 13 }}>No saved addresses. Add one above.</p>
+                {!addresses.length && !showAddrForm && (
+                  <div style={{ textAlign: 'center', padding: '28px 0', color: '#64748b' }}>
+                    <MapPin size={30} style={{ margin: '0 auto 8px', opacity: 0.35 }} />
+                    <p style={{ fontSize: 13, fontWeight: 600 }}>No saved delivery addresses yet.</p>
+                    <button type="button" onClick={() => setShowAddrForm(true)} style={{
+                      marginTop: 10, padding: '8px 18px', borderRadius: 8, background: NAVY, color: '#fff',
+                      border: 'none', fontSize: 12.5, fontWeight: 700, cursor: 'pointer',
+                    }}>
+                      + Add Delivery Address
+                    </button>
                   </div>
-                ) : null}
+                )}
+              </div>
+            </div>
 
-                <div style={{ marginTop: 12, padding: 16, borderRadius: 16, background: '#f9fafb', border: '1px solid #e5e7eb' }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginBottom: 12 }}>Payment Method</div>
+            {/* Payment Method Card — STRICTLY ONLY Direct UPI Online Payment */}
+            <div style={{ background: '#fff', borderRadius: 14, border: '1px solid #e2e8f0', overflow: 'hidden' }}>
+              <div style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8,
+                padding: '15px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc',
+              }}>
+                <p style={{ fontSize: 14, fontWeight: 800, color: NAVY, display: 'flex', alignItems: 'center', gap: 7, margin: 0 }}>
+                  <QrCode size={16} color={MAGENTA} /> 2. Online Payment
+                </p>
+                <span style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 4,
+                  fontSize: 11, fontWeight: 700, color: '#15803d',
+                  background: '#dcfce7', border: '1px solid #bbf7d0',
+                  padding: '3px 9px', borderRadius: 99,
+                }}>
+                  <Sparkles size={11} /> Zero Fee · Online Only
+                </span>
+              </div>
 
-                  {/* Minimum order warning */}
-                  {minOrderAmt > 0 && baseTotal < minOrderAmt && (
-                    <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#92400e', marginBottom: 10 }}>
-                      ⚡ Minimum order amount is ₹{minOrderAmt}. Add ₹{minOrderAmt - baseTotal} more to checkout.
-                    </div>
-                  )}
+              <div style={{ padding: 20 }}>
+                {minOrderAmt > 0 && baseTotal < minOrderAmt && (
+                  <div style={{
+                    background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 10,
+                    padding: '10px 14px', fontSize: 12.5, color: '#92400e', marginBottom: 14, fontWeight: 600,
+                  }}>
+                    Minimum order amount is ₹{minOrderAmt}. Add ₹{minOrderAmt - baseTotal} more to proceed.
+                  </div>
+                )}
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    {youpiEnabled && (
-                      <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px', borderRadius: 10, border: `2px solid ${paymentMethod === 'youpi_upi' ? '#1a1a18' : '#e6e0d8'}`, background: paymentMethod === 'youpi_upi' ? '#faf9f6' : '#fff', cursor: 'pointer', transition: 'all 0.15s' }}>
-                        <input type="radio" name="payment" value="youpi_upi" checked={paymentMethod === 'youpi_upi'} onChange={() => setPaymentMethod('youpi_upi')} style={{ accentColor: '#c9a96e', marginTop: 2 }} />
-                        <div style={{ flex: 1 }}>
+                {loadingPay ? (
+                  <div style={{ padding: '24px 0', textAlign: 'center', color: '#64748b', fontSize: 13 }}>
+                    Loading secure online payment gateway...
+                  </div>
+                ) : youpiEnabled ? (
+                  <div style={{
+                    border: `2px solid ${NAVY}`, borderRadius: 14, background: '#f8fafc',
+                    padding: '18px 18px 16px',
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flex: 1 }}>
+                        <div style={{
+                          width: 42, height: 42, borderRadius: 11, background: NAVY, color: '#fff',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                        }}>
+                          <QrCode size={22} />
+                        </div>
+                        <div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: 13, fontWeight: 700, color: '#1a1a18' }}>Direct UPI — Instant QR</span>
-                            <span style={{ fontSize: 10, background: '#1a1a18', color: '#c9a96e', padding: '2px 7px', borderRadius: 100, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-                              0% Fee · GPay / PhonePe / Paytm
+                            <span style={{ fontSize: 15, fontWeight: 800, color: NAVY }}>
+                              Direct UPI — Instant QR &amp; App Pay
+                            </span>
+                            <span style={{
+                              fontSize: 10, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em',
+                              background: MAGENTA, color: '#fff', padding: '2px 8px', borderRadius: 99,
+                            }}>
+                              Selected
                             </span>
                           </div>
-                          <p style={{ fontSize: 12, color: '#8c877e', marginTop: 2 }}>{youpiConfig?.branding?.trustBadgeText || 'Direct bank-to-bank UPI transfer with instant QR & UTR verification.'}</p>
+                          <p style={{ fontSize: 12.5, color: '#475569', marginTop: 4, lineHeight: 1.5 }}>
+                            {onlineNote}
+                          </p>
                         </div>
-                      </label>
-                    )}
-
-                    {codEnabled && (
-                      <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px', borderRadius: 10, border: `2px solid ${paymentMethod === 'cod' ? '#111827' : '#e5e7eb'}`, background: paymentMethod === 'cod' ? '#f9fafb' : '#fff', cursor: 'pointer', transition: 'all 0.15s' }}>
-                        <input type="radio" name="payment" value="cod" checked={paymentMethod === 'cod'} onChange={() => setPaymentMethod('cod')} style={{ accentColor: '#c9a96e', marginTop: 2 }} />
-                        <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>Cash on Delivery</span>
-                            {codExtraCharge > 0 && (
-                              <span style={{ fontSize: 11, background: '#fef3c7', color: '#92400e', padding: '2px 7px', borderRadius: 100, fontWeight: 600 }}>
-                                +₹{codExtraCharge} {codExtraLabel}
-                              </span>
-                            )}
-                          </div>
-                          <p style={{ fontSize: 12, color: '#9ca3af', marginTop: 2 }}>{codNote}</p>
-                        </div>
-                      </label>
-                    )}
-
-                    {razorpayEnabled && (
-                      <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px', borderRadius: 10, border: `2px solid ${paymentMethod === 'razorpay' ? '#111827' : '#e5e7eb'}`, background: paymentMethod === 'razorpay' ? '#f9fafb' : '#fff', cursor: 'pointer', transition: 'all 0.15s' }}>
-                        <input type="radio" name="payment" value="razorpay" checked={paymentMethod === 'razorpay'} onChange={() => setPaymentMethod('razorpay')} style={{ accentColor: '#c9a96e', marginTop: 2 }} />
-                        <div>
-                          <span style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>Online Payment — Razorpay</span>
-                          <p style={{ fontSize: 12, color: '#9ca3af', marginTop: 2 }}>{onlineNote}</p>
-                        </div>
-                      </label>
-                    )}
-
-                    {!youpiEnabled && !codEnabled && !razorpayEnabled && (
-                      <div style={{ padding: 12, borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontSize: 13, color: '#dc2626', fontWeight: 500 }}>
-                        No payment methods available. Please contact support.
                       </div>
-                    )}
+                      <CheckCircle2 size={22} color="#16a34a" style={{ flexShrink: 0 }} />
+                    </div>
+
+                    {/* Accepted UPI Apps */}
+                    <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid #e2e8f0' }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <Smartphone size={12} color={MAGENTA} /> Pay instantly using any UPI app
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+                        {UPI_APP_BADGES.map((app) => (
+                          <span key={app.name} style={{
+                            fontSize: 11.5, fontWeight: 700, padding: '5px 10px', borderRadius: 7,
+                            background: app.bg, color: app.color, border: `1px solid ${app.border}`,
+                          }}>
+                            {app.name}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div style={{
+                      marginTop: 12, display: 'flex', alignItems: 'center', gap: 6,
+                      fontSize: 11.5, color: '#334155', fontWeight: 600,
+                    }}>
+                      <ShieldCheck size={14} color="#16a34a" />
+                      {youpiConfig?.branding?.trustBadgeText || 'SHIV NOVELTY NX Verified Direct UPI · Bank-to-Bank Secure'}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div style={{
+                    padding: 18, borderRadius: 12, background: '#fef2f2',
+                    border: '1px solid #fecaca', textAlign: 'center',
+                  }}>
+                    <AlertTriangle size={26} color="#dc2626" style={{ margin: '0 auto 8px' }} />
+                    <p style={{ fontSize: 13.5, fontWeight: 700, color: '#991b1b', margin: 0 }}>
+                      Online UPI gateway is temporarily unavailable
+                    </p>
+                    <p style={{ fontSize: 12, color: '#7f1d1d', marginTop: 4 }}>
+                      Please refresh in a moment or contact support at +91 79846 26447.
+                    </p>
+                    <button type="button" onClick={loadPaymentConfig} style={{
+                      marginTop: 12, padding: '8px 16px', borderRadius: 8,
+                      background: NAVY, color: '#fff', border: 'none',
+                      fontSize: 12.5, fontWeight: 700, cursor: 'pointer',
+                      display: 'inline-flex', alignItems: 'center', gap: 6,
+                    }}>
+                      <RefreshCw size={13} /> Retry Connection
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Summary */}
+          {/* Right Column: Order Summary */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #f3f4f6', padding: 20 }}>
-              <p style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginBottom: 16 }}>Order Summary</p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
+            <div style={{ background: '#fff', borderRadius: 14, border: '1px solid #e2e8f0', padding: 20 }}>
+              <p style={{ fontSize: 14, fontWeight: 800, color: NAVY, marginBottom: 16 }}>
+                Order Summary ({state.items.reduce((s, x) => s + Number(x.quantity || 1), 0)} items)
+              </p>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 16 }}>
                 {state.items.map((item, i) => {
-                  const price = item.discount_percent > 0 ? Math.round(item.price * (1 - item.discount_percent / 100)) : item.price;
+                  const unit = item.variant_selling_price != null && Number(item.variant_selling_price) > 0
+                    ? Number(item.variant_selling_price)
+                    : (item.discount_percent > 0 ? Math.round(item.price * (1 - item.discount_percent / 100)) : Number(item.price || 0));
+                  const variantLabel = [item.selected_colour || item.color, item.size && item.size !== 'STD' ? item.size : null]
+                    .filter(Boolean)
+                    .join(' · ');
                   return (
-                    <div key={i} style={{ display: 'flex', gap: 10 }}>
-                      <img src={item.image_url || 'https://placehold.co/48x56/f5f5f5/999?text=IMG'} alt="" style={{ width: 44, height: 52, objectFit: 'cover', borderRadius: 8, flexShrink: 0, background: '#f9fafb' }} />
+                    <div key={i} style={{ display: 'flex', gap: 11, alignItems: 'center' }}>
+                      <img
+                        src={item.image_url || 'https://placehold.co/56x56/f1f5f9/64748b?text=Item'}
+                        alt={item.title}
+                        style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 9, flexShrink: 0, background: '#f8fafc', border: '1px solid #e2e8f0' }}
+                      />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <p style={{ fontSize: 12, fontWeight: 500, color: '#111827', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', lineHeight: 1.4 }}>{item.title}</p>
-                        <p style={{ fontSize: 11, color: '#9ca3af', marginTop: 2 }}>Size: {item.size} · Qty: {item.quantity}</p>
-                        <p style={{ fontSize: 12, fontWeight: 700, color: '#111827', marginTop: 2 }}>₹{price * item.quantity}</p>
+                        <p style={{
+                          fontSize: 12.5, fontWeight: 600, color: '#0f172a', margin: 0,
+                          overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', lineHeight: 1.35,
+                        }}>
+                          {item.title}
+                        </p>
+                        <p style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                          {variantLabel ? `${variantLabel} · ` : ''}Qty: {item.quantity}
+                        </p>
+                      </div>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: NAVY, flexShrink: 0 }}>
+                        ₹{(unit * item.quantity).toLocaleString('en-IN')}
                       </div>
                     </div>
                   );
@@ -421,79 +524,91 @@ export default function Checkout() {
               </div>
 
               {employeePrivilege?.eligible && empDiscount?.applied && (
-                <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 10, padding: '10px 12px', marginBottom: 12, fontSize: 12, color: '#166534' }}>
-                  <strong>Employee Discount Successfully Applied!</strong> ({empDiscount.discount_percent}% OFF · Saving ₹{effectiveDiscount.toLocaleString('en-IN')})
+                <div style={{
+                  background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 10,
+                  padding: '10px 12px', marginBottom: 12, fontSize: 12, color: '#166534',
+                }}>
+                  <strong>Employee Discount Applied!</strong> ({empDiscount.discount_percent}% OFF · Saving ₹{effectiveDiscount.toLocaleString('en-IN')})
                 </div>
               )}
 
-              <div style={{ borderTop: '1px solid #f3f4f6', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#6b7280' }}>
+              <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 9, fontSize: 13 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569' }}>
                   <span>Subtotal</span>
-                  <span style={{ fontWeight: 600, color: '#111827' }}>₹{effectiveSubtotal}</span>
+                  <span style={{ fontWeight: 600, color: '#0f172a' }}>₹{effectiveSubtotal.toLocaleString('en-IN')}</span>
                 </div>
 
                 {effectiveDiscount > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#16a34a', fontWeight: 600 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#16a34a', fontWeight: 700 }}>
                     <span>{empDiscount?.applied ? `Employee Discount (${empDiscount.discount_percent}%)` : 'Discount'}</span>
-                    <span>-₹{effectiveDiscount}</span>
+                    <span>-₹{effectiveDiscount.toLocaleString('en-IN')}</span>
                   </div>
                 )}
 
-                {/* Free delivery badge */}
                 {(freeDelivery?.eligible || alwaysFree) && (
-                  <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#166534', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    🎉 <strong>Free Delivery Applied!</strong>
-                    {freeDelivery?.expiry && <span style={{ color: '#9ca3af', marginLeft: 4 }}>Valid till {new Date(freeDelivery.expiry).toLocaleDateString('en-IN')}</span>}
+                  <div style={{
+                    background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 9,
+                    padding: '8px 12px', fontSize: 12, color: '#166534',
+                    display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600,
+                  }}>
+                    <Truck size={14} /> Free Delivery Applied!
                   </div>
                 )}
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#6b7280' }}>
-                  <span>Shipping</span>
-                  <span style={{ fontWeight: 600, color: isFreeDelivery ? '#16a34a' : '#111827' }}>
-                    {isFreeDelivery ? 'FREE 🚚' : `₹${standardCost}`}
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569' }}>
+                  <span>Delivery</span>
+                  <span style={{ fontWeight: 700, color: isFreeDelivery ? '#16a34a' : '#0f172a' }}>
+                    {isFreeDelivery ? 'FREE' : `₹${standardCost}`}
                   </span>
                 </div>
 
                 {!isFreeDelivery && !alwaysFree && baseTotal < freeThreshold && (
-                  <p style={{ fontSize: 11, color: '#9ca3af' }}>
-                    Add ₹{freeThreshold - baseTotal} more for free shipping
+                  <p style={{ fontSize: 11.5, color: '#64748b', margin: 0 }}>
+                    Add ₹{(freeThreshold - baseTotal).toLocaleString('en-IN')} more for free delivery
                   </p>
                 )}
 
-                {codCharge > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#6b7280' }}>
-                    <span>{codExtraLabel}</span>
-                    <span style={{ fontWeight: 600, color: '#111827' }}>₹{codCharge}</span>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 15, color: '#111827', borderTop: '1px solid #f3f4f6', paddingTop: 10, marginTop: 4 }}>
-                  <span>Total</span>
-                  <span>₹{finalTotal}</span>
+                <div style={{
+                  display: 'flex', justifyContent: 'space-between', fontWeight: 900, fontSize: 17,
+                  color: NAVY, borderTop: '1.5px solid #e2e8f0', paddingTop: 12, marginTop: 4,
+                }}>
+                  <span>Total Payable</span>
+                  <span>₹{finalTotal.toLocaleString('en-IN')}</span>
                 </div>
               </div>
             </div>
 
             <button
-              onClick={paymentMethod === 'youpi_upi' ? handleYoupi : handlePayment}
-              disabled={placing || !selectedAddr || !paymentMethod || (minOrderAmt > 0 && baseTotal < minOrderAmt) || (!youpiEnabled && !codEnabled && !razorpayEnabled)}
-              className="btn-orange"
-              style={{ width: '100%', padding: '14px', borderRadius: 12, fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: (placing || !selectedAddr || !paymentMethod || (minOrderAmt > 0 && baseTotal < minOrderAmt)) ? 0.5 : 1 }}>
-              {placing ? 'Processing...'
-                : paymentMethod === 'youpi_upi' ? `Pay ₹${finalTotal.toLocaleString('en-IN')} via Direct UPI`
-                : paymentMethod === 'razorpay' ? '💳 Pay with Razorpay'
-                : paymentMethod === 'cod' ? '📦 Place Order (COD)'
-                : 'No Payment Method Available'}
+              type="button"
+              onClick={handlePayOnline}
+              disabled={!canPay}
+              style={{
+                width: '100%', padding: '15px 18px', borderRadius: 12, border: 'none',
+                background: canPay ? MAGENTA : '#94a3b8', color: '#ffffff',
+                fontSize: 15, fontWeight: 800, cursor: canPay ? 'pointer' : 'not-allowed',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                boxShadow: canPay ? '0 8px 22px rgba(157,23,77,0.3)' : 'none',
+                transition: 'transform 0.12s, background 0.15s',
+              }}
+            >
+              {placing ? (
+                'Opening Secure UPI Gateway...'
+              ) : (
+                <>
+                  <Lock size={16} /> Pay ₹{finalTotal.toLocaleString('en-IN')} Securely via UPI <ArrowRight size={16} />
+                </>
+              )}
             </button>
 
-            <div style={{ fontSize: 12, color: '#9ca3af', textAlign: 'center', lineHeight: 1.6 }}>
-              {paymentMethod === 'youpi_upi'
-                ? (youpiConfig?.branding?.footerGuarantee || '100% Secure Direct-to-Bank UPI · Zero Gateway Fee')
-                : paymentMethod === 'razorpay'
-                ? onlineNote
-                : paymentMethod === 'cod'
-                ? codNote
-                : 'Please contact support to complete your order.'}
+            <div style={{
+              background: '#fff', border: '1px solid #e2e8f0', borderRadius: 10,
+              padding: '10px 14px', fontSize: 11.5, color: '#475569', textAlign: 'center', lineHeight: 1.55,
+            }}>
+              <ShieldCheck size={13} color="#16a34a" style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
+              {youpiConfig?.branding?.footerGuarantee || '100% Secure Online UPI Payment · Zero Gateway Fee'}
+              <div style={{ fontSize: 10.5, color: '#64748b', marginTop: 3 }}>
+                Direct bank-to-bank transfer · Powered by our open-source UPI gateway
+              </div>
             </div>
           </div>
         </div>

@@ -28,6 +28,7 @@ const { getOrCreateTrackingLink } = require('./orderTrackingService');
 const { sendInvoiceAutomatically } = require('./automaticInvoiceDelivery');
 const { sendMail } = require('./mailService');
 const { sellerNewOrder } = require('./sellerEmailTemplates');
+const { getBrandByBusinessId, runWithTenantBrand } = require('./tenantBrandContext');
 
 let invalidateCache = null;
 try { invalidateCache = require('./cacheService').invalidate; } catch {}
@@ -347,30 +348,50 @@ async function audit(clientOrPool, { businessId = 1, sessionId = null, actorType
 async function getSettings(businessId = 1) {
   await ensureSchema();
   const biz = Number(businessId) || 1;
-  let res = await pool.query('SELECT * FROM src_youpi_settings WHERE business_id = $1 LIMIT 1', [biz]);
-  if (!res.rows.length && biz !== 1) {
-    res = await pool.query('SELECT * FROM src_youpi_settings WHERE business_id = 1 LIMIT 1');
-  }
+  const res = await pool.query('SELECT * FROM src_youpi_settings WHERE business_id = $1 LIMIT 1', [biz]);
   const row = res.rows[0] || {};
-  const merged = { ...DEFAULT_SETTINGS, ...row };
 
-  // Apply env fallbacks for unset secrets/URLs
-  if (!merged.payee_vpa && (process.env.YOUPI_PAYEE_VPA || process.env.DEFAULT_PAYEE_VPA)) {
+  // Build strict tenant-isolated defaults (NEVER copy Shri Ram Clothings branding onto another tenant!)
+  let tenantDefaults = { ...DEFAULT_SETTINGS };
+  if (biz !== 1) {
+    const brand = await getBrandByBusinessId(biz);
+    tenantDefaults = {
+      ...DEFAULT_SETTINGS,
+      business_id: biz,
+      payee_vpa: '',
+      payee_name: brand.name,
+      mcc: '5999',
+      app_name: brand.name,
+      primary_color: brand.primaryColor || '#0F2142',
+      accent_color: brand.accentColor || '#9D174D',
+      logo_url: brand.logoUrl || '',
+      support_email: brand.email,
+      support_phone: brand.phone,
+      trust_badge_text: `${brand.name} Verified Direct UPI`,
+      footer_guarantee: '100% Secure Online UPI Payment · Zero Gateway Fee',
+      hide_powered_by: true,
+    };
+  }
+
+  const merged = { ...tenantDefaults, ...row };
+
+  // Apply env fallbacks ONLY for primary tenant (so tenant VPAs/secrets stay strictly isolated)
+  if (biz === 1 && !merged.payee_vpa && (process.env.YOUPI_PAYEE_VPA || process.env.DEFAULT_PAYEE_VPA)) {
     merged.payee_vpa = (process.env.YOUPI_PAYEE_VPA || process.env.DEFAULT_PAYEE_VPA).trim();
   }
-  if (!merged.external_api_url && process.env.YOUPI_API_URL) {
+  if (!merged.external_api_url && biz === 1 && process.env.YOUPI_API_URL) {
     merged.external_api_url = process.env.YOUPI_API_URL.trim();
   }
-  if (!merged.external_portal_url && process.env.YOUPI_PORTAL_URL) {
+  if (!merged.external_portal_url && biz === 1 && process.env.YOUPI_PORTAL_URL) {
     merged.external_portal_url = process.env.YOUPI_PORTAL_URL.trim();
   }
-  if (!merged.external_merchant_id && process.env.YOUPI_MERCHANT_ID) {
+  if (!merged.external_merchant_id && biz === 1 && process.env.YOUPI_MERCHANT_ID) {
     merged.external_merchant_id = process.env.YOUPI_MERCHANT_ID.trim();
   }
-  if (!merged.external_api_key && process.env.YOUPI_MERCHANT_API_KEY) {
+  if (!merged.external_api_key && biz === 1 && process.env.YOUPI_MERCHANT_API_KEY) {
     merged.external_api_key = process.env.YOUPI_MERCHANT_API_KEY.trim();
   }
-  if (!merged.external_webhook_secret && process.env.YOUPI_WEBHOOK_SECRET) {
+  if (!merged.external_webhook_secret && biz === 1 && process.env.YOUPI_WEBHOOK_SECRET) {
     merged.external_webhook_secret = process.env.YOUPI_WEBHOOK_SECRET.trim();
   }
   if (!merged.android_enrollment_secret) {
@@ -399,16 +420,16 @@ async function getPublicConfig(businessId = 1) {
     enabled: Boolean(s.enabled) && isReady,
     configured: isReady,
     mode: s.mode,
-    payeeName: s.payee_name || 'Shri Ram Clothings',
+    payeeName: s.payee_name || s.app_name || 'Online Store',
     branding: {
-      appName: s.app_name || 'Shri Ram Clothings',
-      primaryColor: s.primary_color || '#1a1a18',
-      accentColor: s.accent_color || '#c9a96e',
-      logoUrl: s.logo_url || '/logo.png',
-      supportEmail: s.support_email || 'support@shriramclothings.in',
-      supportPhone: s.support_phone || '+917984626447',
-      trustBadgeText: s.trust_badge_text || 'Shri Ram Clothings Verified Direct UPI',
-      footerGuarantee: s.footer_guarantee || '100% Secure Direct-to-Bank UPI · Zero Gateway Fee',
+      appName: s.app_name || s.payee_name || 'Online Store',
+      primaryColor: s.primary_color || '#0F2142',
+      accentColor: s.accent_color || '#9D174D',
+      logoUrl: s.logo_url !== undefined ? s.logo_url : '',
+      supportEmail: s.support_email || '',
+      supportPhone: s.support_phone || '',
+      trustBadgeText: s.trust_badge_text || `${s.app_name || 'Verified'} Direct UPI`,
+      footerGuarantee: s.footer_guarantee || '100% Secure Online UPI Payment · Zero Gateway Fee',
       hidePoweredBy: s.hide_powered_by !== false,
     },
     timers: {
@@ -437,14 +458,14 @@ function resolveActiveVpa(settings) {
   if (activeAcc) {
     return {
       vpa: String(activeAcc.upiId || activeAcc.vpa).trim(),
-      payeeName: String(activeAcc.payeeName || settings.payee_name || 'Shri Ram Clothings').trim(),
-      mcc: String(activeAcc.mcc || settings.mcc || '5651').trim(),
+      payeeName: String(activeAcc.payeeName || settings.payee_name || settings.app_name || 'Online Store').trim(),
+      mcc: String(activeAcc.mcc || settings.mcc || '5999').trim(),
     };
   }
   return {
     vpa: String(settings.payee_vpa || '').trim(),
-    payeeName: String(settings.payee_name || 'Shri Ram Clothings').trim(),
-    mcc: String(settings.mcc || '5651').trim(),
+    payeeName: String(settings.payee_name || settings.app_name || 'Online Store').trim(),
+    mcc: String(settings.mcc || '5999').trim(),
   };
 }
 
@@ -749,7 +770,7 @@ async function serializeSession(session, settings, { includeQrSvg = false } = {}
         ...p,
         intentUri: core.buildUpiIntentUri({
           payeeVpa: session.payee_vpa,
-          payeeName: session.payee_name || settings.payee_name || 'Shri Ram Clothings',
+          payeeName: session.payee_name || settings.payee_name || settings.app_name || 'Online Store',
           amountPaise,
           transactionRef: session.order_ref,
           mcc: settings.mcc,
@@ -772,7 +793,7 @@ async function serializeSession(session, settings, { includeQrSvg = false } = {}
     settlementState: session.settlement_state,
     queuePosition: Number(session.queue_position || 0),
     payeeVpa: session.payee_vpa,
-    payeeName: session.payee_name || settings.payee_name || 'Shri Ram Clothings',
+    payeeName: session.payee_name || settings.payee_name || settings.app_name || 'Online Store',
     upiUri: session.status === 'ACTIVE' ? upiUri : null,
     qrSvg,
     intentLinks,
@@ -789,14 +810,14 @@ async function serializeSession(session, settings, { includeQrSvg = false } = {}
     externalCheckoutUrl: session.external_checkout_url || null,
     rejectionReason: session.rejection_reason || null,
     branding: {
-      appName: settings.app_name || 'Shri Ram Clothings',
-      primaryColor: settings.primary_color || '#1a1a18',
-      accentColor: settings.accent_color || '#c9a96e',
-      logoUrl: settings.logo_url || '/logo.png',
-      supportEmail: settings.support_email || 'support@shriramclothings.in',
-      supportPhone: settings.support_phone || '+917984626447',
-      trustBadgeText: settings.trust_badge_text || 'Shri Ram Clothings Verified Direct UPI',
-      footerGuarantee: settings.footer_guarantee || '100% Secure Direct-to-Bank UPI · Zero Gateway Fee',
+      appName: settings.app_name || settings.payee_name || 'Online Store',
+      primaryColor: settings.primary_color || '#0F2142',
+      accentColor: settings.accent_color || '#9D174D',
+      logoUrl: settings.logo_url !== undefined ? settings.logo_url : '',
+      supportEmail: settings.support_email || '',
+      supportPhone: settings.support_phone || '',
+      trustBadgeText: settings.trust_badge_text || `${settings.app_name || 'Verified'} Direct UPI`,
+      footerGuarantee: settings.footer_guarantee || '100% Secure Online UPI Payment · Zero Gateway Fee',
       hidePoweredBy: settings.hide_powered_by !== false,
     },
     allowUtrSubmission: Boolean(settings.allow_utr_submission),
@@ -1230,33 +1251,37 @@ async function fulfillWebsiteOrder(orderId, { utr = null, sessionId = null, sett
 
   attributeConversion(order.id, order.total, order.inf_session_token, null).catch(() => {});
 
+  const orderBrand = await getBrandByBusinessId(order.business_id || 1).catch(() => null);
   pool.query('SELECT name, email FROM src_users WHERE id = $1', [order.user_id]).then((userRes) => {
     const custName = userRes.rows[0]?.name || order.full_name || 'Customer';
     const custEmail = userRes.rows[0]?.email || order.email;
-    if (custEmail) sendOrderEmail(custEmail, custName, order.order_id, order.total, itemsRows).catch(() => {});
+    const runBranded = (fn) => (orderBrand ? runWithTenantBrand(orderBrand, fn) : fn());
+    runBranded(() => {
+      if (custEmail) sendOrderEmail(custEmail, custName, order.order_id, order.total, itemsRows).catch(() => {});
 
-    notifyAdminNewOrder({
-      orderId: order.order_id,
-      customerName: custName,
-      total: order.total,
-      paymentMethod: sourceLabel,
-      itemCount: itemsRows.length,
-    }).catch(() => {});
-
-    try {
-      const bizSvc = require('./businessEventService');
-      bizSvc.recordBusinessEvent({
-        idempotencyKey: `order.created:${order.id}`,
-        eventType: 'order.created',
-        source: 'website',
-        title: `New Paid Order — #${order.order_id}`,
-        message: `${custName} · ₹${bizSvc.formatCurrency(order.total)} · Paid via ${sourceLabel}${utr ? ` (UTR ${utr})` : ''}`,
-        entityType: 'order',
-        entityId: String(order.order_id),
-        actorUserId: order.user_id || null,
-        metadata: { dbOrderId: order.id, total: order.total, paymentMethod: 'youpi_upi', utr },
+      notifyAdminNewOrder({
+        orderId: order.order_id,
+        customerName: custName,
+        total: order.total,
+        paymentMethod: sourceLabel,
+        itemCount: itemsRows.length,
       }).catch(() => {});
-    } catch {}
+
+      try {
+        const bizSvc = require('./businessEventService');
+        bizSvc.recordBusinessEvent({
+          idempotencyKey: `order.created:${order.id}`,
+          eventType: 'order.created',
+          source: 'website',
+          title: `New Paid Order — #${order.order_id}`,
+          message: `${custName} · ₹${bizSvc.formatCurrency(order.total)} · Paid via ${sourceLabel}${utr ? ` (UTR ${utr})` : ''}`,
+          entityType: 'order',
+          entityId: String(order.order_id),
+          actorUserId: order.user_id || null,
+          metadata: { businessId: order.business_id || 1, dbOrderId: order.id, total: order.total, paymentMethod: 'youpi_upi', utr },
+        }).catch(() => {});
+      } catch {}
+    });
   }).catch(() => {});
 
   // Notify sellers
@@ -1268,31 +1293,36 @@ async function fulfillWebsiteOrder(orderId, { utr = null, sessionId = null, sett
      WHERE soi.order_id = $1`,
     [order.id]
   ).then((sRes) => {
+    const brandName = orderBrand?.shortName || 'Shri Ram Clothings';
+    const runBranded = (fn) => (orderBrand ? runWithTenantBrand(orderBrand, fn) : fn());
     for (const item of sRes.rows) {
-      sendMail(
+      runBranded(() => sendMail(
         item.seller_email,
-        `New Order Received – #${order.order_id} | Shri Ram Clothings`,
+        `New Order Received – #${order.order_id} | ${brandName}`,
         sellerNewOrder(item.seller_name, {
           order_id: order.order_id, title: item.title, size: item.size,
           quantity: item.quantity, line_total: item.line_total, seller_payout: item.seller_payout,
           order_date: new Date(),
-        })
-      ).catch(() => {});
+        }),
+        [],
+        orderBrand ? { brand: orderBrand } : {}
+      ).catch(() => {}));
     }
   }).catch(() => {});
 
   sendPushToUser(order.user_id, {
     title: 'Payment Verified — Order Confirmed',
     body: `Order #${order.order_id} is confirmed! Total: ₹${order.total}`,
-    icon: '/logo.png',
-    badge: '/logo.png',
+    icon: orderBrand?.logoUrl || '/logo.png',
+    badge: orderBrand?.logoUrl || '/logo.png',
     data: { url: '/orders' },
     tag: `order-${order.order_id}`,
   }).catch(() => {});
 
   getOrCreateTrackingLink(order.id).then((link) => {
     const { getPublicBackendUrl, getPublicSiteUrl } = require('../utils/publicUrls');
-    const trackingUrl = link.utm_slug ? `${getPublicBackendUrl()}/t/${link.utm_slug}` : `${getPublicSiteUrl()}/order-track/${link.token}`;
+    const siteBase = (orderBrand && !orderBrand.isPrimary) ? orderBrand.website : getPublicSiteUrl();
+    const trackingUrl = link.utm_slug ? `${getPublicBackendUrl()}/t/${link.utm_slug}` : `${siteBase}/order-track/${link.token}`;
     sendOrderConfirmation(order.id, order.user_id, trackingUrl).catch(() => {});
   }).catch(() => {
     sendOrderConfirmation(order.id, order.user_id).catch(() => {});
@@ -1740,10 +1770,11 @@ async function handleExternalWebhook({ rawBodyBuffer, headers }) {
 }
 
 /**
- * Generates branded Shri Ram Clothings HTML countertop acrylic QR stand (printable A5/A4!).
+ * Generates tenant-branded printable HTML countertop acrylic QR stand (A5/A4).
  */
 async function buildBrandedStandHtml(businessId = 1, { amount = null, mode = '02', label = 'Scan & Pay via Any UPI App' } = {}) {
-  const s = await getSettings(businessId);
+  const biz = Number(businessId) || 1;
+  const s = await getSettings(biz);
   const activeVpa = resolveActiveVpa(s);
   if (!core.isValidVpa(activeVpa.vpa)) {
     throw Object.assign(new Error('Please configure a valid Payee UPI ID (VPA) first.'), { status: 400 });
@@ -1756,45 +1787,67 @@ async function buildBrandedStandHtml(businessId = 1, { amount = null, mode = '02
     merchantCategoryCode: activeVpa.mcc,
     mode: amountPaise ? '04' : mode,
   });
-  const qrSvg = await core.buildQrSvg(upiUri, { dark: s.primary_color || '#1a1a18', light: '#ffffff', width: 320, margin: 2 });
-  const appName = s.app_name || 'Shri Ram Clothings';
-  const primary = s.primary_color || '#1a1a18';
-  const accent = s.accent_color || '#c9a96e';
+  const isPrimary = biz === 1;
+  const primary = s.primary_color || (isPrimary ? '#1a1a18' : '#0F2142');
+  const accent = s.accent_color || (isPrimary ? '#c9a96e' : '#9D174D');
+  const bg = isPrimary ? '#f5f0e8' : '#f1f5f9';
+  const cardBg = isPrimary ? '#faf9f6' : '#ffffff';
+  const qrSvg = await core.buildQrSvg(upiUri, { dark: primary, light: '#ffffff', width: 320, margin: 2 });
+  const appName = s.app_name || s.payee_name || 'Online Store';
+  const initial = String(appName).trim().charAt(0).toUpperCase() || 'S';
+  const phone = s.support_phone || '';
+  const email = s.support_email || '';
 
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${appName} — Official UPI QR Stand</title>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;600;700&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
   *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:'Inter',sans-serif;background:#f5f0e8;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px}
-  .stand{width:380px;background:#faf9f6;border:2px solid ${accent};border-radius:20px;overflow:hidden;box-shadow:0 24px 60px rgba(26,26,24,.18);text-align:center}
-  .hdr{background:${primary};color:#faf9f6;padding:26px 20px;border-bottom:3px solid ${accent}}
-  .brand{font-family:'Cormorant Garamond',serif;font-size:28px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
-  .sub{font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:${accent};margin-top:6px}
-  .body{padding:26px 22px}
-  .qr-box{display:inline-block;padding:14px;background:#fff;border:1.5px solid #e6e0d8;border-radius:14px}
+  body{font-family:'Inter',sans-serif;background:${bg};display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px}
+  .stand{width:400px;background:${cardBg};border:2px solid ${primary};border-radius:20px;overflow:hidden;box-shadow:0 24px 60px rgba(15,33,66,.16);text-align:center}
+  .hdr{background:${primary};color:#ffffff;padding:26px 22px 22px;border-bottom:4px solid ${accent}}
+  .emblem{width:48px;height:48px;margin:0 auto 10px;border-radius:12px;background:#fff;color:${primary};font-size:24px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,.18)}
+  .brand{font-size:22px;font-weight:900;letter-spacing:.04em;text-transform:uppercase}
+  .sub{font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:${isPrimary ? accent : '#f9a8d4'};margin-top:6px}
+  .body{padding:24px 22px 20px}
+  .accept-pill{display:inline-flex;align-items:center;gap:6px;background:${isPrimary ? '#fef9e7' : '#fdf2f8'};color:${isPrimary ? '#7c5c20' : accent};border:1px solid ${isPrimary ? '#e6d3ad' : '#fbcfe8'};padding:5px 12px;border-radius:99px;font-size:11px;font-weight:700;margin-bottom:16px}
+  .qr-box{display:inline-block;padding:14px;background:#fff;border:2px solid #e2e8f0;border-radius:16px;box-shadow:0 6px 20px rgba(15,33,66,.06)}
   .qr-box svg{display:block;width:240px;height:240px}
-  .amt{font-size:26px;font-weight:800;color:${primary};margin-top:14px}
-  .vpa{margin-top:14px;font-size:13px;font-weight:600;color:${primary};background:#f2ede6;display:inline-block;padding:7px 14px;border-radius:99px;border:1px solid #e6e0d8}
-  .apps{margin-top:16px;font-size:11px;color:#5a5750;letter-spacing:.06em;text-transform:uppercase;font-weight:600}
-  .ftr{background:${primary};color:${accent};padding:12px 16px;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+  .amt{font-size:28px;font-weight:900;color:${primary};margin-top:14px;letter-spacing:-.02em}
+  .vpa{margin-top:14px;font-size:13px;font-weight:700;color:${primary};background:#f1f5f9;display:inline-block;padding:8px 16px;border-radius:99px;border:1px solid #cbd5e1;font-family:monospace}
+  .apps{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:16px}
+  .app-chip{font-size:10px;font-weight:700;padding:4px 9px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;color:#334155}
+  .contact{margin-top:14px;font-size:11px;color:#64748b;line-height:1.5}
+  .ftr{background:${primary};color:#ffffff;padding:12px 16px;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+  .partner{padding:8px 16px;background:#f8fafc;font-size:9.5px;color:#64748b;border-top:1px solid #e2e8f0}
   @media print{body{background:#fff;padding:0}.stand{box-shadow:none;margin:0 auto}.no-print{display:none}}
-  .print-btn{margin-top:16px;padding:10px 22px;background:${primary};color:#fff;border:none;border-radius:8px;cursor:pointer;font-weight:600}
+  .print-btn{margin-top:18px;padding:11px 26px;background:${primary};color:#fff;border:none;border-radius:10px;cursor:pointer;font-weight:700;font-size:13px}
 </style></head><body>
 <div>
   <div class="stand">
     <div class="hdr">
+      ${s.logo_url ? `<img src="${s.logo_url}" alt="${appName}" style="max-height:46px;max-width:190px;object-fit:contain;margin:0 auto 10px;display:block;border-radius:6px;background:#fff;padding:4px 8px">` : `<div class="emblem">${initial}</div>`}
       <div class="brand">${appName}</div>
       <div class="sub">${label}</div>
     </div>
     <div class="body">
+      <div class="accept-pill">✓ Instant Zero-Fee Online UPI Payment</div>
       <div class="qr-box">${qrSvg}</div>
       ${amountPaise ? `<div class="amt">₹${core.toRupeesString(amountPaise)}</div>` : ''}
-      <div class="vpa">${activeVpa.vpa}</div>
-      <div class="apps">GPay · PhonePe · Paytm · BHIM · Amazon Pay · CRED</div>
+      <div><div class="vpa">${activeVpa.vpa}</div></div>
+      <div class="apps">
+        <span class="app-chip">Google Pay</span>
+        <span class="app-chip">PhonePe</span>
+        <span class="app-chip">Paytm</span>
+        <span class="app-chip">BHIM</span>
+        <span class="app-chip">Amazon Pay</span>
+        <span class="app-chip">CRED</span>
+      </div>
+      ${(phone || email) ? `<div class="contact">${[phone ? `Support: ${phone}` : '', email].filter(Boolean).join(' · ')}</div>` : ''}
     </div>
-    <div class="ftr">${s.trust_badge_text || 'Verified Direct-to-Bank UPI Payment'}</div>
+    <div class="ftr">${s.trust_badge_text || `${appName} Verified Direct UPI`}</div>
+    <div class="partner">Technology Partner &amp; Platform Managed by Dinesh Global Enterprises Pvt. Ltd.</div>
   </div>
-  <div class="no-print" style="text-align:center"><button class="print-btn" onclick="window.print()">Print QR Stand</button></div>
+  <div class="no-print" style="text-align:center"><button class="print-btn" onclick="window.print()">🖨 Print Counter QR Stand</button></div>
 </div></body></html>`;
 }
 

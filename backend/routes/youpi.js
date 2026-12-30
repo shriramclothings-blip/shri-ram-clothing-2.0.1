@@ -11,16 +11,18 @@ const axios = require('axios');
 const router = express.Router();
 const { pool } = require('../config/db');
 const { auth, requireRole } = require('../middleware/auth');
+const { getEffectiveBusinessId } = require('../middleware/tenant');
+const { getBrandByBusinessId } = require('../services/tenantBrandContext');
 const core = require('../services/youpiPgCore');
 const youpi = require('../services/youpiPgService');
 const EmployeePrivilegeService = require('../services/EmployeePrivilegeService');
 const { resolveAuthoritativeOrderItems, generateOrderId } = require('../controllers/orderController');
 const { getPublicSiteUrl, getPublicBackendUrl } = require('../utils/publicUrls');
 
-const adminGuard = [auth, requireRole('admin', 'super_admin')];
+const adminGuard = [auth, requireRole('admin', 'super_admin', 'business_owner', 'store_admin')];
 
 function getBusinessId(req) {
-  return Number(req.businessId || req.user?.business_id || req.headers['x-business-id'] || 1) || 1;
+  return Number(getEffectiveBusinessId(req) || 1) || 1;
 }
 
 function getIP(req) {
@@ -60,11 +62,13 @@ router.get('/health', async (req, res) => {
 
 // ── 2. WHITE-LABEL UNIVERSAL EMBED SCRIPT (sr-pay.js) ────────────────────────
 router.get('/sdk/sr-pay.js', async (req, res) => {
+  const biz = getBusinessId(req);
+  const brand = await getBrandByBusinessId(biz);
   const backendUrl = getPublicBackendUrl() || `${req.protocol}://${req.get('host')}`;
-  const siteUrl = getPublicSiteUrl() || 'https://shriramclothings.in';
+  const siteUrl = brand.isPrimary ? (getPublicSiteUrl() || 'https://shriramclothings.in') : brand.website;
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=300');
-  res.send(`/* Shri Ram Clothings — Direct UPI Checkout SDK (powered by YouPI-PG V2) */
+  res.send(`/* ${brand.shortName} — Direct UPI Checkout SDK (powered by YouPI-PG V2) */
 (function (w) {
   if (w.__SR_PAY_INIT__) return;
   w.__SR_PAY_INIT__ = true;
@@ -139,7 +143,7 @@ router.post('/website/initiate', auth, async (req, res) => {
       }
     }
 
-    const { resolved: authoritativeItems, serverSubtotal } = await resolveAuthoritativeOrderItems(client, items);
+    const { resolved: authoritativeItems, serverSubtotal } = await resolveAuthoritativeOrderItems(client, items, businessId);
     const computedSubtotal = serverSubtotal > 0 ? serverSubtotal : Number(subtotal || 0);
 
     // Server-authoritative Employee Privilege check (exact match to Paytm/COD flow)
@@ -179,21 +183,22 @@ router.post('/website/initiate', auth, async (req, res) => {
     computedTotal = Math.max(1, computedSubtotal - computedDisc + computedShip);
     const infSessionToken = req.headers['x-inf-session'] || req.body.inf_session_token || null;
 
-    const baseOrderId = generateOrderId();
+    const orderPrefix = businessId === 3 ? 'SNX' : undefined;
+    const baseOrderId = generateOrderId(orderPrefix);
     for (let attempt = 0; attempt < 5; attempt++) {
-      const tryId = attempt === 0 ? baseOrderId : generateOrderId();
+      const tryId = attempt === 0 ? baseOrderId : generateOrderId(orderPrefix);
       try {
         const orderRes = await client.query(
           `INSERT INTO src_orders (
-            order_id, user_id, subtotal, discount_amount, total, coupon_code,
+            business_id, order_id, user_id, subtotal, discount_amount, total, coupon_code,
             free_delivery_applied, delivery_charge, payment_method, payment_status,
             full_name, mobile, email, address, city, state, pincode, landmark, notes, status,
             inf_session_token, employee_benefit_user_id, employee_benefit_card_id, employee_benefit_code,
             employee_discount_percent, employee_discount_amount, discount_type
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'youpi_upi','pending',$9,$10,$11,$12,$13,$14,$15,$16,$17,'pending',$18,$19,$20,$21,$22,$23,$24)
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'youpi_upi','pending',$10,$11,$12,$13,$14,$15,$16,$17,$18,'pending',$19,$20,$21,$22,$23,$24,$25)
           RETURNING *`,
           [
-            tryId, req.user.id, computedSubtotal, computedDisc, computedTotal, effectiveCoupon,
+            businessId, tryId, req.user.id, computedSubtotal, computedDisc, computedTotal, effectiveCoupon,
             Boolean(free_delivery_applied), computedShip,
             full_name, mobile, email || req.user.email, address, city, state, pincode,
             landmark || null, notes || null, infSessionToken,
@@ -240,7 +245,8 @@ router.post('/website/initiate', auth, async (req, res) => {
   }
 
   try {
-    const siteUrl = (getPublicSiteUrl() || 'https://shriramclothings.in').replace(/\/+$/, '');
+    const brand = await getBrandByBusinessId(businessId);
+    const siteUrl = (brand.isPrimary ? (getPublicSiteUrl() || 'https://shriramclothings.in') : brand.website).replace(/\/+$/, '');
     const session = await youpi.createPaymentSession({
       businessId,
       source: 'website',
@@ -292,7 +298,7 @@ router.get('/qr/:id.svg', async (req, res) => {
     if (!session.upi_uri) return res.status(404).send('QR unavailable');
     const settings = await youpi.getSettings(session.business_id);
     const svg = await core.buildQrSvg(session.upi_uri, {
-      dark: settings.primary_color || '#1a1a18',
+      dark: settings.primary_color || '#0F2142',
       light: '#ffffff',
       margin: 2,
       width: Number(req.query.size) || 260,
@@ -733,14 +739,14 @@ router.post('/admin/devices/pairing-qr', ...adminGuard, async (req, res) => {
     const backendUrl = getPublicBackendUrl() || `${req.protocol}://${req.get('host')}`;
     const payload = JSON.stringify({
       type: 'youpi_observer_enroll',
-      brand: settings.app_name || 'Shri Ram Clothings',
+      brand: settings.app_name || settings.payee_name || 'Online Store',
       enrollUrl: `${backendUrl}/api/youpi/observers/enroll`,
       smsUrl: `${backendUrl}/api/youpi/observers/sms`,
       heartbeatUrl: `${backendUrl}/api/youpi/observers/heartbeat`,
       enrollmentSecret: settings.android_enrollment_secret,
       businessId: biz,
     });
-    const qrSvg = await core.buildQrSvg(payload, { dark: settings.primary_color || '#1a1a18', width: 220 });
+    const qrSvg = await core.buildQrSvg(payload, { dark: settings.primary_color || '#0F2142', width: 220 });
     res.json({ qrSvg, payload });
   } catch (err) {
     res.status(500).json({ message: err.message });

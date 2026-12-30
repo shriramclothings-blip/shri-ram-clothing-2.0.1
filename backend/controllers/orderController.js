@@ -145,8 +145,8 @@ function getIP(req) {
 
 // Cryptographically random order ID — no two calls can produce the same value
 // Format: SRC + base36(timestamp) + 8 random hex chars → e.g. SRCLxyz0A1B2C3D4
-const generateOrderId = () =>
-  'SRC' +
+const generateOrderId = (prefix = 'SRC') =>
+  String(prefix || 'SRC').toUpperCase() +
   Date.now().toString(36).toUpperCase() +
   crypto.randomBytes(4).toString('hex').toUpperCase();
 
@@ -329,24 +329,31 @@ const placeOrder = async (req, res) => {
   if (!items?.length || !total || !full_name || !mobile || !address)
     return res.status(400).json({ message: 'Missing required order fields' });
 
-  // Server-side guard: enforce Admin COD enable/disable setting strictly
-  if (String(payment_method).toLowerCase() === 'cod') {
-    try {
-      const bizId = req.tenant?.business_id || req.user?.business_id || 1;
-      const codCfg = await pool.query(
-        `SELECT value FROM src_homepage_settings
-         WHERE key = 'payment_cod_enabled'
-           AND (business_id = $1 OR business_id = 1 OR business_id IS NULL)
-         ORDER BY CASE WHEN business_id = $1 THEN 0 WHEN business_id = 1 THEN 1 ELSE 2 END,
-                  updated_at DESC NULLS LAST
-         LIMIT 1`,
-        [bizId]
-      );
-      if (codCfg.rows.length && String(codCfg.rows[0].value).toLowerCase() === 'false') {
-        return res.status(400).json({ message: 'Cash on Delivery (COD) is currently disabled. Please choose online payment.' });
-      }
-    } catch (_) {}
-  }
+  // Server-side guard: strictly enforce per-tenant payment method enable/disable settings
+  const bizIdForPayGuard = getEffectiveBusinessId(req);
+  const methodNorm = String(payment_method || '').toLowerCase();
+  try {
+    const payCfgRes = await pool.query(
+      `SELECT DISTINCT ON (key) key, value
+       FROM src_homepage_settings
+       WHERE business_id = $1
+         AND key IN ('payment_cod_enabled','payment_razorpay_enabled','payment_paytm_enabled','payment_youpi_enabled')
+       ORDER BY key, updated_at DESC NULLS LAST`,
+      [bizIdForPayGuard]
+    );
+    const payMap = {};
+    payCfgRes.rows.forEach((r) => { payMap[r.key] = String(r.value).toLowerCase(); });
+
+    if (methodNorm === 'cod' && (payMap.payment_cod_enabled === 'false' || bizIdForPayGuard === 3 && payMap.payment_cod_enabled !== 'true')) {
+      return res.status(400).json({ message: 'Cash on Delivery (COD) is currently disabled. Only online UPI payments are accepted.' });
+    }
+    if (methodNorm === 'razorpay' && payMap.payment_razorpay_enabled !== 'true') {
+      return res.status(400).json({ message: 'Razorpay payment is currently disabled. Please pay via Direct UPI.' });
+    }
+    if (methodNorm === 'paytm' && payMap.payment_paytm_enabled !== 'true') {
+      return res.status(400).json({ message: 'Paytm payment is currently disabled. Please pay via Direct UPI.' });
+    }
+  } catch (_) {}
 
   const businessId = getEffectiveBusinessId(req);
   const client = await pool.connect();
@@ -390,12 +397,13 @@ const placeOrder = async (req, res) => {
 
     const computedShip = !!free_delivery_applied ? 0 : Math.max(0, Number(delivery_charge || 0));
     const computedTotal = Math.max(0, computedSubtotal - computedDisc + computedShip);
-    const orderId = generateOrderId();
+    const orderPrefix = businessId === 3 ? 'SNX' : 'SRC';
+    const orderId = generateOrderId(orderPrefix);
 
     // Retry loop guards against the (rare) duplicate order_id collision
     let order;
     for (let attempt = 0; attempt < 5; attempt++) {
-      const tryId = attempt === 0 ? orderId : generateOrderId();
+      const tryId = attempt === 0 ? orderId : generateOrderId(orderPrefix);
       try {
         const orderResult = await client.query(
           `INSERT INTO src_orders (business_id, order_id, user_id, subtotal, discount_amount, total, coupon_code,
