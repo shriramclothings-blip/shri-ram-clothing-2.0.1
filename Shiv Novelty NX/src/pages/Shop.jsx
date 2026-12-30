@@ -133,8 +133,8 @@ export default function Shop() {
 
           <section style={{ flex: '999 1 320px', minWidth: 0 }}>
             {loading ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 16 }}>
-                {Array.from({ length: 8 }).map((_, i) => <div key={i} style={{ height: 300, borderRadius: 14, background: '#e2e8f0' }} />)}
+              <div className="snnx-prod-grid">
+                {Array.from({ length: 8 }).map((_, i) => <div key={i} style={{ aspectRatio: '1/1.2', borderRadius: 14, background: '#e2e8f0' }} />)}
               </div>
             ) : products.length === 0 ? (
               <div style={{ background: '#fff', border: '1px dashed #cbd5e1', borderRadius: 16, padding: 56, textAlign: 'center', color: '#64748b' }}>
@@ -143,7 +143,7 @@ export default function Shop() {
               </div>
             ) : (
               <>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 16 }}>
+                <div className="snnx-prod-grid">
                   {products.map((p) => <ProductCard key={p.id} product={p} />)}
                 </div>
                 {totalPages > 1 && (

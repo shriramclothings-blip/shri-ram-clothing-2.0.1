@@ -66,8 +66,8 @@ export default function ProductCard({ product }) {
         boxShadow: hovered ? '0 14px 32px rgba(26,26,24,0.09)' : '0 2px 10px rgba(26,26,24,0.03)',
       }}
     >
-      {/* Image container */}
-      <div style={{ position: 'relative', overflow: 'hidden', background: '#f5f2ec', aspectRatio: '3/4' }}>
+      {/* Image container (square 1:1 ratio for jewellery, beauty, hair & everyday products) */}
+      <div style={{ position: 'relative', overflow: 'hidden', background: '#f8fafc', aspectRatio: '1/1' }}>
         <img
           src={previewImg || product.primary_image || product.image_url || '/og-image.jpg'}
           alt={`${product.title}${product.category_name ? ` - ${product.category_name}` : ''} | Shiv Novelty NX`}

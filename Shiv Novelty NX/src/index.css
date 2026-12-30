@@ -3,30 +3,24 @@
 
 /*  SHIV NOVELTY NX Brand Variables  */
 :root {
-  /* Primary — Deep Charcoal */
-  --src-black:         #1a1a18;
-  --src-charcoal:      #2c2c29;
-  --src-graphite:      #3d3d39;
-
-  /* Secondary — Warm Ivory / Sand / Stone */
-  --src-beige:         #e8ddd0;
-  --src-sand:          #d4c4b0;
-  --src-stone:         #b8a898;
-  --src-cream:         #f5f0e8;
-  --src-surface:       #f3f2ee;
-
-  /* Accent — Warm Bronze / Gold / Champagne */
-  --src-gold:          #c9a96e;
-  --src-bronze:        #8c6d46;
-  --src-champagne:     #e8d5a8;
-  --src-sale:          #b93829;
-  --src-bestseller:    #8a5a36;
-
-  /* Neutrals */
-  --src-white:         #faf9f6;
-  --src-pure-white:    #ffffff;
-  --src-off-white:     #f2ede6;
-  --src-light-gray:    #e6e0d8;
+  /*  Shiv Novelty NX Primary Palette  */
+  --src-black:         #0F2142;
+  --src-charcoal:      #1E293B;
+  --src-graphite:      #334155;
+  --src-beige:         #F1F5F9;
+  --src-sand:          #CBD5E1;
+  --src-stone:         #64748B;
+  --src-cream:         #F8FAFC;
+  --src-surface:       #F8FAFC;
+  --src-gold:          #2D0A4E;
+  --src-bronze:        #9D174D;
+  --src-champagne:     #EDE9FE;
+  --src-sale:          #BE123C;
+  --src-bestseller:    #6B21A8;
+  --src-white:         #FFFFFF;
+  --src-pure-white:    #FFFFFF;
+  --src-off-white:     #F8FAFC;
+  --src-light-gray:    #E2E8F0;
   --src-mid-gray:      #8c877e;
   --src-dark-gray:     #5a5750;
 
@@ -280,10 +274,47 @@
 .admin-sidebar-nav { scrollbar-width: none; -ms-overflow-style: none; }
 
 /*  Container  */
-.wrap { width: 100%; max-width: 1380px; margin: 0 auto; padding: 0 16px; }
-@media (min-width: 480px)  { .wrap { padding: 0 20px; } }
-@media (min-width: 640px)  { .wrap { padding: 0 32px; } }
-@media (min-width: 1024px) { .wrap { padding: 0 56px; } }
+/*  Full-Screen Fluid Layout Container (all devices: mobile, tablet, laptop, desktop)  */
+.wrap { width: 100%; max-width: 100%; margin: 0 auto; padding: 0 12px; }
+@media (min-width: 480px)  { .wrap { padding: 0 16px; } }
+@media (min-width: 768px)  { .wrap { padding: 0 22px; } }
+@media (min-width: 1280px) { .wrap { padding: 0 32px; } }
+
+/*  Full-Screen Responsive Grids for Shiv Novelty NX  */
+.snnx-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (min-width: 640px)  { .snnx-cat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; } }
+@media (min-width: 1024px) { .snnx-cat-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px; } }
+
+.snnx-promo-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+@media (min-width: 640px)  { .snnx-promo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .snnx-promo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; } }
+
+.snnx-prod-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (min-width: 640px)  { .snnx-prod-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
+@media (min-width: 1024px) { .snnx-prod-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; } }
+@media (min-width: 1440px) { .snnx-prod-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20px; } }
+
+.snnx-trust-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (min-width: 1024px) { .snnx-trust-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; } }
+
+.show-mobile-only { display: flex !important; }
+@media (min-width: 1024px) { .show-mobile-only { display: none !important; } }
 
 /*  Responsive Grid Helpers  */
 .grid-2-3-4 {
