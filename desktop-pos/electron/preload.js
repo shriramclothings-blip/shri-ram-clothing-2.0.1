@@ -28,6 +28,37 @@ contextBridge.exposeInMainWorld('posDesktop', {
 
   openExternal: (url) => ipcRenderer.invoke('external:open', url),
 
+  customerDisplay: {
+    listDisplays: () => ipcRenderer.invoke('display:list'),
+    getStatus: () => ipcRenderer.invoke('display:status'),
+    open: (opts) => ipcRenderer.invoke('display:open-customer', opts || {}),
+    close: () => ipcRenderer.invoke('display:close-customer'),
+    toggleFullscreen: () => ipcRenderer.invoke('display:toggle-fullscreen'),
+    pushState: (state) => ipcRenderer.invoke('display:push-state', state),
+    getLastState: () => ipcRenderer.invoke('display:get-last-state'),
+    sendCustomerAction: (action) => ipcRenderer.invoke('display:customer-action', action),
+    onState: (callback) => {
+      const handler = (_e, payload) => callback(payload);
+      ipcRenderer.on('display:state', handler);
+      return () => ipcRenderer.removeListener('display:state', handler);
+    },
+    onCustomerAction: (callback) => {
+      const handler = (_e, payload) => callback(payload);
+      ipcRenderer.on('display:customer-action', handler);
+      return () => ipcRenderer.removeListener('display:customer-action', handler);
+    },
+    onDisplaysChanged: (callback) => {
+      const handler = (_e, payload) => callback(payload);
+      ipcRenderer.on('display:changed', handler);
+      return () => ipcRenderer.removeListener('display:changed', handler);
+    },
+    onStatusChanged: (callback) => {
+      const handler = (_e, payload) => callback(payload);
+      ipcRenderer.on('display:status-changed', handler);
+      return () => ipcRenderer.removeListener('display:status-changed', handler);
+    },
+  },
+
   whatsapp: {
     getStatus: () => ipcRenderer.invoke('wa:status'),
     connect: (opts) => ipcRenderer.invoke('wa:connect', opts),

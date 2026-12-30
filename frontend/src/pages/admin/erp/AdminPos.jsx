@@ -10,6 +10,8 @@ import toast from 'react-hot-toast';
 import PosEmployeeIdPanel from '../../../components/idcards/PosEmployeeIdPanel';
 import PosEmployeeVerifyModal from '../../../components/idcards/PosEmployeeVerifyModal';
 import YoupiPaymentModal from '../../../components/YoupiPaymentModal';
+import { Monitor } from 'lucide-react';
+import { pushCfdState, subscribeCfdCustomerActions, playCfdChime } from '../../../utils/cfdBridge';
 
 /*  shared input style  */
 const inp = {
@@ -77,6 +79,10 @@ export default function AdminPos() {
   const [empDiscountCalc, setEmpDiscountCalc] = useState(null);
   const [youpiPosModal, setYoupiPosModal]   = useState({ open: false, session: null });
   const [youpiStarting, setYoupiStarting]   = useState(false);
+  const [cfdPromo, setCfdPromo]             = useState('New Festive Collection — Pay via Direct UPI (0% Fee)');
+  const [cfdTouch, setCfdTouch]             = useState(true);
+  const [cfdMode, setCfdMode]               = useState('auto');
+  const [cfdDone, setCfdDone]               = useState(null);
 
   const searchRef   = useRef(null);
   const debounceRef = useRef(null);
@@ -561,6 +567,70 @@ export default function AdminPos() {
     } finally {
       setYoupiStarting(false);
     }
+  };
+
+  // Push live state to Web POS Customer Facing Display (/pos/customer-display)
+  useEffect(() => {
+    pushCfdState({
+      cart,
+      totals: { rawSubtotal: subtotal, totalDiscount: discountTotal, netPayable: grandFinal },
+      customer: { name: customerName || 'Walk-in Customer', phone: customerPhone || '' },
+      paymentMethod,
+      splitPayments,
+      youpiSession: youpiPosModal.session || null,
+      completedSale: cfdDone,
+      touchEnabled: cfdTouch,
+      forcedMode: cfdMode,
+      promoMessage: cfdPromo,
+      soundEnabled: true,
+    });
+  }, [cart, subtotal, discountTotal, grandFinal, customerName, customerPhone, paymentMethod, splitPayments, youpiPosModal.session, cfdDone, cfdTouch, cfdMode, cfdPromo]);
+
+  // Receive touch actions from Web POS Customer Display
+  useEffect(() => {
+    return subscribeCfdCustomerActions((action) => {
+      if (action?.type === 'ADD_TO_CART' && action.product && cfdTouch) {
+        addToCart(action.product);
+        toast.success(`Customer added "${action.product.title}" from Display!`);
+      } else if (action?.type === 'UPDATE_QTY' && cfdTouch) {
+        setCart((prev) => prev.map((it) => (it.inventory_item_id === action.key ? { ...it, quantity: Math.max(0, Number(it.quantity || 1) + Number(action.delta || 0)) } : it)).filter((it) => it.quantity > 0));
+      } else if (action?.type === 'REMOVE_ITEM' && cfdTouch) {
+        setCart((prev) => prev.filter((it) => it.inventory_item_id !== action.key));
+      } else if (action?.type === 'SELECT_PAYMENT') {
+        if (action.method === 'split') setIsSplitMode(true);
+        else { setIsSplitMode(false); setPaymentMethod(action.method); }
+        toast(`Customer selected ${String(action.method).toUpperCase()}`);
+      } else if (action?.type === 'CALL_STAFF') {
+        playCfdChime('alert');
+        toast('🔔 Customer requested assistance on Display!', { duration: 5000 });
+      } else if (action?.type === 'PAYMENT_DONE' && action.sessionId) {
+        api.post(`/youpi/sessions/${encodeURIComponent(action.sessionId)}/payment-done`).then((r) => setYoupiPosModal((p) => ({ ...p, session: r.data }))).catch(() => {});
+      } else if (action?.type === 'SUBMIT_UTR' && action.sessionId && action.utr) {
+        api.post(`/youpi/sessions/${encodeURIComponent(action.sessionId)}/submit-utr`, { utr: action.utr }).then((r) => { setYoupiPosModal((p) => ({ ...p, session: r.data })); toast.success(`Customer submitted UTR: ${action.utr}`); }).catch(() => {});
+      } else if (action?.type === 'RESET_THANK_YOU') {
+        setCfdDone(null);
+        setCfdMode('auto');
+      }
+    });
+  }, [cfdTouch]);
+
+  const openWebCustomerDisplay = () => {
+    window.open('/pos/customer-display', 'SRC_CUSTOMER_DISPLAY', 'width=1280,height=760');
+    toast.success('Customer Display opened — drag to HDMI / USB monitor & press F11!');
+  };
+
+  const manualPaymentOkWeb = async () => {
+    if (youpiPosModal.session?.sessionId) {
+      await api.post(`/youpi/pos/${encodeURIComponent(youpiPosModal.session.sessionId)}/confirm-counter`, {
+        decision: 'verified', note: 'Manual Payment Collected (OK) at Web POS',
+      }).catch(() => {});
+    }
+    setAmountEntered(String(grandFinal));
+    setYoupiPosModal({ open: false, session: null });
+    playCfdChime('success');
+    setCfdDone({ total: grandFinal, payment_method: paymentMethod, bill_no: `WEB-${Date.now().toString(36).toUpperCase()}` });
+    toast.success('Payment marked collected (OK)! Completing bill...');
+    completeSale();
   };
 
   /*  complete sale  */
@@ -1107,15 +1177,44 @@ export default function AdminPos() {
                 <div style={{ fontSize: 11, fontWeight: 700, color: '#1a1a18', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.06em', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <QrCode size={14} color="#c9a96e" /> Direct UPI (YouPI-PG)
                 </div>
-                <button
-                  type="button"
-                  onClick={openYoupiPosQr}
-                  disabled={youpiStarting || !cart.length}
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: 9, border: 'none', cursor: youpiStarting || !cart.length ? 'not-allowed' : 'pointer', background: '#1a1a18', color: '#c9a96e', fontSize: 12.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-                  <QrCode size={14} /> {youpiStarting ? 'Generating QR...' : `Show Live UPI QR (${fmt(grandFinal)})`}
-                </button>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                  <button
+                    type="button"
+                    onClick={openYoupiPosQr}
+                    disabled={youpiStarting || !cart.length}
+                    style={{ width: '100%', padding: '10px 12px', borderRadius: 9, border: 'none', cursor: youpiStarting || !cart.length ? 'not-allowed' : 'pointer', background: '#1a1a18', color: '#c9a96e', fontSize: 12.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                    <QrCode size={14} /> {youpiStarting ? 'Generating QR...' : `Show Live UPI QR (${fmt(grandFinal)})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={manualPaymentOkWeb}
+                    disabled={!cart.length}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: 9, border: 'none', cursor: !cart.length ? 'not-allowed' : 'pointer', background: '#16a34a', color: '#fff', fontSize: 12.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                    <CheckCircle2 size={14} /> Manual Payment Collected (OK)
+                  </button>
+                </div>
               </div>
             )}
+
+            {/* Customer Display Dock (HDMI / USB Multi-Monitor) */}
+            <div style={{ marginBottom: 14, padding: 10, borderRadius: 11, background: '#1a1a18', color: '#faf9f6', border: '1.5px solid #c9a96e', display: 'flex', flexDirection: 'column', gap: 7 }}>
+              <button type="button" onClick={openWebCustomerDisplay}
+                style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: 'none', background: '#c9a96e', color: '#1a1a18', fontWeight: 800, fontSize: 12, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                <Monitor size={14} /> Launch Customer Display (2nd Screen)
+              </button>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={cfdTouch} onChange={(e) => setCfdTouch(e.target.checked)} /> Touch Self-Shop
+                </label>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {[['auto', 'Auto'], ['catalogue', 'Shop'], ['pay', 'QR']].map(([k, lbl]) => (
+                    <button key={k} type="button" onClick={() => setCfdMode(k)}
+                      style={{ padding: '2px 7px', borderRadius: 5, border: '1px solid #c9a96e', background: cfdMode === k ? '#c9a96e' : 'transparent', color: cfdMode === k ? '#1a1a18' : '#faf9f6', fontSize: 10, fontWeight: 700, cursor: 'pointer' }}>{lbl}</button>
+                  ))}
+                </div>
+              </div>
+              <input value={cfdPromo} onChange={(e) => setCfdPromo(e.target.value)} placeholder="Customer banner offer..." style={{ width: '100%', padding: '5px 8px', borderRadius: 6, border: '1px solid rgba(201,169,110,0.35)', background: '#11110f', color: '#c9a96e', fontSize: 11, boxSizing: 'border-box' }} />
+            </div>
 
             {!isSplitMode && (
               <div style={{ marginBottom: 14 }}>

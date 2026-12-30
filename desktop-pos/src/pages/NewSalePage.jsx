@@ -29,8 +29,14 @@ import {
   ArrowRight,
   TrendingUp,
   Award,
+  Monitor,
 } from 'lucide-react';
 import { api, resolveImageUrl, formatINR } from '../services/api';
+import {
+  pushCfdState,
+  subscribeCfdCustomerActions,
+  playCfdChime,
+} from '../services/cfdBridge';
 import { generateUuid, enqueueOfflineTransaction } from '../services/syncEngine';
 import { buildThermalReceiptHtml, buildA4FallbackHtml } from '../services/receiptPrinter';
 import { sendUnifiedInvoiceWhatsapp, hasLocalDeviceWhatsapp } from '../services/posWhatsappBridge';
@@ -135,6 +141,17 @@ export default function NewSalePage({
   const [upiConfirmed, setUpiConfirmed] = useState(false);
   const [youpiModal, setYoupiModal] = useState({ open: false, loading: false, session: null, error: '' });
   const [youpiCountdown, setYoupiCountdown] = useState(0);
+  // Customer Facing Display (Multi-Monitor HDMI / USB / Touch) state
+  const [cfdDockOpen, setCfdDockOpen] = useState(false);
+  const [cfdDisplays, setCfdDisplays] = useState([]);
+  const [cfdSelectedDisplayId, setCfdSelectedDisplayId] = useState('');
+  const [cfdStatus, setCfdStatus] = useState({ open: false });
+  const [cfdTouchEnabled, setCfdTouchEnabled] = useState(true);
+  const [cfdForcedMode, setCfdForcedMode] = useState('auto');
+  const [cfdPromoMessage, setCfdPromoMessage] = useState('New Festive Collection In Store — Pay via Direct UPI (0% Fee)');
+  const [cfdStandQr, setCfdStandQr] = useState(null);
+  const [cfdCompletedSale, setCfdCompletedSale] = useState(null);
+  const [cfdSoundEnabled, setCfdSoundEnabled] = useState(true);
   const [cardRef, setCardRef] = useState('');
   const [bankRef, setBankRef] = useState('');
   const [splitPayments, setSplitPayments] = useState([
@@ -161,19 +178,20 @@ export default function NewSalePage({
     }
   }, [variantPickerProduct]);
 
-  const openDesktopYoupiQr = async () => {
-    if (!cart.length || !totals?.netPayable) {
-      notify?.('Add items to cart before generating UPI QR', 'error');
+  const openDesktopYoupiQr = async (overrideAmount = null) => {
+    const targetAmount = overrideAmount != null && Number(overrideAmount) > 0 ? Number(overrideAmount) : Number(totals?.netPayable || 0);
+    if ((!cart.length && !overrideAmount) || !targetAmount) {
+      notify('error', 'Add items to cart before generating UPI QR');
       return;
     }
     if (!isOnline) {
-      notify?.('Desktop POS is offline — enter UTR manually after customer scans static counter stand QR.', 'error');
+      notify('error', 'Desktop POS is offline — enter UTR manually after customer scans static counter stand QR.');
       return;
     }
     setYoupiModal({ open: true, loading: true, session: null, error: '' });
     try {
       const r = await api.post('/youpi/pos/initiate', {
-        amount: totals.netPayable,
+        amount: targetAmount,
         source: 'desktop_pos',
         method: 'UPI',
         customer_name: customer?.name || 'Walk-in Customer',
@@ -182,6 +200,7 @@ export default function NewSalePage({
       const sess = r.data?.session || r.session;
       setYoupiModal({ open: true, loading: false, session: sess, error: '' });
       setYoupiCountdown(Number(sess?.timeRemainingSeconds || 300));
+      setCfdForcedMode('upi_qr');
     } catch (err) {
       setYoupiModal({ open: true, loading: false, session: null, error: err?.response?.data?.message || err?.message || 'Failed to generate YouPI-PG QR' });
     }
@@ -199,30 +218,101 @@ export default function NewSalePage({
           const utr = next.observedUtr || next.customerUtr || next.orderRef;
           setUpiRef(utr);
           setUpiConfirmed(true);
-          notify?.(`YouPI-PG payment detected! UTR: ${utr}`, 'success');
+          if (cfdSoundEnabled) playCfdChime('success');
+          notify('success', `YouPI-PG payment detected! UTR: ${utr}`);
           setYoupiModal({ open: false, loading: false, session: null, error: '' });
         }
       } catch {}
     }, 2200);
     const tick = setInterval(() => setYoupiCountdown((c) => (c > 0 ? c - 1 : 0)), 1000);
     return () => { clearInterval(poll); clearInterval(tick); };
-  }, [youpiModal.open, youpiModal.session?.sessionId, youpiModal.session?.isTerminal]);
+  }, [youpiModal.open, youpiModal.session?.sessionId, youpiModal.session?.isTerminal, cfdSoundEnabled]);
 
   const confirmDesktopYoupi = async () => {
-    if (!youpiModal.session?.sessionId) return;
+    if (!youpiModal.session?.sessionId) {
+      // Pure manual offline OK when no live session exists
+      setUpiRef((prev) => prev.trim() || `MANUAL-${Date.now().toString(36).toUpperCase()}`);
+      setUpiConfirmed(true);
+      if (cfdSoundEnabled) playCfdChime('success');
+      notify('success', 'Payment manually marked as collected (OK)!');
+      return;
+    }
     try {
       const r = await api.post(`/youpi/pos/${encodeURIComponent(youpiModal.session.sessionId)}/confirm-counter`, {
         decision: 'verified',
         utr: upiRef.trim() || null,
-        note: 'Confirmed at Desktop POS counter',
+        note: 'Manual Payment OK confirmed at Desktop POS counter',
       });
       const sess = r.data?.session || r.session;
       setUpiRef(sess?.observedUtr || upiRef.trim() || sess?.orderRef || 'POS-UPI');
       setUpiConfirmed(true);
+      if (cfdSoundEnabled) playCfdChime('success');
       setYoupiModal({ open: false, loading: false, session: null, error: '' });
-      notify?.('UPI payment confirmed — ready to complete bill!', 'success');
+      setCfdForcedMode('auto');
+      notify('success', 'Payment collected (OK) — ready to complete bill!');
     } catch (err) {
-      notify?.(err?.response?.data?.message || err?.message || 'Confirmation failed', 'error');
+      notify('error', err?.response?.data?.message || err?.message || 'Confirmation failed');
+    }
+  };
+
+  // Discover connected HDMI / USB / DisplayLink monitors on mount & hot-plug
+  useEffect(() => {
+    const cd = window.posDesktop?.customerDisplay;
+    if (!cd) return;
+    let alive = true;
+    const syncDisplays = async () => {
+      try {
+        const [list, st] = await Promise.all([cd.listDisplays(), cd.getStatus()]);
+        if (!alive) return;
+        setCfdDisplays(list || []);
+        setCfdStatus(st || { open: false });
+        const ext = (list || []).find((d) => !d.isPrimary) || list?.[0];
+        if (ext && !cfdSelectedDisplayId) setCfdSelectedDisplayId(String(ext.id));
+      } catch {}
+    };
+    syncDisplays();
+    const u1 = cd.onDisplaysChanged?.((list) => {
+      setCfdDisplays(list || []);
+      notify('info', `Display layout changed — ${list?.length || 1} monitor(s) detected`);
+    });
+    const u2 = cd.onStatusChanged?.((st) => setCfdStatus(st || { open: false }));
+    return () => { alive = false; u1?.(); u2?.(); };
+  }, []);
+
+  const launchCustomerDisplay = async (displayIdOverride = null) => {
+    const targetId = displayIdOverride || cfdSelectedDisplayId || null;
+    if (window.posDesktop?.customerDisplay?.open) {
+      const st = await window.posDesktop.customerDisplay.open({ displayId: targetId });
+      setCfdStatus(st || { open: true });
+      notify('success', st?.open ? 'Customer Display opened on selected monitor!' : 'Could not open Customer Display');
+    } else {
+      window.open(`${window.location.origin}/?view=customer-display`, 'SRC_CUSTOMER_DISPLAY', 'width=1280,height=760');
+      setCfdStatus({ open: true });
+      notify('success', 'Customer Display window opened — drag to HDMI/USB monitor!');
+    }
+  };
+
+  const closeCustomerDisplay = async () => {
+    if (window.posDesktop?.customerDisplay?.close) {
+      const st = await window.posDesktop.customerDisplay.close();
+      setCfdStatus(st || { open: false });
+    }
+  };
+
+  const pushStandQrToCfd = async () => {
+    if (!isOnline) return notify('error', 'Need internet to load Counter Stand QR');
+    try {
+      const r = await api.get('/youpi/public-config');
+      const payeeName = r.data?.payeeName || 'Shri Ram Clothings';
+      setCfdStandQr({ payeeVpa: payeeName, qrSvg: youpiModal.session?.qrSvg || null });
+      if (totals.netPayable > 0) {
+        await openDesktopYoupiQr(totals.netPayable);
+      } else {
+        setCfdForcedMode('stand_qr');
+        notify('info', 'Counter QR mode pushed to Customer Display');
+      }
+    } catch {
+      notify('error', 'Could not load YouPI-PG config');
     }
   };
 
@@ -349,6 +439,95 @@ export default function NewSalePage({
       netPayable,
     };
   }, [cart, invoiceDiscount, empPrivilege, empPrivilegeCalc]);
+
+  // Real-time snapshot push to Customer Display (declared after `totals` to avoid TDZ)
+  useEffect(() => {
+    pushCfdState({
+      cart,
+      totals,
+      customer,
+      paymentMethod,
+      splitPayments,
+      products,
+      employeeDiscount: empPrivilegeCalc?.applied ? empPrivilegeCalc : null,
+      youpiSession: youpiModal.session ? { ...youpiModal.session, timeRemainingSeconds: youpiCountdown } : null,
+      standQr: cfdStandQr,
+      completedSale: cfdCompletedSale,
+      touchEnabled: cfdTouchEnabled,
+      forcedMode: cfdForcedMode,
+      promoMessage: cfdPromoMessage,
+      soundEnabled: cfdSoundEnabled,
+      branding: {
+        storeName: billingCounterMeta.storeName,
+        counterLabel: billingCounterMeta.counterLabel,
+      },
+    });
+  }, [cart, totals, customer, paymentMethod, splitPayments, products, empPrivilegeCalc, youpiModal.session, youpiCountdown, cfdStandQr, cfdCompletedSale, cfdTouchEnabled, cfdForcedMode, cfdPromoMessage, cfdSoundEnabled, billingCounterMeta]);
+
+  // Bidirectional touch action listener from Customer Facing Display
+  useEffect(() => {
+    const unsub = subscribeCfdCustomerActions((action) => {
+      if (!action?.type) return;
+      if (action.type === 'REQUEST_STATE') {
+        pushCfdState({
+          cart, totals, customer, paymentMethod, splitPayments, products,
+          employeeDiscount: empPrivilegeCalc?.applied ? empPrivilegeCalc : null,
+          youpiSession: youpiModal.session ? { ...youpiModal.session, timeRemainingSeconds: youpiCountdown } : null,
+          standQr: cfdStandQr, completedSale: cfdCompletedSale,
+          touchEnabled: cfdTouchEnabled, forcedMode: cfdForcedMode, promoMessage: cfdPromoMessage, soundEnabled: cfdSoundEnabled,
+          branding: { storeName: billingCounterMeta.storeName, counterLabel: billingCounterMeta.counterLabel },
+        });
+      } else if (action.type === 'ADD_TO_CART' && cfdTouchEnabled) {
+        const prod = products.find((p) => Number(p.id) === Number(action.productId));
+        if (!prod) return;
+        const variant = (prod.variants || []).find((v) => Number(v.id) === Number(action.variantId)) || prod.variants?.[0];
+        if (variant) {
+          addVariantToCart(prod, variant);
+          notify('info', `Customer added "${prod.title}" (${variant.size || 'STD'}) from Touch Display!`);
+        }
+      } else if (action.type === 'UPDATE_QTY' && cfdTouchEnabled) {
+        setCart((prev) => prev.map((it) => {
+          if (it.variant_id === action.key || it.product_id === action.key) {
+            const nextQty = Math.max(0, Math.min(it.max_stock || 999, Number(it.qty || 1) + Number(action.delta || 0)));
+            return { ...it, qty: nextQty };
+          }
+          return it;
+        }).filter((it) => it.qty > 0));
+      } else if (action.type === 'REMOVE_ITEM' && cfdTouchEnabled) {
+        setCart((prev) => prev.filter((it) => it.variant_id !== action.key && it.product_id !== action.key));
+      } else if (action.type === 'SELECT_PAYMENT') {
+        if (['cash', 'upi', 'card', 'split'].includes(action.method)) {
+          setPaymentMethod(action.method);
+          notify('info', `Customer selected ${action.method.toUpperCase()} on Display`);
+          if (action.method === 'upi' && totals.netPayable > 0 && !youpiModal.open) {
+            openDesktopYoupiQr(totals.netPayable);
+          }
+        }
+      } else if (action.type === 'PAYMENT_DONE' && action.sessionId) {
+        api.post(`/youpi/sessions/${encodeURIComponent(action.sessionId)}/payment-done`)
+          .then((r) => {
+            const s = r.data || r;
+            setYoupiModal((prev) => ({ ...prev, session: s }));
+            notify('info', 'Customer tapped "I Have Paid" — checking bank observer...');
+          }).catch(() => {});
+      } else if (action.type === 'SUBMIT_UTR' && action.sessionId && action.utr) {
+        setUpiRef(action.utr);
+        api.post(`/youpi/sessions/${encodeURIComponent(action.sessionId)}/submit-utr`, { utr: action.utr })
+          .then((r) => {
+            const s = r.data || r;
+            setYoupiModal((prev) => ({ ...prev, session: s }));
+            notify('info', `Customer submitted UTR: ${action.utr} — please verify & click Payment OK`);
+          }).catch(() => {});
+      } else if (action.type === 'CALL_STAFF') {
+        if (cfdSoundEnabled) playCfdChime('alert');
+        notify('info', `Customer "${action.customerName || 'Guest'}" requested assistance on Display!`);
+      } else if (action.type === 'RESET_THANK_YOU') {
+        setCfdCompletedSale(null);
+        setCfdForcedMode('auto');
+      }
+    });
+    return unsub;
+  }, [cart, totals, customer, paymentMethod, splitPayments, products, cfdTouchEnabled, cfdForcedMode, cfdPromoMessage, cfdSoundEnabled, youpiModal.open, youpiModal.session, youpiCountdown, cfdStandQr, cfdCompletedSale, empPrivilegeCalc, billingCounterMeta]);
 
   // Keyboard-wedge barcode scanner listener + shortcuts
   useEffect(() => {
@@ -857,6 +1036,13 @@ export default function NewSalePage({
 
     if (!isOnline) {
       const queued = await enqueueOfflineTransaction(payload);
+      setCfdCompletedSale({
+        total: totals.netPayable,
+        payment_method: paymentMethod,
+        bill_no: queued?.local_id || 'OFFLINE-QUEUED',
+        utr: upiRef || cardRef || bankRef || '',
+      });
+      setCfdForcedMode('auto');
       setCart([]);
       setInvoiceDiscount(0);
       setEmpPrivilege(null);
@@ -917,6 +1103,13 @@ export default function NewSalePage({
         });
       }
 
+      setCfdCompletedSale({
+        total: result.order?.total || totals.netPayable,
+        payment_method: paymentMethod,
+        bill_no: result.order?.invoice_number || result.sale?.bill_no,
+        utr: upiRef || cardRef || bankRef || '',
+      });
+      setCfdForcedMode('auto');
       setCart([]);
       setInvoiceDiscount(0);
       setEmpPrivilege(null);
@@ -1840,21 +2033,48 @@ export default function NewSalePage({
           )}
 
           {paymentMethod === 'upi' && (
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, flexWrap: 'wrap' }}>
               <button
                 type="button"
-                onClick={openDesktopYoupiQr}
+                onClick={() => openDesktopYoupiQr()}
                 style={{
-                  height: 30, padding: '0 11px', borderRadius: 7, border: 'none',
+                  height: 30, padding: '0 10px', borderRadius: 7, border: 'none',
                   background: '#1a1a18', color: '#c9a96e', fontWeight: 700, fontSize: 11.5,
                   cursor: 'pointer', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 5,
                 }}
               >
                 Live YouPI QR
               </button>
+              <button
+                type="button"
+                onClick={confirmDesktopYoupi}
+                title="Manually mark UPI payment collected"
+                style={{
+                  height: 30, padding: '0 10px', borderRadius: 7, border: 'none',
+                  background: '#16a34a', color: '#fff', fontWeight: 700, fontSize: 11.5,
+                  cursor: 'pointer', whiteSpace: 'nowrap',
+                }}
+              >
+                ✓ Payment OK
+              </button>
+              <button
+                type="button"
+                onClick={() => setCfdDockOpen((o) => !o)}
+                title="Customer Display (HDMI / USB Multi-Monitor)"
+                style={{
+                  height: 30, padding: '0 9px', borderRadius: 7,
+                  border: `1.5px solid ${cfdStatus.open ? '#16a34a' : '#c9a96e'}`,
+                  background: cfdStatus.open ? '#f0fdf4' : '#fff', color: '#1a1a18',
+                  fontWeight: 700, fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap',
+                  display: 'inline-flex', alignItems: 'center', gap: 4,
+                }}
+              >
+                <Monitor size={13} color={cfdStatus.open ? '#16a34a' : '#c9a96e'} />
+                {cfdStatus.open ? 'Display ON' : '2nd Screen'}
+              </button>
               <input
                 className="input"
-                style={{ flex: 1, minWidth: 160, height: 30 }}
+                style={{ flex: 1, minWidth: 140, height: 30 }}
                 placeholder="Enter UPI UTR / Transaction Reference ID..."
                 value={upiRef}
                 onChange={(e) => setUpiRef(e.target.value)}
@@ -1863,6 +2083,80 @@ export default function NewSalePage({
                 <input type="checkbox" checked={upiConfirmed} onChange={(e) => setUpiConfirmed(e.target.checked)} />
                 UPI Verified
               </label>
+            </div>
+          )}
+
+          {/* Customer Display Control Dock Trigger (visible on ALL payment methods!) */}
+          {paymentMethod !== 'upi' && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+              <button
+                type="button"
+                onClick={() => setCfdDockOpen((o) => !o)}
+                style={{
+                  height: 26, padding: '0 9px', borderRadius: 7,
+                  border: `1px solid ${cfdStatus.open ? '#16a34a' : '#c9a96e'}`,
+                  background: cfdStatus.open ? '#f0fdf4' : '#faf9f6', color: '#1a1a18',
+                  fontWeight: 700, fontSize: 11, cursor: 'pointer',
+                  display: 'inline-flex', alignItems: 'center', gap: 4,
+                }}
+              >
+                <Monitor size={12} color={cfdStatus.open ? '#16a34a' : '#c9a96e'} />
+                {cfdStatus.open ? 'Customer Display Active' : 'Open Customer Display (HDMI / USB)'}
+              </button>
+            </div>
+          )}
+
+          {/* Multi-Monitor Customer Display Control Dock */}
+          {cfdDockOpen && (
+            <div style={{ marginTop: 8, padding: 10, borderRadius: 10, background: '#1a1a18', color: '#faf9f6', border: '1.5px solid #c9a96e', fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                <span style={{ fontWeight: 800, color: '#c9a96e', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Monitor size={13} /> Customer Facing Display ({cfdDisplays.length || 1} Monitor{cfdDisplays.length === 1 ? '' : 's'} Detected)
+                </span>
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {cfdDisplays.length > 0 && (
+                    <select value={cfdSelectedDisplayId} onChange={(e) => setCfdSelectedDisplayId(e.target.value)}
+                      style={{ height: 26, borderRadius: 6, background: '#2a2a26', color: '#fff', border: '1px solid #c9a96e', fontSize: 11, padding: '0 6px' }}>
+                      {cfdDisplays.map((d) => (
+                        <option key={d.id} value={d.id}>{d.label} ({d.width}×{d.height})</option>
+                      ))}
+                    </select>
+                  )}
+                  <button type="button" onClick={() => launchCustomerDisplay()} style={{ height: 26, padding: '0 10px', borderRadius: 6, border: 'none', background: '#c9a96e', color: '#1a1a18', fontWeight: 800, cursor: 'pointer' }}>
+                    {cfdStatus.open ? 'Focus / Move' : 'Launch 2nd Screen'}
+                  </button>
+                  {cfdStatus.open && (
+                    <button type="button" onClick={closeCustomerDisplay} style={{ height: 26, padding: '0 9px', borderRadius: 6, border: 'none', background: '#dc2626', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>Close</button>
+                  )}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{ color: '#a69f92' }}>Screen Mode:</span>
+                {[['auto', 'Auto'], ['bag', 'Bag'], ['catalogue', 'Catalogue'], ['pay', 'UPI Pay']].map(([k, lbl]) => (
+                  <button key={k} type="button" onClick={() => setCfdForcedMode(k)}
+                    style={{ height: 24, padding: '0 8px', borderRadius: 5, border: '1px solid #c9a96e', background: cfdForcedMode === k ? '#c9a96e' : 'transparent', color: cfdForcedMode === k ? '#1a1a18' : '#faf9f6', fontWeight: 700, fontSize: 10.5, cursor: 'pointer' }}>
+                    {lbl}
+                  </button>
+                ))}
+                <button type="button" onClick={pushStandQrToCfd}
+                  style={{ height: 24, padding: '0 8px', borderRadius: 5, border: '1px solid #22c55e', background: 'rgba(22,163,74,0.18)', color: '#4ade80', fontWeight: 700, fontSize: 10.5, cursor: 'pointer' }}>
+                  Counter QR
+                </button>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 'auto', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={cfdTouchEnabled} onChange={(e) => setCfdTouchEnabled(e.target.checked)} />
+                  Touch Self-Shop
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={cfdSoundEnabled} onChange={(e) => setCfdSoundEnabled(e.target.checked)} />
+                  Chime
+                </label>
+              </div>
+              <input
+                value={cfdPromoMessage}
+                onChange={(e) => setCfdPromoMessage(e.target.value)}
+                placeholder="Live Offer / Promo Banner text shown on Customer Display..."
+                style={{ height: 26, borderRadius: 6, background: '#11110f', color: '#c9a96e', border: '1px solid rgba(201,169,110,0.4)', fontSize: 11, padding: '0 8px' }}
+              />
             </div>
           )}
 

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, safeStorage, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, shell, Menu, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -10,6 +10,8 @@ const { LocalPosWhatsApp } = require('./localWhatsapp');
 
 const isDev = process.env.NODE_ENV === 'development' && !app.isPackaged;
 let mainWindow = null;
+let customerWindow = null;
+let lastCfdState = null;
 let localWa = null;
 
 // ── File Logger ───────────────────────────────────────────────────────────────
@@ -198,6 +200,10 @@ function createMainWindow() {
   }
 
   mainWindow.on('closed', () => {
+    if (customerWindow && !customerWindow.isDestroyed()) {
+      customerWindow.close();
+      customerWindow = null;
+    }
     mainWindow = null;
   });
 }
@@ -866,6 +872,161 @@ ipcMain.handle('window:toggle-fullscreen', () => {
 ipcMain.handle('external:open', async (_e, url) => {
   if (typeof url === 'string' && (url.startsWith('https://') || url.startsWith('http://localhost'))) {
     await shell.openExternal(url);
+    return true;
+  }
+  return false;
+});
+
+// ── IPC: Multi-Monitor Customer Facing Display (HDMI / USB / DisplayLink) ────
+function serializeDisplays() {
+  const primary = screen.getPrimaryDisplay();
+  return screen.getAllDisplays().map((d, idx) => ({
+    id: d.id,
+    index: idx + 1,
+    label: d.label || (d.id === primary.id ? `Display ${idx + 1} (Primary)` : `Display ${idx + 1} (External HDMI/USB)`),
+    isPrimary: d.id === primary.id,
+    bounds: d.bounds,
+    workArea: d.workArea,
+    scaleFactor: d.scaleFactor,
+    width: d.bounds.width,
+    height: d.bounds.height,
+    rotation: d.rotation || 0,
+  }));
+}
+
+function broadcastDisplaysChanged() {
+  const payload = serializeDisplays();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('display:changed', payload);
+  }
+}
+
+app.whenReady().then(() => {
+  try {
+    screen.on('display-added', broadcastDisplaysChanged);
+    screen.on('display-removed', broadcastDisplaysChanged);
+    screen.on('display-metrics-changed', broadcastDisplaysChanged);
+  } catch (_) {}
+});
+
+function getCustomerDisplayStatus() {
+  const open = Boolean(customerWindow && !customerWindow.isDestroyed());
+  return {
+    open,
+    displayId: open ? customerWindow._targetDisplayId || null : null,
+    isFullScreen: open ? customerWindow.isFullScreen() : false,
+    displays: serializeDisplays(),
+  };
+}
+
+ipcMain.handle('display:list', () => serializeDisplays());
+ipcMain.handle('display:status', () => getCustomerDisplayStatus());
+
+ipcMain.handle('display:open-customer', async (_e, opts = {}) => {
+  try {
+    const displays = screen.getAllDisplays();
+    const primary = screen.getPrimaryDisplay();
+    let target = null;
+    if (opts.displayId) {
+      target = displays.find((d) => String(d.id) === String(opts.displayId));
+    }
+    if (!target) {
+      target = displays.find((d) => d.id !== primary.id) || primary;
+    }
+    const isSecondary = target.id !== primary.id;
+    const shouldFullscreen = opts.fullscreen !== undefined ? Boolean(opts.fullscreen) : isSecondary;
+
+    if (customerWindow && !customerWindow.isDestroyed()) {
+      customerWindow.setBounds(target.bounds);
+      customerWindow.setFullScreen(shouldFullscreen);
+      customerWindow._targetDisplayId = target.id;
+      customerWindow.show();
+      customerWindow.focus();
+      if (lastCfdState) customerWindow.webContents.send('display:state', lastCfdState);
+      return getCustomerDisplayStatus();
+    }
+
+    customerWindow = new BrowserWindow({
+      x: isSecondary ? target.bounds.x : target.bounds.x + 60,
+      y: isSecondary ? target.bounds.y : target.bounds.y + 40,
+      width: isSecondary ? target.bounds.width : Math.min(1200, target.workArea.width - 80),
+      height: isSecondary ? target.bounds.height : Math.min(760, target.workArea.height - 60),
+      title: 'Shri Ram Clothings — Customer Display',
+      backgroundColor: '#151513',
+      autoHideMenuBar: true,
+      frame: !isSecondary,
+      fullscreen: shouldFullscreen,
+      alwaysOnTop: Boolean(opts.alwaysOnTop),
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    customerWindow._targetDisplayId = target.id;
+    customerWindow.setMenuBarVisibility(false);
+
+    if (isDev) {
+      await customerWindow.loadURL('http://localhost:5180/?view=customer-display');
+    } else {
+      await customerWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), {
+        query: { view: 'customer-display' },
+      });
+    }
+
+    customerWindow.webContents.on('did-finish-load', () => {
+      if (lastCfdState && customerWindow && !customerWindow.isDestroyed()) {
+        customerWindow.webContents.send('display:state', lastCfdState);
+      }
+    });
+
+    customerWindow.on('closed', () => {
+      customerWindow = null;
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('display:status-changed', getCustomerDisplayStatus());
+      }
+    });
+
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('display:status-changed', getCustomerDisplayStatus());
+    }
+    writeLog('info', 'Customer Display opened', { displayId: target.id, isSecondary, shouldFullscreen });
+    return getCustomerDisplayStatus();
+  } catch (err) {
+    writeLog('error', 'Failed to open Customer Display', { err: err.message });
+    return { open: false, error: err.message, displays: serializeDisplays() };
+  }
+});
+
+ipcMain.handle('display:close-customer', () => {
+  if (customerWindow && !customerWindow.isDestroyed()) {
+    customerWindow.close();
+    customerWindow = null;
+  }
+  return getCustomerDisplayStatus();
+});
+
+ipcMain.handle('display:toggle-fullscreen', () => {
+  if (!customerWindow || customerWindow.isDestroyed()) return false;
+  const next = !customerWindow.isFullScreen();
+  customerWindow.setFullScreen(next);
+  return next;
+});
+
+ipcMain.handle('display:push-state', (_e, state) => {
+  lastCfdState = state;
+  if (customerWindow && !customerWindow.isDestroyed()) {
+    customerWindow.webContents.send('display:state', state);
+    return true;
+  }
+  return false;
+});
+
+ipcMain.handle('display:get-last-state', () => lastCfdState);
+
+ipcMain.handle('display:customer-action', (_e, action) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('display:customer-action', action);
     return true;
   }
   return false;

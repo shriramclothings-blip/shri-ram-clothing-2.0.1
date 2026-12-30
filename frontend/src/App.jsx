@@ -36,6 +36,7 @@ const TrackQuery    = lazy(() => import('./pages/TrackQuery'));
 const TrackOrder    = lazy(() => import('./pages/TrackOrder'));
 const PublicOrderTracking = lazy(() => import('./pages/PublicOrderTracking'));
 const PublicIdVerify      = lazy(() => import('./pages/PublicIdVerify'));
+const PosCustomerDisplay  = lazy(() => import('./pages/pos/CustomerDisplay'));
 const PrivateFileUpload   = lazy(() => import('./pages/PrivateFileUpload'));
 const PrivacyPolicy     = lazy(() => import('./pages/legal/PrivacyPolicy'));
 const TermsConditions   = lazy(() => import('./pages/legal/TermsConditions'));
@@ -209,6 +210,9 @@ export default function App() {
 
             {/* Public / Staff ID card verification — QR scan access */}
             <Route path="/verify/:token" element={<PublicIdVerify />} />
+
+            {/* Dedicated Multi-Monitor Touch Customer Facing Display (HDMI / USB / Extended Monitor) */}
+            <Route path="/pos/customer-display" element={<PosCustomerDisplay />} />
 
             {/* Private token-based customer document upload — standalone, isolated, NO navbar/footer */}
             <Route path="/upload/:token" element={<PrivateFileUpload />} />
