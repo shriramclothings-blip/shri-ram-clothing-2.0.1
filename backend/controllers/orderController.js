@@ -325,6 +325,25 @@ const placeOrder = async (req, res) => {
   if (!items?.length || !total || !full_name || !mobile || !address)
     return res.status(400).json({ message: 'Missing required order fields' });
 
+  // Server-side guard: enforce Admin COD enable/disable setting strictly
+  if (String(payment_method).toLowerCase() === 'cod') {
+    try {
+      const bizId = req.tenant?.business_id || req.user?.business_id || 1;
+      const codCfg = await pool.query(
+        `SELECT value FROM src_homepage_settings
+         WHERE key = 'payment_cod_enabled'
+           AND (business_id = $1 OR business_id = 1 OR business_id IS NULL)
+         ORDER BY CASE WHEN business_id = $1 THEN 0 WHEN business_id = 1 THEN 1 ELSE 2 END,
+                  updated_at DESC NULLS LAST
+         LIMIT 1`,
+        [bizId]
+      );
+      if (codCfg.rows.length && String(codCfg.rows[0].value).toLowerCase() === 'false') {
+        return res.status(400).json({ message: 'Cash on Delivery (COD) is currently disabled. Please choose online payment.' });
+      }
+    } catch (_) {}
+  }
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

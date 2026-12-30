@@ -50,38 +50,47 @@ export default function Checkout() {
     api.get('/users/free-delivery')
       .then(r => setFreeDelivery(r.data))
       .catch(() => setFreeDelivery({ eligible: false }));
-    // Load payment settings from admin
-    api.get('/homepage/settings')
+    // Load payment settings from admin (cache-busted so COD/method toggles reflect immediately)
+    api.get(`/homepage/settings?t=${Date.now()}`)
       .then(r => setPaySettings(r.data))
       .catch(() => setPaySettings({}));
     // Load YouPI-PG public config
-    api.get('/youpi/public-config')
+    api.get(`/youpi/public-config?t=${Date.now()}`)
       .then(r => setYoupiConfig(r.data))
       .catch(() => setYoupiConfig({ enabled: false }));
   }, [state, navigate]);
 
-  // Derive payment options from settings
-  const youpiEnabled    = Boolean(youpiConfig?.enabled) && (!paySettings || paySettings.payment_youpi_enabled !== 'false');
-  const codEnabled      = !paySettings || paySettings.payment_cod_enabled      !== 'false';
-  const paytmEnabled    = !paySettings || paySettings.payment_paytm_enabled     !== 'false';
-  const razorpayEnabled = paySettings?.payment_razorpay_enabled === 'true';
+  const flagOn = (val, fallback = true) => {
+    if (val === undefined || val === null || val === '') return fallback;
+    return val === true || String(val).toLowerCase() === 'true';
+  };
+
+  // Derive payment options from settings (Paytm gateway removed)
+  const youpiEnabled    = Boolean(youpiConfig?.enabled) && flagOn(paySettings?.payment_youpi_enabled, true);
+  const codEnabled      = flagOn(paySettings?.payment_cod_enabled, true);
+  const razorpayEnabled = flagOn(paySettings?.payment_razorpay_enabled, false);
   const freeThreshold   = Number(paySettings?.shipping_free_threshold ?? 999);
   const standardCost    = Number(paySettings?.shipping_standard_cost  ?? 99);
-  const alwaysFree      = paySettings?.shipping_free_always === 'true';
+  const alwaysFree      = flagOn(paySettings?.shipping_free_always, false);
   const codExtraCharge  = Number(paySettings?.cod_extra_charge ?? 0);
   const codExtraLabel   = paySettings?.cod_extra_label || 'COD handling fee';
   const minOrderAmt     = Number(paySettings?.min_order_amount ?? 0);
   const codNote         = paySettings?.checkout_cod_note    || 'Pay when your order is delivered.';
   const onlineNote      = paySettings?.checkout_online_note || 'Secure online payment.';
 
-  // Auto-select first enabled payment method
+  // Keep selected paymentMethod strictly synchronized with enabled options
   useEffect(() => {
     if (!paySettings || youpiConfig === null) return;
+    const isCurrentValid =
+      (paymentMethod === 'youpi_upi' && youpiEnabled) ||
+      (paymentMethod === 'cod' && codEnabled) ||
+      (paymentMethod === 'razorpay' && razorpayEnabled);
+    if (isCurrentValid) return;
     if (youpiEnabled) setPaymentMethod('youpi_upi');
     else if (codEnabled) setPaymentMethod('cod');
-    else if (paytmEnabled) setPaymentMethod('paytm');
     else if (razorpayEnabled) setPaymentMethod('razorpay');
-  }, [paySettings, youpiConfig, youpiEnabled, codEnabled, paytmEnabled, razorpayEnabled]);
+    else setPaymentMethod('');
+  }, [paySettings, youpiConfig, youpiEnabled, codEnabled, razorpayEnabled, paymentMethod]);
 
   const effectiveSubtotal = empDiscount?.applied ? Number(empDiscount.product_subtotal) : Number(state?.subtotal || 0);
   const effectiveDiscount = empDiscount?.applied
@@ -127,6 +136,7 @@ export default function Checkout() {
 
   const handlePayment = async () => {
     if (!selectedAddr) return toast.error('Please select a delivery address');
+    if (!codEnabled) return toast.error('Cash on Delivery is currently disabled. Please choose online payment.');
     setPlacing(true);
 
     const payload = {
@@ -212,51 +222,6 @@ export default function Checkout() {
       navigate(`/order-failed?orderId=${encodeURIComponent(ordRef)}`, {
         state: { message: finalSession.rejectionReason || 'UPI verification timed out. If deducted, share your UTR with support.', orderId: ordRef },
       });
-    }
-  };
-
-  const handlePaytm = async () => {
-    if (!selectedAddr) return toast.error('Please select a delivery address');
-    setPlacing(true);
-
-    try {
-      const payload = {
-        items: buildOrderPayload(),
-        subtotal: effectiveSubtotal,
-        discount_amount: effectiveDiscount,
-        total: finalTotal,
-        delivery_charge: shippingCost,
-        free_delivery_applied: isFreeDelivery,
-        coupon_code: empDiscount?.coupon_blocked ? null : state.coupon_code,
-        ...selectedAddr,
-        email: user.email,
-      };
-
-      const res = await api.post('/orders/paytm/initiate', payload);
-      const paytmUrl = res.data.paytmUrl;
-      const params = res.data.params || {};
-
-      if (!paytmUrl || !Object.keys(params).length) {
-        throw new Error('Invalid Paytm response');
-      }
-
-      const form = document.createElement('form');
-      form.method = 'POST';
-      form.action = paytmUrl;
-      form.style.display = 'none';
-      Object.entries(params).forEach(([key, value]) => {
-        const input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = key;
-        input.value = value;
-        form.appendChild(input);
-      });
-
-      document.body.appendChild(form);
-      form.submit();
-    } catch (err) {
-      toast.error(err.response?.data?.message || err.message || 'Paytm payment initiation failed');
-      setPlacing(false);
     }
   };
 
@@ -414,16 +379,6 @@ export default function Checkout() {
                       </label>
                     )}
 
-                    {paytmEnabled && (
-                      <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px', borderRadius: 10, border: `2px solid ${paymentMethod === 'paytm' ? '#111827' : '#e5e7eb'}`, background: paymentMethod === 'paytm' ? '#f9fafb' : '#fff', cursor: 'pointer', transition: 'all 0.15s' }}>
-                        <input type="radio" name="payment" value="paytm" checked={paymentMethod === 'paytm'} onChange={() => setPaymentMethod('paytm')} style={{ accentColor: '#c9a96e', marginTop: 2 }} />
-                        <div>
-                          <span style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>Online Payment — Paytm</span>
-                          <p style={{ fontSize: 12, color: '#9ca3af', marginTop: 2 }}>{onlineNote}</p>
-                        </div>
-                      </label>
-                    )}
-
                     {razorpayEnabled && (
                       <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px', borderRadius: 10, border: `2px solid ${paymentMethod === 'razorpay' ? '#111827' : '#e5e7eb'}`, background: paymentMethod === 'razorpay' ? '#f9fafb' : '#fff', cursor: 'pointer', transition: 'all 0.15s' }}>
                         <input type="radio" name="payment" value="razorpay" checked={paymentMethod === 'razorpay'} onChange={() => setPaymentMethod('razorpay')} style={{ accentColor: '#c9a96e', marginTop: 2 }} />
@@ -434,7 +389,7 @@ export default function Checkout() {
                       </label>
                     )}
 
-                    {!youpiEnabled && !codEnabled && !paytmEnabled && !razorpayEnabled && (
+                    {!youpiEnabled && !codEnabled && !razorpayEnabled && (
                       <div style={{ padding: 12, borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontSize: 13, color: '#dc2626', fontWeight: 500 }}>
                         No payment methods available. Please contact support.
                       </div>
@@ -520,23 +475,25 @@ export default function Checkout() {
             </div>
 
             <button
-              onClick={paymentMethod === 'youpi_upi' ? handleYoupi : paymentMethod === 'paytm' ? handlePaytm : handlePayment}
-              disabled={placing || !selectedAddr || (minOrderAmt > 0 && baseTotal < minOrderAmt) || (!youpiEnabled && !codEnabled && !paytmEnabled && !razorpayEnabled)}
+              onClick={paymentMethod === 'youpi_upi' ? handleYoupi : handlePayment}
+              disabled={placing || !selectedAddr || !paymentMethod || (minOrderAmt > 0 && baseTotal < minOrderAmt) || (!youpiEnabled && !codEnabled && !razorpayEnabled)}
               className="btn-orange"
-              style={{ width: '100%', padding: '14px', borderRadius: 12, fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: (placing || !selectedAddr || (minOrderAmt > 0 && baseTotal < minOrderAmt)) ? 0.5 : 1 }}>
+              style={{ width: '100%', padding: '14px', borderRadius: 12, fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: (placing || !selectedAddr || !paymentMethod || (minOrderAmt > 0 && baseTotal < minOrderAmt)) ? 0.5 : 1 }}>
               {placing ? 'Processing...'
                 : paymentMethod === 'youpi_upi' ? `Pay ₹${finalTotal.toLocaleString('en-IN')} via Direct UPI`
-                : paymentMethod === 'paytm' ? '💳 Pay with Paytm'
                 : paymentMethod === 'razorpay' ? '💳 Pay with Razorpay'
-                : '📦 Place Order (COD)'}
+                : paymentMethod === 'cod' ? '📦 Place Order (COD)'
+                : 'No Payment Method Available'}
             </button>
 
             <div style={{ fontSize: 12, color: '#9ca3af', textAlign: 'center', lineHeight: 1.6 }}>
               {paymentMethod === 'youpi_upi'
                 ? (youpiConfig?.branding?.footerGuarantee || '100% Secure Direct-to-Bank UPI · Zero Gateway Fee')
-                : paymentMethod === 'paytm' || paymentMethod === 'razorpay'
+                : paymentMethod === 'razorpay'
                 ? onlineNote
-                : codNote}
+                : paymentMethod === 'cod'
+                ? codNote
+                : 'Please contact support to complete your order.'}
             </div>
           </div>
         </div>

@@ -42,7 +42,7 @@ router.get('/banners',      hp.getActiveBanners);
 router.get('/mid-banners',  hp.getActiveMidBanners);
 router.get('/sections',     optionalAuth, hp.getActiveSections);
 router.get('/reels',    hp.getActiveReels);
-router.get('/settings', hp.getSettings);
+router.get('/settings', optionalAuth, hp.getSettings);
 
 // ── Admin routes ──────────────────────────────────────────────────────────────
 // Banners

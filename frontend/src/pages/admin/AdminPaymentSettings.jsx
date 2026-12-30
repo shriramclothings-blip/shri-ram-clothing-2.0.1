@@ -23,7 +23,6 @@ const lbl = {
 const defaultSettings = {
   payment_youpi_enabled: 'true',
   payment_cod_enabled: 'true',
-  payment_paytm_enabled: 'true',
   payment_razorpay_enabled: 'false',
   shipping_free_threshold: '999',
   shipping_standard_cost: '99',
@@ -80,7 +79,15 @@ function Toggle({ value, onChange, label, description }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '13px 0', borderBottom: '1px solid #f3f4f6', gap: 16 }}>
       <div>
-        <p style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginBottom: 2 }}>{label}</p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 2 }}>
+          <p style={{ fontSize: 13, fontWeight: 600, color: '#111827' }}>{label}</p>
+          <span style={{
+            fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 99,
+            background: on ? '#dcfce7' : '#f3f4f6',
+            color: on ? '#166534' : '#6b7280',
+            textTransform: 'uppercase', letterSpacing: '0.05em',
+          }}>{on ? 'ON' : 'OFF'}</span>
+        </div>
         {description && <p style={{ fontSize: 12, color: '#9ca3af', lineHeight: 1.4 }}>{description}</p>}
       </div>
       <button type="button" onClick={() => onChange(on ? false : true)}
@@ -144,12 +151,12 @@ export default function AdminPaymentSettings() {
   const loadAll = useCallback(async () => {
     try {
       const [sRes, yRes] = await Promise.all([
-        api.get('/homepage/settings').catch(() => ({ data: {} })),
-        api.get('/youpi/admin/config').catch(() => ({ data: null })),
+        api.get(`/homepage/admin/settings?t=${Date.now()}`).catch(() => api.get(`/homepage/settings?t=${Date.now()}`)).catch(() => ({ data: {} })),
+        api.get(`/youpi/admin/config?t=${Date.now()}`).catch(() => ({ data: null })),
       ]);
       const merged = { ...defaultSettings };
       Object.entries(sRes.data || {}).forEach(([k, v]) => {
-        if (k in defaultSettings) merged[k] = v;
+        if (k in defaultSettings) merged[k] = v === null || v === undefined ? merged[k] : String(v);
       });
       setSettings(merged);
       if (yRes.data) setYoupi((prev) => ({ ...prev, ...yRes.data }));
@@ -189,6 +196,24 @@ export default function AdminPaymentSettings() {
 
   const copy = (text, label = 'Copied') => {
     navigator.clipboard?.writeText(String(text || '')).then(() => toast.success(`${label} copied!`)).catch(() => {});
+  };
+
+  const handleToggleCheckoutMethod = async (key, nextBool) => {
+    const strVal = nextBool ? 'true' : 'false';
+    const nextSettings = { ...settings, [key]: strVal };
+    setSettings(nextSettings);
+    try {
+      await api.put('/homepage/admin/settings', { [key]: strVal });
+      if (key === 'payment_youpi_enabled') {
+        await api.put('/youpi/admin/config', { enabled: nextBool }).catch(() => {});
+        setYoupi((prev) => ({ ...prev, enabled: nextBool }));
+      }
+      const label = key === 'payment_cod_enabled' ? 'Cash on Delivery' : key === 'payment_youpi_enabled' ? 'Direct UPI (YouPI-PG)' : 'Razorpay';
+      toast.success(`${label} ${nextBool ? 'enabled' : 'disabled'}!`);
+    } catch (err) {
+      setSettings((prev) => ({ ...prev, [key]: nextBool ? 'false' : 'true' }));
+      toast.error(err.response?.data?.message || 'Failed to update toggle');
+    }
   };
 
   const handleSaveCheckout = async () => {
@@ -322,7 +347,7 @@ export default function AdminPaymentSettings() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18, flexWrap: 'wrap', gap: 12 }}>
         <div>
           <h2 style={{ fontSize: 20, fontWeight: 800, color: '#111827', marginBottom: 3 }}>Payment Gateway & YouPI-PG Control Center</h2>
-          <p style={{ fontSize: 13, color: '#6b7280' }}>Configure Direct UPI (0% Fee via YouPI-PG), COD, Paytm, Razorpay, bank observers, and reconciliation</p>
+          <p style={{ fontSize: 13, color: '#6b7280' }}>Configure Direct UPI (0% Fee via YouPI-PG), COD, Razorpay, bank observers, and reconciliation</p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{
@@ -365,15 +390,19 @@ export default function AdminPaymentSettings() {
           </div>
 
           <Card icon={CreditCard} title="Active Payment Methods" color="#6366f1">
-            <Toggle value={settings.payment_youpi_enabled} onChange={(v) => set('payment_youpi_enabled', v)}
+            <Toggle value={settings.payment_youpi_enabled} onChange={(v) => handleToggleCheckoutMethod('payment_youpi_enabled', v)}
               label="Direct UPI — YouPI-PG (0% Fee)"
               description="Show instant dynamic UPI QR, app deep-links (GPay/PhonePe/Paytm), FIFO queue, and UTR verification at checkout" />
-            <Toggle value={settings.payment_cod_enabled} onChange={(v) => set('payment_cod_enabled', v)}
-              label="Cash on Delivery (COD)" description="Allow customers to pay when the order is delivered" />
-            <Toggle value={settings.payment_paytm_enabled} onChange={(v) => set('payment_paytm_enabled', v)}
-              label="Paytm Online Payment" description="Allow customers to pay online via Paytm gateway" />
-            <Toggle value={settings.payment_razorpay_enabled} onChange={(v) => set('payment_razorpay_enabled', v)}
+            <Toggle value={settings.payment_cod_enabled} onChange={(v) => handleToggleCheckoutMethod('payment_cod_enabled', v)}
+              label="Cash on Delivery (COD)" description="Allow customers to pay when the order is delivered (saves & applies immediately)" />
+            <Toggle value={settings.payment_razorpay_enabled} onChange={(v) => handleToggleCheckoutMethod('payment_razorpay_enabled', v)}
               label="Razorpay Online Payment" description="Allow customers to pay online via Razorpay gateway" />
+
+            {settings.payment_youpi_enabled !== 'true' && settings.payment_cod_enabled !== 'true' && settings.payment_razorpay_enabled !== 'true' && (
+              <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 9, background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', fontSize: 12.5, fontWeight: 600 }}>
+                ⚠ All payment methods are currently OFF — customers will not be able to place orders!
+              </div>
+            )}
 
             {settings.payment_cod_enabled === 'true' && (
               <div style={{ marginTop: 14, display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 12 }}>
@@ -773,9 +802,27 @@ export default function AdminPaymentSettings() {
                 <div><strong>Observer Bearer Token:</strong> <code style={{ background: '#f3f4f6', padding: '2px 6px', borderRadius: 5 }}>{youpi.observer_bearer_token || '(save to generate)'}</code>
                   <button onClick={() => copy(youpi.observer_bearer_token, 'Bearer Token')} style={{ marginLeft: 6, background: 'none', border: 'none', color: '#6366f1', cursor: 'pointer' }}><Copy size={12} /></button>
                 </div>
-                <button type="button" onClick={handlePairingQr} style={{ marginTop: 6, alignSelf: 'flex-start', padding: '9px 16px', borderRadius: 9, border: 'none', background: '#1a1a18', color: '#c9a96e', fontWeight: 700, fontSize: 12.5, cursor: 'pointer' }}>
-                  <QrCode size={14} style={{ display: 'inline', marginRight: 6 }} /> Generate Android Pairing QR
-                </button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                  <button type="button" onClick={handlePairingQr} style={{ padding: '9px 16px', borderRadius: 9, border: 'none', background: '#1a1a18', color: '#c9a96e', fontWeight: 700, fontSize: 12.5, cursor: 'pointer' }}>
+                    <QrCode size={14} style={{ display: 'inline', marginRight: 6 }} /> Generate Pairing Info & QR
+                  </button>
+                  <a href={`${(youpi.observer_sms_url || '').replace('/api/youpi/observers/sms', '')}/downloads/shriram-youpi-observer.apk`}
+                    download="shriram-youpi-observer.apk"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', borderRadius: 9, border: '1.5px solid #16a34a', background: '#f0fdf4', color: '#15803d', fontWeight: 700, fontSize: 12.5, textDecoration: 'none' }}>
+                    <Smartphone size={14} /> Download Android APK
+                  </a>
+                </div>
+                {pairingQr?.payload && (
+                  <div style={{ marginTop: 8, padding: 10, borderRadius: 9, background: '#f9fafb', border: '1px solid #e5e7eb' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: '#374151', textTransform: 'uppercase' }}>Pairing JSON (Paste into SR YouPI Observer App)</span>
+                      <button type="button" onClick={() => copy(pairingQr.payload, 'Pairing JSON')} style={{ background: 'none', border: 'none', color: '#6366f1', cursor: 'pointer', fontWeight: 700, fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <Copy size={12} /> Copy JSON
+                      </button>
+                    </div>
+                    <code style={{ fontSize: 10.5, color: '#4b5563', wordBreak: 'break-all' }}>{pairingQr.payload}</code>
+                  </div>
+                )}
               </div>
               {pairingQr?.qrSvg && (
                 <div style={{ textAlign: 'center', padding: 10, border: '1px solid #e5e7eb', borderRadius: 12, background: '#fff' }}>

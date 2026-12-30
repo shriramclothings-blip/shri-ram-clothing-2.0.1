@@ -283,13 +283,20 @@ const getSettings = async (req, res) => {
   try {
     const businessId = getScopedBusinessId(req);
 
+    // Always resolve in priority order: tenant business_id -> default business_id=1 -> global NULL
+    // Prevents logged-out/public checkout requests on Render/Vercel from missing admin-saved settings!
     if (businessId) {
-      // Tenant-scoped: merge global defaults (business_id IS NULL) with tenant overrides
       const result = await pool.query(
         `SELECT DISTINCT ON (key) key, value
          FROM src_homepage_settings
-         WHERE business_id = $1 OR business_id IS NULL
-         ORDER BY key, business_id NULLS LAST`,
+         WHERE business_id = $1 OR business_id = 1 OR business_id IS NULL
+         ORDER BY key,
+           CASE
+             WHEN business_id = $1 THEN 0
+             WHEN business_id = 1 THEN 1
+             ELSE 2
+           END,
+           updated_at DESC NULLS LAST`,
         [businessId]
       );
       const settings = {};
@@ -297,9 +304,14 @@ const getSettings = async (req, res) => {
       return res.json(settings);
     }
 
-    // No tenant context — return global defaults only
+    // No tenant context — check default business_id = 1 first, then global NULL fallback
     const result = await pool.query(
-      `SELECT key, value FROM src_homepage_settings WHERE business_id IS NULL`
+      `SELECT DISTINCT ON (key) key, value
+       FROM src_homepage_settings
+       WHERE business_id = 1 OR business_id IS NULL
+       ORDER BY key,
+         CASE WHEN business_id = 1 THEN 0 ELSE 1 END,
+         updated_at DESC NULLS LAST`
     );
     const settings = {};
     result.rows.forEach(r => { settings[r.key] = r.value; });
@@ -308,16 +320,12 @@ const getSettings = async (req, res) => {
 };
 
 const updateSettings = async (req, res) => {
-  const settings = req.body; // { key: value, ... }
-  const businessId = getScopedBusinessId(req);
-
-  // Guard: admins must have a business context to write settings
-  if (req.user && !businessId) {
-    return res.status(400).json({ message: 'Business context required to save settings' });
-  }
+  const settings = req.body || {}; // { key: value, ... }
+  const businessId = getScopedBusinessId(req) || 1;
 
   try {
-    for (const [key, value] of Object.entries(settings)) {
+    for (const [key, rawValue] of Object.entries(settings)) {
+      const value = rawValue === null || rawValue === undefined ? '' : String(rawValue);
       await pool.query(
         `INSERT INTO src_homepage_settings (business_id, key, value, updated_at)
          VALUES ($1, $2, $3, NOW())
@@ -325,7 +333,7 @@ const updateSettings = async (req, res) => {
         [businessId, key, value]
       );
     }
-    res.json({ message: 'Settings saved' });
+    res.json({ message: 'Settings saved', business_id: businessId });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
