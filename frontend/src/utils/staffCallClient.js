@@ -43,11 +43,28 @@ export class StaffCallVoiceSession {
     if (this.pc) return this.pc;
     const pc = new RTCPeerConnection({ iceServers: DEFAULT_ICE_SERVERS });
     this.pc = pc;
-    try {
-      this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      this.localStream.getTracks().forEach((t) => pc.addTrack(t, this.localStream));
-    } catch {
-      this.onError('Microphone access unavailable — staff can still see your bag and assist in person.');
+    if (this.role === 'customer') {
+      try {
+        this.localStream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        });
+        this.localStream.getTracks().forEach((t) => pc.addTrack(t, this.localStream));
+      } catch {
+        try {
+          this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          this.localStream.getTracks().forEach((t) => pc.addTrack(t, this.localStream));
+        } catch {
+          this.onError('Microphone access unavailable — staff can still see your bag.');
+        }
+      }
+    } else {
+      try {
+        this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        this.localStream.getTracks().forEach((t) => pc.addTrack(t, this.localStream));
+      } catch {
+        this.onError('Microphone access unavailable.');
+      }
     }
     pc.ontrack = (ev) => {
       const [stream] = ev.streams || [];
@@ -100,7 +117,7 @@ export class StaffCallVoiceSession {
       this.onCallUpdate(acceptedCall);
       this.onStatus('connecting');
       const pc = await this._createPeerConnection();
-      const offer = await pc.createOffer({ offerToReceiveAudio: true });
+      const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
       await pc.setLocalDescription(offer);
       sock.emit('sc:webrtc_offer', { callId: call.id, sdp: offer, from: 'customer' });
     });
@@ -210,4 +227,123 @@ export class StaffCallVoiceSession {
     this.pendingIce = [];
     this.callId = null;
   }
+}
+
+export function attachKioskCameraResponder(counterKey = 'main-counter') {
+  const sock = io(`${getSocketOrigin()}/staff-calls`, {
+    transports: ['websocket', 'polling'],
+    reconnection: true,
+  });
+  const activePeers = new Map();
+
+  sock.on('connect', () => {
+    sock.emit('sc:join_customer', { counterKey });
+  });
+
+  sock.on('sc:cam_request', async ({ streamId } = {}) => {
+    if (!streamId || activePeers.has(streamId)) return;
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      });
+    } catch {
+      return;
+    }
+    const pc = new RTCPeerConnection({ iceServers: DEFAULT_ICE_SERVERS });
+    activePeers.set(streamId, { pc, stream });
+    stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        sock.emit('sc:cam_ice', {
+          streamId,
+          candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate,
+          from: 'customer',
+        });
+      }
+    };
+    const offer = await pc.createOffer({ offerToReceiveAudio: false, offerToReceiveVideo: false });
+    await pc.setLocalDescription(offer);
+    sock.emit('sc:cam_offer', { streamId, sdp: offer });
+  });
+
+  sock.on('sc:cam_answer', async ({ streamId, sdp } = {}) => {
+    const entry = activePeers.get(streamId);
+    if (!entry || !sdp) return;
+    await entry.pc.setRemoteDescription(new RTCSessionDescription(sdp)).catch(() => {});
+  });
+
+  sock.on('sc:cam_ice', async ({ streamId, candidate, from } = {}) => {
+    const entry = activePeers.get(streamId);
+    if (!entry || !candidate || from === 'customer') return;
+    await entry.pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+  });
+
+  const stopStream = (streamId) => {
+    const entry = activePeers.get(streamId);
+    if (!entry) return;
+    try { entry.stream?.getTracks().forEach((t) => t.stop()); } catch {}
+    try { entry.pc?.close(); } catch {}
+    activePeers.delete(streamId);
+  };
+
+  sock.on('sc:cam_stop', ({ streamId } = {}) => stopStream(streamId));
+
+  return () => {
+    for (const id of Array.from(activePeers.keys())) stopStream(id);
+    try { sock.disconnect(); } catch {}
+  };
+}
+
+export function startAdminCameraViewer({ token, counterKey, onRemoteStream, onStatus }) {
+  const streamId = `cam_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const sock = io(`${getSocketOrigin()}/staff-calls`, {
+    transports: ['websocket', 'polling'],
+  });
+  let pc = null;
+  onStatus?.('connecting');
+
+  sock.on('connect', () => {
+    sock.emit('sc:join_staff', { token });
+    setTimeout(() => {
+      sock.emit('sc:cam_request', { counterKey, streamId });
+    }, 300);
+  });
+
+  sock.on('sc:cam_offer', async ({ streamId: sid, sdp } = {}) => {
+    if (sid !== streamId || !sdp) return;
+    pc = new RTCPeerConnection({ iceServers: DEFAULT_ICE_SERVERS });
+    pc.ontrack = (ev) => {
+      const [stream] = ev.streams || [];
+      if (stream) {
+        onRemoteStream?.(stream);
+        onStatus?.('live');
+      }
+    };
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        sock.emit('sc:cam_ice', {
+          streamId,
+          candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate,
+          from: 'staff',
+        });
+      }
+    };
+    await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    sock.emit('sc:cam_answer', { streamId, sdp: answer });
+  });
+
+  sock.on('sc:cam_ice', async ({ streamId: sid, candidate, from } = {}) => {
+    if (sid !== streamId || !candidate || from === 'staff' || !pc) return;
+    await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+  });
+
+  return () => {
+    try { sock.emit('sc:cam_stop', { streamId }); } catch {}
+    try { pc?.close(); } catch {}
+    try { sock.disconnect(); } catch {}
+  };
 }

@@ -21,6 +21,17 @@ class StaffCallService {
   static final ValueNotifier<bool> muted = ValueNotifier(false);
   static final ValueNotifier<bool> speakerOn = ValueNotifier(true);
   static final ValueNotifier<bool> connectedToServer = ValueNotifier(false);
+  static final ValueNotifier<bool> hasRemoteVideo = ValueNotifier(false);
+  static RTCVideoRenderer? remoteVideoRenderer;
+  static bool _rendererReady = false;
+
+  static Future<void> _ensureRenderer() async {
+    if (_rendererReady && remoteVideoRenderer != null) return;
+    final r = RTCVideoRenderer();
+    await r.initialize();
+    remoteVideoRenderer = r;
+    _rendererReady = true;
+  }
 
   static VoidCallback? onOpenIncomingScreen;
 
@@ -170,7 +181,15 @@ class StaffCallService {
     if (_pc != null) return _pc!;
     final pc = await createPeerConnection({'iceServers': _iceServers});
     _pc = pc;
+    await _ensureRenderer();
+    pc.onTrack = (RTCTrackEvent event) {
+      if (event.track.kind == 'video' && event.streams.isNotEmpty) {
+        remoteVideoRenderer?.srcObject = event.streams.first;
+        hasRemoteVideo.value = true;
+      }
+    };
     try {
+      // Staff side is strictly audio-only (customer never sees staff video).
       _localStream = await navigator.mediaDevices.getUserMedia({'audio': true, 'video': false});
       for (final track in _localStream!.getTracks()) {
         await pc.addTrack(track, _localStream!);
@@ -292,5 +311,11 @@ class StaffCallService {
     _localStream = null;
     _pc = null;
     _pendingIce.clear();
+    hasRemoteVideo.value = false;
+    if (_rendererReady && remoteVideoRenderer != null) {
+      try {
+        remoteVideoRenderer!.srcObject = null;
+      } catch (_) {}
+    }
   }
 }

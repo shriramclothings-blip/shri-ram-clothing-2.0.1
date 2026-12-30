@@ -582,6 +582,35 @@ function attachSocketNamespace(io) {
       socket.to(`call:${data.callId}`).emit('sc:webrtc_ice', data);
     });
 
+    // 3b. Internal one-way counter camera stream (kiosk webcam -> authorized staff/admin only)
+    socket.on('sc:cam_request', (data = {}) => {
+      if (!socket.staffUser || !data.counterKey || !data.streamId) return;
+      const room = `counter:${normalizeCounterKey(data.counterKey)}`;
+      socket.join(`cam:${data.streamId}`);
+      ns.to(room).emit('sc:cam_request', {
+        streamId: data.streamId,
+        counterKey: normalizeCounterKey(data.counterKey),
+        requestedBy: socket.staffUser.name || 'Staff',
+      });
+    });
+    socket.on('sc:cam_offer', (data = {}) => {
+      if (!data.streamId || !data.sdp) return;
+      socket.join(`cam:${data.streamId}`);
+      socket.to(`cam:${data.streamId}`).emit('sc:cam_offer', data);
+    });
+    socket.on('sc:cam_answer', (data = {}) => {
+      if (!data.streamId || !data.sdp) return;
+      socket.to(`cam:${data.streamId}`).emit('sc:cam_answer', data);
+    });
+    socket.on('sc:cam_ice', (data = {}) => {
+      if (!data.streamId || !data.candidate) return;
+      socket.to(`cam:${data.streamId}`).emit('sc:cam_ice', data);
+    });
+    socket.on('sc:cam_stop', (data = {}) => {
+      if (!data.streamId) return;
+      socket.to(`cam:${data.streamId}`).emit('sc:cam_stop', data);
+    });
+
     // 4. Live Cart & Customer Activity Streaming from Display -> Employee Phone
     socket.on('sc:live_cart', async (data = {}) => {
       if (!data.callId) return;

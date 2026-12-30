@@ -292,3 +292,12 @@ table.pos-table tbody tr:hover {
   border-color: #111317;
   box-shadow: 0 8px 20px rgba(17, 19, 23, 0.08);
 }
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}

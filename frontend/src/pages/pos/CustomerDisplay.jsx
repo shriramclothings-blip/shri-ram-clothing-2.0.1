@@ -35,7 +35,7 @@ import {
   sendCfdCustomerAction,
   playCfdChime,
 } from '../../utils/cfdBridge';
-import { StaffCallVoiceSession } from '../../utils/staffCallClient';
+import { StaffCallVoiceSession, attachKioskCameraResponder } from '../../utils/staffCallClient';
 import api from '../../utils/api';
 
 const GOLD = '#c9a96e';
@@ -100,6 +100,11 @@ export default function CustomerDisplay() {
 
     const unsub = subscribeCfdState((next) => {
       setState(next);
+      if (next?.forceRefreshAt && next.forceRefreshAt !== window.__srcLastCfdReload) {
+        window.__srcLastCfdReload = next.forceRefreshAt;
+        window.location.reload();
+        return;
+      }
       if (next?.youpiSession?.timeRemainingSeconds != null) {
         setQrCountdown(Number(next.youpiSession.timeRemainingSeconds || 0));
       }
@@ -265,6 +270,12 @@ export default function CustomerDisplay() {
     setShowUtrPad(false);
     setUtrInput('');
   };
+
+  const counterKeyForCam = state?.counterKey || state?.branding?.counterKey || 'main-counter';
+  useEffect(() => {
+    const detach = attachKioskCameraResponder(counterKeyForCam);
+    return () => { detach?.(); };
+  }, [counterKeyForCam]);
 
   const handleCallStaff = async () => {
     playCfdChime('alert');

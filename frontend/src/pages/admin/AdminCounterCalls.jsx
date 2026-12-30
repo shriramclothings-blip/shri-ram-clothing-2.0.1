@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Phone, PhoneIncoming, Users, Plus, Trash2, Save, RefreshCw,
-  Clock, CheckCircle2, XCircle, Loader2, ShieldCheck, Store,
+  Phone, PhoneIncoming, Plus, Trash2, Save, RefreshCw,
+  Clock, Loader2, Store, Video, X,
 } from 'lucide-react';
 import api from '../../utils/api';
+import { startAdminCameraViewer } from '../../utils/staffCallClient';
 import toast from 'react-hot-toast';
 
 const inp = {
@@ -22,6 +23,36 @@ export default function AdminCounterCalls() {
   const [savingKey, setSavingKey] = useState('');
   const [newCounterKey, setNewCounterKey] = useState('');
   const [newCounterLabel, setNewCounterLabel] = useState('');
+  const [liveCamTarget, setLiveCamTarget] = useState(null);
+  const [liveCamStatus, setLiveCamStatus] = useState('connecting');
+  const liveVideoRef = useRef(null);
+  const stopCamRef = useRef(null);
+
+  const openLiveCam = (counterKey, label) => {
+    stopCamRef.current?.();
+    setLiveCamTarget({ counterKey, label });
+    setLiveCamStatus('connecting');
+    const token = localStorage.getItem('token') || localStorage.getItem('src_token') || '';
+    stopCamRef.current = startAdminCameraViewer({
+      token,
+      counterKey,
+      onStatus: (st) => setLiveCamStatus(st),
+      onRemoteStream: (stream) => {
+        if (liveVideoRef.current) {
+          liveVideoRef.current.srcObject = stream;
+          liveVideoRef.current.play?.().catch(() => {});
+        }
+      },
+    });
+  };
+
+  const closeLiveCam = () => {
+    stopCamRef.current?.();
+    stopCamRef.current = null;
+    setLiveCamTarget(null);
+  };
+
+  useEffect(() => () => { stopCamRef.current?.(); }, []);
 
   const loadAll = useCallback(async () => {
     try {
@@ -176,10 +207,16 @@ export default function AdminCounterCalls() {
                 <strong>{c.counterLabel}</strong> — {c.customerName} · <span style={{ color: '#c9a96e' }}>₹{Number(c.cartTotal || 0).toLocaleString('en-IN')} ({c.itemCount} items)</span>
                 <div style={{ fontSize: 11.5, color: '#9ca3af' }}>Status: {c.status.toUpperCase()}{c.pickedBy ? ` · Picked by ${c.pickedBy.name} (${c.pickedBy.employeeCode})` : ''}</div>
               </div>
-              <button onClick={async () => { await api.post(`/staff-calls/${c.id}/end`, { reason: 'admin_closed' }); loadAll(); }}
-                style={{ padding: '6px 12px', borderRadius: 7, border: 'none', background: '#dc2626', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
-                End Call
-              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button onClick={() => openLiveCam(c.counterKey, c.counterLabel)}
+                  style={{ padding: '6px 12px', borderRadius: 7, border: '1px solid #c9a96e', background: 'rgba(201,169,110,0.16)', color: '#c9a96e', fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Video size={13} /> Live Cam
+                </button>
+                <button onClick={async () => { await api.post(`/staff-calls/${c.id}/end`, { reason: 'admin_closed' }); loadAll(); }}
+                  style={{ padding: '6px 12px', borderRadius: 7, border: 'none', background: '#dc2626', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                  End Call
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -209,6 +246,9 @@ export default function AdminCounterCalls() {
                 <code style={{ marginLeft: 8, fontSize: 11, background: '#f3f4f6', padding: '2px 7px', borderRadius: 5, color: '#4b5563' }}>{c.counter_key}</code>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
+                <button onClick={() => openLiveCam(c.counter_key, c.counter_label)} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #374151', background: '#111827', color: '#f9fafb', fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Video size={13} color="#c9a96e" /> Live Cam
+                </button>
                 <button onClick={() => triggerTestCall(c)} style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid #c9a96e', background: '#fff', color: '#1a1a18', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
                   <Phone size={13} style={{ display: 'inline', marginRight: 4 }} /> Test Call
                 </button>
@@ -299,6 +339,29 @@ export default function AdminCounterCalls() {
           </table>
         </div>
       </div>
+      {liveCamTarget && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'rgba(0,0,0,0.82)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div style={{ width: '100%', maxWidth: 680, background: '#141411', border: '2px solid #c9a96e', borderRadius: 18, overflow: 'hidden', color: '#faf9f6' }}>
+            <div style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(201,169,110,0.3)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ width: 9, height: 9, borderRadius: 99, background: liveCamStatus === 'live' ? '#22c55e' : '#eab308', display: 'inline-block' }} />
+                <strong style={{ fontSize: 14 }}>{liveCamTarget.label} — Internal One-Way Live Cam</strong>
+                <span style={{ fontSize: 11, color: '#9ca3af' }}>({liveCamStatus === 'live' ? 'LIVE' : 'Connecting to counter webcam...'})</span>
+              </div>
+              <button onClick={closeLiveCam} style={{ border: 'none', background: 'rgba(255,255,255,0.1)', color: '#fff', borderRadius: 8, padding: 6, cursor: 'pointer' }}><X size={16} /></button>
+            </div>
+            <div style={{ position: 'relative', aspectRatio: '16 / 9', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <video ref={liveVideoRef} autoPlay playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              {liveCamStatus !== 'live' && (
+                <div style={{ position: 'absolute', color: '#a69f92', fontSize: 13, textAlign: 'center', padding: 16 }}>
+                  Waiting for Customer Display webcam stream...<br />
+                  <span style={{ fontSize: 11, opacity: 0.7 }}>Make sure the counter display is open and camera permission is allowed.</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

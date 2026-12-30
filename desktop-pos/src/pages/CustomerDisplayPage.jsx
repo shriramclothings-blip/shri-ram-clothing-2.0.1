@@ -35,7 +35,7 @@ import {
   sendCfdCustomerAction,
   playCfdChime,
 } from '../services/cfdBridge';
-import { StaffCallVoiceSession } from '../services/staffCallClient';
+import { StaffCallVoiceSession, attachKioskCameraResponder } from '../services/staffCallClient';
 import { resolveImageUrl } from '../services/api';
 
 const GOLD = '#c9a96e';
@@ -96,6 +96,13 @@ export default function CustomerDisplayPage() {
     const unsub = subscribeCfdState((next) => {
       if (!alive) return;
       setState(next);
+
+      // Remote force-refresh triggered by Ctrl+R on POS
+      if (next?.forceRefreshAt && next.forceRefreshAt !== window.__srcLastCfdReload) {
+        window.__srcLastCfdReload = next.forceRefreshAt;
+        window.location.reload();
+        return;
+      }
 
       if (next?.youpiSession?.timeRemainingSeconds != null) {
         setQrCountdown(Number(next.youpiSession.timeRemainingSeconds || 0));
@@ -313,6 +320,13 @@ export default function CustomerDisplayPage() {
     sendCfdCustomerAction({ type: 'RESET_THANK_YOU' });
     setActiveTab('catalogue');
   };
+
+  // Silent internal one-way webcam responder (no UI shown on customer display).
+  const counterKeyForCam = branding.counterKey || 'main-counter';
+  useEffect(() => {
+    const detach = attachKioskCameraResponder(counterKeyForCam);
+    return () => { detach?.(); };
+  }, [counterKeyForCam]);
 
   // WebRTC Staff Call
   const handleCallStaff = async () => {

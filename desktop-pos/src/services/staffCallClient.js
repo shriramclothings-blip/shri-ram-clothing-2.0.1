@@ -45,11 +45,30 @@ export class StaffCallVoiceSession {
     const pc = new RTCPeerConnection({ iceServers: DEFAULT_ICE_SERVERS });
     this.pc = pc;
 
-    try {
-      this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      this.localStream.getTracks().forEach((t) => pc.addTrack(t, this.localStream));
-    } catch (err) {
-      this.onError('Microphone access denied — voice disabled (staff can still see your bag & assist in person).');
+    if (this.role === 'customer') {
+      // One-way kiosk media: capture mic + optional webcam (never receives staff video).
+      try {
+        this.localStream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        });
+        this.localStream.getTracks().forEach((t) => pc.addTrack(t, this.localStream));
+      } catch {
+        try {
+          this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          this.localStream.getTracks().forEach((t) => pc.addTrack(t, this.localStream));
+        } catch {
+          this.onError('Microphone access unavailable — staff can still see your bag.');
+        }
+      }
+    } else {
+      // Staff side: audio only (never sends staff camera back to customer display).
+      try {
+        this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        this.localStream.getTracks().forEach((t) => pc.addTrack(t, this.localStream));
+      } catch {
+        this.onError('Microphone access denied — voice disabled.');
+      }
     }
 
     pc.ontrack = (ev) => {
@@ -110,7 +129,7 @@ export class StaffCallVoiceSession {
       this.onStatus('connecting');
       try {
         const pc = await this._createPeerConnection();
-        const offer = await pc.createOffer({ offerToReceiveAudio: true });
+        const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
         await pc.setLocalDescription(offer);
         sock.emit('sc:webrtc_offer', { callId: call.id, sdp: offer, from: 'customer' });
       } catch (err) {
@@ -245,4 +264,76 @@ export class StaffCallVoiceSession {
     this.pendingIce = [];
     this.callId = null;
   }
+}
+
+/**
+ * Silent internal counter-camera responder mounted on the Customer Display.
+ * Streams one-way webcam video ONLY when an authenticated staff/admin requests `sc:cam_request`.
+ * Displays zero UI on the customer screen and never accepts remote video/audio back.
+ */
+export function attachKioskCameraResponder(counterKey = 'main-counter') {
+  const sock = io(`${getSocketOrigin()}/staff-calls`, {
+    transports: ['websocket', 'polling'],
+    reconnection: true,
+  });
+  const activePeers = new Map();
+
+  sock.on('connect', () => {
+    sock.emit('sc:join_customer', { counterKey });
+  });
+
+  sock.on('sc:cam_request', async ({ streamId } = {}) => {
+    if (!streamId || activePeers.has(streamId)) return;
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      });
+    } catch {
+      return;
+    }
+    const pc = new RTCPeerConnection({ iceServers: DEFAULT_ICE_SERVERS });
+    activePeers.set(streamId, { pc, stream });
+    stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        sock.emit('sc:cam_ice', {
+          streamId,
+          candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate,
+          from: 'customer',
+        });
+      }
+    };
+    const offer = await pc.createOffer({ offerToReceiveAudio: false, offerToReceiveVideo: false });
+    await pc.setLocalDescription(offer);
+    sock.emit('sc:cam_offer', { streamId, sdp: offer });
+  });
+
+  sock.on('sc:cam_answer', async ({ streamId, sdp } = {}) => {
+    const entry = activePeers.get(streamId);
+    if (!entry || !sdp) return;
+    await entry.pc.setRemoteDescription(new RTCSessionDescription(sdp)).catch(() => {});
+  });
+
+  sock.on('sc:cam_ice', async ({ streamId, candidate, from } = {}) => {
+    const entry = activePeers.get(streamId);
+    if (!entry || !candidate || from === 'customer') return;
+    await entry.pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+  });
+
+  const stopStream = (streamId) => {
+    const entry = activePeers.get(streamId);
+    if (!entry) return;
+    try { entry.stream?.getTracks().forEach((t) => t.stop()); } catch {}
+    try { entry.pc?.close(); } catch {}
+    activePeers.delete(streamId);
+  };
+
+  sock.on('sc:cam_stop', ({ streamId } = {}) => stopStream(streamId));
+
+  return () => {
+    for (const id of Array.from(activePeers.keys())) stopStream(id);
+    try { sock.disconnect(); } catch {}
+  };
 }

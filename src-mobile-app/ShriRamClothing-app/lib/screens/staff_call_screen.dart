@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../services/staff_call_service.dart';
 import '../theme/brand_theme.dart';
 
@@ -117,6 +118,57 @@ class _StaffCallScreenState extends State<StaffCallScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
+                      // Internal One-Way Live Customer Camera View (never sent back to customer)
+                      ValueListenableBuilder<bool>(
+                        valueListenable: StaffCallService.hasRemoteVideo,
+                        builder: (_, hasVid, __) {
+                          if (!hasVid || StaffCallService.remoteVideoRenderer == null) {
+                            return const SizedBox.shrink();
+                          }
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 14),
+                            height: 220,
+                            clipBehavior: Clip.antiAlias,
+                            decoration: BoxDecoration(
+                              color: Colors.black,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: BrandTheme.gold.withValues(alpha: 0.7), width: 1.5),
+                            ),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                RTCVideoView(
+                                  StaffCallService.remoteVideoRenderer!,
+                                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                                ),
+                                Positioned(
+                                  top: 10,
+                                  left: 10,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.72),
+                                      borderRadius: BorderRadius.circular(99),
+                                      border: Border.all(color: Colors.redAccent.withValues(alpha: 0.7)),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.circle, size: 8, color: Colors.redAccent),
+                                        SizedBox(width: 5),
+                                        Text(
+                                          'LIVE COUNTER CAM',
+                                          style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.9),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
                       const Text(
                         'LIVE CUSTOMER BAG',
                         style: TextStyle(color: BrandTheme.gold, fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.5),

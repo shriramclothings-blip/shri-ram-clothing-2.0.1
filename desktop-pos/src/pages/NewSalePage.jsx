@@ -373,6 +373,7 @@ export default function NewSalePage({
   const [waSendMode, setWaSendMode] = useState(deviceInfo?.wa_mode || 'auto_fallback');
   const [waFallbackUrl, setWaFallbackUrl] = useState('');
   const [waStatusNote, setWaStatusNote] = useState('');
+  const custSearchInputRef = useRef(null);
   const barcodeInputRef = useRef(null);
   const [manualBarcode, setManualBarcode] = useState('');
 
@@ -561,7 +562,7 @@ export default function NewSalePage({
     return unsub;
   }, [cart, totals, customer, paymentMethod, splitPayments, products, cfdTouchEnabled, cfdForcedMode, cfdPromoMessage, cfdSoundEnabled, youpiModal.open, youpiModal.session, youpiCountdown, cfdStandQr, cfdCompletedSale, empPrivilegeCalc, billingCounterMeta]);
 
-  // Keyboard-wedge barcode scanner listener + shortcuts
+  // Keyboard-wedge barcode scanner listener + unified billing shortcuts
   useEffect(() => {
     let buffer = '';
     let lastTime = 0;
@@ -575,22 +576,60 @@ export default function NewSalePage({
         barcodeInputRef.current?.focus();
         return;
       }
+      if (e.key === 'F3') {
+        e.preventDefault();
+        custSearchInputRef.current?.focus();
+        return;
+      }
       if (e.key === 'F4') {
         e.preventDefault();
         handleHoldBill();
         return;
       }
+      if (e.key === 'F7') {
+        e.preventDefault();
+        setPaymentMethod('cash');
+        return;
+      }
       if (e.key === 'F8') {
+        e.preventDefault();
+        setPaymentMethod('upi');
+        if (cart.length && totals.netPayable > 0) openDesktopYoupiQr(totals.netPayable);
+        return;
+      }
+      if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         openHoldsDrawer();
         return;
       }
+      if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        setCfdDockOpen((o) => !o);
+        return;
+      }
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        setCart([]);
+        setInvoiceDiscount(0);
+        notify('info', 'Cart cleared');
+        return;
+      }
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'u') {
+        e.preventDefault();
+        confirmDesktopYoupi();
+        return;
+      }
+      if (e.altKey && e.key === '1') { e.preventDefault(); setPaymentMethod('cash'); return; }
+      if (e.altKey && e.key === '2') { e.preventDefault(); setPaymentMethod('upi'); return; }
+      if (e.altKey && e.key === '3') { e.preventDefault(); setPaymentMethod('card'); return; }
+      if (e.altKey && e.key === '4') { e.preventDefault(); setPaymentMethod('bank_transfer'); return; }
+      if (e.altKey && e.key === '5') { e.preventDefault(); setPaymentMethod('split'); return; }
       if (e.key === 'F9' || (e.ctrlKey && e.key === 'Enter')) {
         e.preventDefault();
         handleCompleteSale();
         return;
       }
-      if (e.key === 'F10') {
+      if (e.key === 'F10' || (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'p')) {
         e.preventDefault();
         handlePrintLastOrCurrent();
         return;
@@ -601,6 +640,7 @@ export default function NewSalePage({
         setCustHistoryModal(null);
         setShowHoldsModal(false);
         setDeliveryModalOpen(false);
+        setCfdDockOpen(false);
         return;
       }
 
@@ -1287,47 +1327,61 @@ export default function NewSalePage({
   const cashChangeDue = Math.max(0, Number(cashReceived || 0) - totals.netPayable);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, height: '100%' }}>
-      {/* Top 5 Luxury KPI Cards matching v1.0.2 Reference UI */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12 }}>
-        <KpiCard
-          variant="dark"
-          chartType="wave"
-          icon={ShoppingCart}
-          value={formatINR(dashboardKpis?.today_total_sales || 0)}
-          label="Today's Sales"
-          trend="+Live"
-        />
-        <KpiCard
-          variant="light"
-          chartType="wave"
-          icon={ShoppingBag}
-          value={formatINR(dashboardKpis?.online_sales || 0)}
-          label="Online Sales"
-          trend="Web"
-        />
-        <KpiCard
-          variant="light"
-          chartType="wave"
-          icon={Store}
-          value={formatINR(dashboardKpis?.pos_sales || 0)}
-          label="In-Store Sales"
-          trend="POS"
-        />
-        <KpiCard
-          variant="dark"
-          chartType="bars"
-          icon={FileText}
-          value={dashboardKpis?.pos_transactions ?? 0}
-          label="POS Transactions"
-        />
-        <KpiCard
-          variant="light"
-          chartType="none"
-          icon={Package}
-          value={dashboardKpis?.total_products ?? products.length}
-          label="Total Products"
-        />
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%', minHeight: 0, overflow: 'hidden' }}>
+      {/* Clean Compact Billing Strip (full analytics live in dedicated Sales Dashboard F6) */}
+      <div
+        className="card"
+        style={{
+          padding: '7px 12px',
+          flexShrink: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          flexWrap: 'wrap',
+          background: 'linear-gradient(135deg, #131519 0%, #1d2028 100%)',
+          color: '#FFFFFF',
+          border: '1px solid rgba(228,187,113,0.28)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', fontSize: 12.5 }}>
+          <span style={{ fontWeight: 800, color: '#E4BB71', letterSpacing: '0.06em', textTransform: 'uppercase', fontSize: 11.5 }}>
+            Billing Counter
+          </span>
+          <span style={{ color: '#D1D5DB' }}>
+            Today: <strong style={{ color: '#FFFFFF' }}>{formatINR(dashboardKpis?.today_total_sales || 0)}</strong>
+          </span>
+          <span style={{ color: '#D1D5DB' }}>
+            Bills: <strong style={{ color: '#FFFFFF' }}>{dashboardKpis?.pos_transactions ?? 0}</strong>
+          </span>
+          <span style={{ color: '#D1D5DB' }}>
+            Cart: <strong style={{ color: '#E4BB71' }}>{cart.reduce((s, c) => s + Number(c.qty || 1), 0)} item(s)</strong>
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => onNavigate?.('sales_dashboard')}
+            style={{ height: 28, padding: '0 10px', borderRadius: 7, border: '1px solid rgba(228,187,113,0.4)', background: 'rgba(228,187,113,0.12)', color: '#E4BB71', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+          >
+            <ShoppingBag size={12} /> Dashboard (F6)
+          </button>
+          <button
+            type="button"
+            onClick={() => setCfdDockOpen((o) => !o)}
+            style={{ height: 28, padding: '0 10px', borderRadius: 7, border: `1px solid ${cfdStatus.open ? '#22c55e' : 'rgba(255,255,255,0.2)'}`, background: cfdStatus.open ? 'rgba(22,163,74,0.22)' : 'rgba(255,255,255,0.08)', color: cfdStatus.open ? '#86efac' : '#FFFFFF', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+          >
+            <Monitor size={12} /> {cfdStatus.open ? 'Display ON' : '2nd Display (Ctrl+D)'}
+          </button>
+          <button
+            type="button"
+            onClick={openHoldsDrawer}
+            style={{ height: 28, padding: '0 10px', borderRadius: 7, border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.07)', color: '#E5E7EB', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}
+          >
+            Held Bills (Ctrl+B)
+          </button>
+        </div>
       </div>
 
       {/* Middle Split Area: Catalog (Left ~58%) & Current Cart (Right ~42%) */}
@@ -1908,7 +1962,7 @@ export default function NewSalePage({
       </div>
 
       {/* BOTTOM ROW: Customer Details + Payment Method + 4 Luxury Action Tiles */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr 1.05fr', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 1fr) minmax(300px, 1.35fr) minmax(260px, 1fr)', gap: 10, flexShrink: 0, alignItems: 'stretch' }}>
         {/* Customer Box */}
         <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
@@ -1937,9 +1991,10 @@ export default function NewSalePage({
 
           <div style={{ position: 'relative' }}>
             <input
+              ref={custSearchInputRef}
               className="input"
               style={{ height: 30, fontSize: 12, borderRadius: 8 }}
-              placeholder="Search existing customer by phone, name, or email..."
+              placeholder="Search customer by phone/name (F3)..."
               value={custSearchQ}
               onChange={(e) => searchCustomersLive(e.target.value)}
             />
@@ -2273,7 +2328,7 @@ export default function NewSalePage({
             <Pause size={20} />
             <span style={{ fontSize: 12.5 }}>Hold Bill</span>
             <span style={{ fontSize: 10, opacity: 0.72, textDecoration: 'underline' }} onClick={(e) => { e.stopPropagation(); openHoldsDrawer(); }}>
-              Resume (F8)
+              Resume (Ctrl+B)
             </span>
           </button>
 

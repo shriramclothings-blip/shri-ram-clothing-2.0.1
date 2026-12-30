@@ -30,6 +30,9 @@ import {
   Minimize2,
   MessageCircle,
   Printer,
+  Keyboard,
+  TrendingUp,
+  X,
 } from 'lucide-react';
 import {
   api,
@@ -75,11 +78,47 @@ import {
   SynchronizationView,
   SettingsView,
 } from './pages/OperationsAndAdminViews';
+import {
+  getLastCfdState,
+  pushCfdState,
+} from './services/cfdBridge';
+import SalesDashboardView from './pages/SalesDashboardView';
 import WhatsAppPosView from './pages/WhatsAppPosView';
 
+const POS_SHORTCUTS = [
+  { group: 'System & Display', items: [
+    ['Ctrl + R', 'Refresh Entire App & All Customer Displays'],
+    ['F1', 'Open / Close This Shortcuts Guide'],
+    ['Ctrl + D', 'Toggle Customer Facing Display Dock'],
+    ['Esc', 'Close Active Modal / Overlay'],
+  ]},
+  { group: 'Navigation', items: [
+    ['F5', 'Open New Sale / Billing Screen'],
+    ['F6', 'Open Dedicated Sales Dashboard'],
+    ['F2', 'Focus Barcode / Product Search'],
+    ['F3', 'Focus Customer Search'],
+  ]},
+  { group: 'Billing & Cart', items: [
+    ['F4', 'Hold Current Bill'],
+    ['Ctrl + B', 'Resume Held Bills Drawer'],
+    ['Ctrl + Shift + C', 'Clear Current Cart'],
+    ['F9 / Ctrl + Enter', 'Complete Sale & Generate Bill'],
+    ['F10 / Ctrl + P', 'Print Last / Current Invoice'],
+  ]},
+  { group: 'Payments', items: [
+    ['F7 / Alt + 1', 'Select Cash Payment'],
+    ['F8 / Alt + 2', 'Open Live UPI QR (YouPI-PG)'],
+    ['Alt + 3', 'Select Card Payment'],
+    ['Alt + 4', 'Select Bank Transfer'],
+    ['Alt + 5', 'Select Split Payment'],
+    ['Ctrl + Shift + U', 'Manual UPI "Payment OK" Confirm'],
+  ]},
+];
+
 const NAV_ITEMS = [
-  { id: 'new_sale', label: 'New Sale', icon: ShoppingCart, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'employee'] },
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['all'] },
+  { id: 'new_sale', label: 'New Sale (F5)', icon: ShoppingCart, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'employee'] },
+  { id: 'sales_dashboard', label: 'Sales Dashboard (F6)', icon: TrendingUp, roles: ['all'] },
+  { id: 'dashboard', label: 'Business Overview', icon: LayoutDashboard, roles: ['all'] },
   { id: 'transactions', label: 'Transactions', icon: Receipt, roles: ['all'] },
   { id: 'orders', label: 'Orders', icon: ClipboardList, roles: ['all'] },
   { id: 'products', label: 'Products & Upload', icon: Shirt, roles: ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'inventory_manager'] },
@@ -124,6 +163,8 @@ export default function App() {
   const [updateBanner, setUpdateBanner] = useState(null);
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [isRefreshingAll, setIsRefreshingAll] = useState(false);
 
   const socketRef = useRef(null);
   const searchInputRef = useRef(null);
@@ -403,17 +444,52 @@ export default function App() {
     };
   }, [auth, appInfo, notify, refreshCentralData]);
 
-  // Global F1 search shortcut
+  const handleGlobalRefresh = useCallback(async () => {
+    setIsRefreshingAll(true);
+    try {
+      await refreshCentralData();
+      // Broadcast reload signal to ALL connected Customer Displays (HDMI/USB/Web tabs)
+      const prev = (await getLastCfdState().catch(() => null)) || {};
+      pushCfdState({ ...prev, forceRefreshAt: Date.now() });
+      notify('success', 'Refreshed POS & all connected Customer Displays!');
+    } catch {
+      notify('error', 'Refresh completed with offline cached data.');
+    } finally {
+      setTimeout(() => setIsRefreshingAll(false), 500);
+    }
+  }, [refreshCentralData, notify]);
+
+  // Global App Shortcuts (Ctrl+R full refresh, F1 shortcuts guide, F5/F6 nav, Esc close modal)
   useEffect(() => {
     const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        handleGlobalRefresh();
+        return;
+      }
       if (e.key === 'F1') {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        setShowShortcutsModal((o) => !o);
+        return;
+      }
+      if (e.key === 'F5') {
+        e.preventDefault();
+        setActiveNav('new_sale');
+        return;
+      }
+      if (e.key === 'F6') {
+        e.preventDefault();
+        setActiveNav('sales_dashboard');
+        return;
+      }
+      if (e.key === 'Escape') {
+        setShowShortcutsModal(false);
+        setShowNotifPanel(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [handleGlobalRefresh]);
 
   if (!booted) {
     return (
@@ -777,6 +853,28 @@ export default function App() {
             <button
               type="button"
               className="btn btn-outline"
+              style={{ padding: '6px 10px', borderRadius: 10, fontSize: 12, fontWeight: 700 }}
+              onClick={handleGlobalRefresh}
+              title="Refresh POS & All Customer Displays (Ctrl+R)"
+            >
+              <RefreshCw size={14} style={{ animation: isRefreshingAll ? 'spin 0.8s linear infinite' : 'none' }} />
+              <span style={{ whiteSpace: 'nowrap' }}>Refresh</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ padding: '6px 10px', borderRadius: 10, fontSize: 12, fontWeight: 700, borderColor: '#D9B061' }}
+              onClick={() => setShowShortcutsModal(true)}
+              title="View All Keyboard Shortcuts (F1)"
+            >
+              <Keyboard size={14} color="#B45309" />
+              <span style={{ whiteSpace: 'nowrap' }}>Shortcuts</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-outline"
               style={{ padding: 8, borderRadius: 10 }}
               onClick={handleToggleFullscreen}
               title="Toggle Fullscreen"
@@ -945,6 +1043,16 @@ export default function App() {
               notify={notify}
             />
           )}
+          {activeNav === 'sales_dashboard' && (
+            <SalesDashboardView
+              dashboardKpis={dashboardKpis}
+              products={products}
+              onNavigate={setActiveNav}
+              onOpenShortcuts={() => setShowShortcutsModal(true)}
+              onRefreshAll={handleGlobalRefresh}
+              notify={notify}
+            />
+          )}
           {activeNav === 'dashboard' && <DashboardView onNavigate={setActiveNav} notify={notify} />}
           {activeNav === 'transactions' && (
             <OrdersView channelDefault="POS" settings={settings} deviceInfo={deviceInfo} cashierName={auth.user?.name} notify={notify} />
@@ -1022,6 +1130,44 @@ export default function App() {
           </SafePageBoundary>
         </main>
       </div>
+
+      {/* KEYBOARD SHORTCUTS GUIDE MODAL (F1) */}
+      {showShortcutsModal && (
+        <div className="modal-backdrop" onClick={() => setShowShortcutsModal(false)}>
+          <div className="modal-panel" style={{ width: '100%', maxWidth: 680, padding: 22 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <div>
+                <h2 style={{ fontSize: 19, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Keyboard size={20} color="#B45309" /> POS Keyboard Shortcuts
+                </h2>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Press F1 anytime to open or close this guide</div>
+              </div>
+              <button type="button" className="btn btn-outline" style={{ padding: 6 }} onClick={() => setShowShortcutsModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 14 }}>
+              {POS_SHORTCUTS.map((sec) => (
+                <div key={sec.group} style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: 12, padding: 12 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#B45309', marginBottom: 8 }}>
+                    {sec.group}
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {sec.items.map(([keys, desc]) => (
+                      <div key={keys} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 12 }}>
+                        <span style={{ color: 'var(--text-secondary)' }}>{desc}</span>
+                        <kbd style={{ background: '#111317', color: '#E4BB71', padding: '2px 7px', borderRadius: 5, fontSize: 10.5, fontWeight: 700, whiteSpace: 'nowrap', fontFamily: 'monospace' }}>
+                          {keys}
+                        </kbd>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
