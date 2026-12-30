@@ -276,7 +276,11 @@ export default function Login() {
       toast.success(`Welcome back, ${res.data.user.name}.`);
       redirectAfterLogin(res.data.user);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Login failed. Please check your email and password.');
+      if (!err.response) {
+        toast.error('Cannot reach the server. Please check your connection and try again.');
+      } else {
+        toast.error(err.response?.data?.message || 'Login failed. Please check your email and password.');
+      }
     } finally { setLoading(false); }
   };
 
