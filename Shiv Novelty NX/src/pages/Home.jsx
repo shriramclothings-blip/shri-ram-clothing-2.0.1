@@ -380,16 +380,16 @@ export default function Home() {
         ) : (
           <div className="rounded-2xl border border-dashed border-[#D8D1E3] bg-[#FAF8FC] p-10 sm:p-14 text-center">
             <PackageOpen className="w-11 h-11 text-[#6B21A8] mx-auto mb-3 opacity-80" />
-            <h3 className="text-lg font-extrabold text-[#16131A]">Fresh Catalog Ready for Launch</h3>
+            <h3 className="text-lg font-extrabold text-[#16131A]">Fresh Collection Arriving Soon</h3>
             <p className="text-xs sm:text-sm text-[#6B6478] max-w-lg mx-auto mt-1.5">
-              Your {config.shortName} store is strictly isolated. Upload your first products with photos, SKU, HSN &amp; variants in the Business Admin Console to showcase them live here.
+              We are curating trending beauty essentials, imitation jewellery, hair accessories, and everyday picks for {config.shortName}. Explore our departments or check back shortly!
             </p>
             <div className="mt-6 flex items-center justify-center gap-3 flex-wrap">
-              <Link to="/admin" className="bg-[#2D0A4E] hover:bg-[#3E1268] text-white text-xs sm:text-sm font-bold px-6 py-3 rounded-full">
-                Open Admin Panel
-              </Link>
-              <Link to="/shop" className="border border-[#2D0A4E]/30 text-[#2D0A4E] hover:bg-[#F3EBF9] text-xs sm:text-sm font-bold px-6 py-3 rounded-full">
+              <Link to="/shop" className="bg-[#2D0A4E] hover:bg-[#3E1268] text-white text-xs sm:text-sm font-bold px-6 py-3 rounded-full">
                 Browse Categories
+              </Link>
+              <Link to="/deals" className="border border-[#2D0A4E]/30 text-[#2D0A4E] hover:bg-[#F3EBF9] text-xs sm:text-sm font-bold px-6 py-3 rounded-full">
+                Explore Special Deals
               </Link>
             </div>
           </div>

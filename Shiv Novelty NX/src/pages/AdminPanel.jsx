@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   LayoutDashboard, Package, Boxes, Layers, ShoppingBag, Users, Tag, Image as ImageIcon,
-  MessageSquare, Settings, Plus, Trash2, Edit3, ShieldAlert, Search, Menu, X, Eye,
+  MessageSquare, Settings, Plus, Trash2, Edit3, Search, Menu, X, Eye,
   Building2, Star, UploadCloud,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -28,7 +28,7 @@ const NAV = [
 ];
 
 export default function AdminPanel() {
-  const { user, isAdmin } = useAuth();
+  const { user, loading: authLoading, isAdmin } = useAuth();
   const { config, refreshCategories } = useTenant();
   const [tab, setTab] = useState('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -111,16 +111,23 @@ export default function AdminPanel() {
     if (isAdmin) loadData(tab);
   }, [tab, isAdmin, period, orderStatusFilter]);
 
+  if (authLoading) {
+    return (
+      <main className="min-h-[60vh] flex items-center justify-center">
+        <div className="snnx-spinner" />
+      </main>
+    );
+  }
+
+  // Never expose any admin access UI or references to non-admin users / guests
   if (!user || !isAdmin) {
     return (
-      <main className="snnx-container py-20 text-center max-w-md">
-        <ShieldAlert className="w-12 h-12 text-[#7A1442] mx-auto mb-3" />
-        <h1 className="text-2xl font-extrabold text-[#16131A]">Business Admin Access Required</h1>
-        <p className="text-xs text-[#6B6478] mt-2">
-          Sign in with an authorized <strong>{config.shortName}</strong> administrator account. Cross-tenant access is strictly blocked by the centralized backend.
-        </p>
-        <Link to="/login" className="mt-5 inline-block bg-[#2D0A4E] text-white text-xs font-bold px-6 py-3 rounded-full">
-          Sign In as Admin
+      <main className="snnx-container py-24 text-center">
+        <SeoHead title="Page Not Found" />
+        <h1 className="text-4xl font-extrabold text-[#16131A]">404</h1>
+        <p className="text-sm text-[#6B6478] mt-2">The page you are looking for does not exist or has been moved.</p>
+        <Link to="/" className="mt-6 inline-block bg-[#2D0A4E] hover:bg-[#3E1268] text-white text-xs font-bold px-6 py-3 rounded-full">
+          Back to Home
         </Link>
       </main>
     );

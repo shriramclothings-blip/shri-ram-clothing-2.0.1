@@ -42,9 +42,9 @@ function getPolicySections(type, config) {
           ],
         },
         {
-          heading: '2. Strict Multi-Tenant Data Isolation',
+          heading: '2. Dedicated Store Data Protection',
           body: [
-            `${brand} operates on dedicated, strictly isolated tenant storage powered by ${partner}. Your customer account, orders, addresses, wishlist, reviews, and AI chat history belong exclusively to ${brand} and are NEVER shared with unrelated storefronts or third-party brands.`,
+            `${brand} operates on dedicated, strictly protected store storage powered by ${partner}. Your customer account, orders, addresses, wishlist, reviews, and shopping assistant history belong exclusively to ${brand} and are NEVER shared with unrelated storefronts or third-party brands.`,
           ],
         },
         {
@@ -65,7 +65,7 @@ function getPolicySections(type, config) {
         {
           heading: '5. Security & Data Retention',
           body: [
-            'All traffic is encrypted using HTTPS/TLS. Passwords are stored using salted bcrypt hashing. Administrative access is restricted by role-based permissions and strict tenant boundaries.',
+            'All traffic is encrypted using HTTPS/TLS. Passwords are stored using salted bcrypt hashing. Internal system access is strictly restricted by role-based security controls.',
             'Order and invoice records are retained as required by applicable Indian accounting and commercial laws.',
           ],
         },
@@ -274,7 +274,7 @@ function getPolicySections(type, config) {
         {
           heading: '1. Essential Storage',
           body: [
-            'Authentication tokens and tenant keys stored securely in local storage so you remain logged in and isolated to this store.',
+            'Authentication tokens and session identifiers stored securely in browser storage so you remain logged in safely.',
             'Shopping cart and session preferences required for checkout to function properly.',
           ],
         },
@@ -341,7 +341,7 @@ function getPolicySections(type, config) {
           heading: '2. Technology Partner & Platform Operations',
           body: [
             `Technology Partner, Operations & Platform Managed by: ${partner}`,
-            `${partner} provides the centralized multi-tenant ecommerce software architecture, cloud infrastructure, security isolation, deployment operations, and technical maintenance powering this platform.`,
+            `${partner} provides the enterprise ecommerce software architecture, cloud infrastructure, security systems, deployment operations, and technical maintenance powering this platform.`,
           ],
         },
         {

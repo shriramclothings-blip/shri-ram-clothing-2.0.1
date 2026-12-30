@@ -48,7 +48,7 @@ export function Deals() {
         <div className="rounded-2xl border border-dashed border-[#D8D1E3] p-12 text-center">
           <Sparkles className="w-10 h-10 text-[#6B21A8] mx-auto mb-2" />
           <p className="text-sm font-bold text-[#16131A]">New Special Deals Dropping Soon!</p>
-          <p className="text-xs text-[#6B6478] mt-1">Check back soon or add discounted products &amp; combo packs from the Admin Panel.</p>
+          <p className="text-xs text-[#6B6478] mt-1">Check back soon for exciting offers, multipacks &amp; seasonal discounts!</p>
         </div>
       )}
     </main>
@@ -96,7 +96,7 @@ export function About() {
           </p>
           <h2 className="text-xl font-extrabold text-amber-200 mt-0.5">{TENANT_CONFIG.technologyPartner}</h2>
           <p className="text-xs text-white/75 mt-1 leading-relaxed">
-            Delivering enterprise multi-tenant cloud infrastructure, strict data isolation, payment &amp; logistics orchestration, AI commerce services, and reliable platform operations.
+            Delivering enterprise cloud infrastructure, secure payment &amp; logistics orchestration, AI shopping services, and reliable platform operations.
           </p>
         </div>
       </div>

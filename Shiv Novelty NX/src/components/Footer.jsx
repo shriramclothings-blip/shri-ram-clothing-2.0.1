@@ -143,7 +143,7 @@ export default function Footer() {
           <div className="text-xs text-white/55 text-center md:text-right">
             <p>© {new Date().getFullYear()} {config.shortName}. All rights reserved.</p>
             <p className="text-[10px] text-white/40 mt-0.5">
-              Enterprise Multi-Tenant Commerce Infrastructure · SSL Encrypted
+              Enterprise Commerce Platform · SSL Encrypted
             </p>
           </div>
         </div>
