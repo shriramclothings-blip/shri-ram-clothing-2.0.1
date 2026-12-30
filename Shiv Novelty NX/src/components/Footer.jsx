@@ -32,22 +32,6 @@ const GENERAL_OFFERS = [
   ['New Arrivals', '/shop?featured=true'],
 ];
 
-const MEN_COLLECTION_LINKS = [
-  ["Men's Collection", '/shop?gender=men'],
-  ['Men Shirts & Polos', '/shop?gender=men&category=shirts'],
-  ['Men T-Shirts', '/shop?gender=men&category=t-shirts'],
-  ['Jeans & Chinos', '/shop?gender=men&category=jeans'],
-  ['Men Kurta Sets & Ethnic', '/shop?gender=men&category=men-kurta-sets'],
-  ['Blazers & Jackets', '/shop?gender=men&category=blazers'],
-];
-
-const WOMEN_COLLECTION_LINKS = [
-  ["Women's Collection", '/shop?gender=women'],
-  ['Kurti & Kurta', '/shop?gender=women&category=kurtis'],
-  ['Anarkali & Salwar Suits', '/shop?gender=women&category=anarkali-suits'],
-  ['Dresses & Tops', '/shop?gender=women&category=dresses'],
-];
-
 const QUICK_LINKS = [
   ['Home', '/'],
   ['Shop All Products', '/shop'],

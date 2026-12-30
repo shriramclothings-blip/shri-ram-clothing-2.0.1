@@ -482,7 +482,7 @@ async function fetchProductsForSitemap() {
     FROM src_products p
     LEFT JOIN src_categories c ON c.id = p.category_id
     LEFT JOIN src_product_images pi ON pi.product_id = p.id
-    WHERE p.status = 'approved' AND p.deleted_at IS NULL
+    WHERE p.status = 'approved' AND p.deleted_at IS NULL AND p.business_id = 1
       AND ($1::text[] = '{}'::text[] OR (p.gender IS NULL OR LOWER(p.gender) != ALL($1)))
     GROUP BY p.id, p.title, p.description, p.gender, p.updated_at, p.created_at, c.name
     ORDER BY COALESCE(p.updated_at, p.created_at) DESC

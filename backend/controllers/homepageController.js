@@ -101,8 +101,8 @@ const updateBanner = async (req, res) => {
     if (req.body.remove_mobile === 'true')  { fields.push(`mobile_image=$${idx++}`);  values.push(null); }
     if (req.body.remove_video === 'true')   { fields.push(`video_url=$${idx++}`);     values.push(null); }
     if (!fields.length) return res.status(400).json({ message: 'Nothing to update' });
-    values.push(req.params.id);
-    const result = await pool.query(`UPDATE src_banners SET ${fields.join(',')} WHERE id=$${idx} RETURNING *`, values);
+    values.push(req.params.id, getEffectiveBusinessId(req));
+    const result = await pool.query(`UPDATE src_banners SET ${fields.join(',')} WHERE id=$${idx} AND business_id=$${idx + 1} RETURNING *`, values);
     if (!result.rows.length) return res.status(404).json({ message: 'Banner not found' });
     res.json(result.rows[0]);
   } catch (err) { res.status(500).json({ message: err.message }); }
@@ -154,6 +154,7 @@ const getActiveSections = async (req, res) => {
     }
 
     const rows = rawRows.filter(sec => {
+      if (catSettings.is_multi_category) return true;
       if (!catSettings.women_enabled && String(sec.type || '').startsWith('women_')) return false;
       if (!catSettings.men_enabled && (String(sec.type || '').startsWith('men_') || sec.type === 'trending_products' || sec.type === 'best_sellers')) return false;
       return true;
@@ -165,11 +166,12 @@ const getActiveSections = async (req, res) => {
 const createSection = async (req, res) => {
   const { type, title, subtitle, config, sort_order, is_active } = req.body;
   if (!type) return res.status(400).json({ message: 'Section type required' });
+  const businessId = getEffectiveBusinessId(req);
   try {
     const result = await pool.query(
-      `INSERT INTO src_homepage_sections (type, title, subtitle, config, sort_order, is_active)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-      [type, title || null, subtitle || null,
+      `INSERT INTO src_homepage_sections (business_id, type, title, subtitle, config, sort_order, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [businessId, type, title || null, subtitle || null,
        typeof config === 'string' ? config : JSON.stringify(config || {}),
        sort_order || 0, is_active !== false]
     );
@@ -179,6 +181,7 @@ const createSection = async (req, res) => {
 
 const updateSection = async (req, res) => {
   const { title, subtitle, config, sort_order, is_active } = req.body;
+  const businessId = getEffectiveBusinessId(req);
   try {
     const fields = [], values = [];
     let idx = 1;
@@ -188,24 +191,26 @@ const updateSection = async (req, res) => {
     if (sort_order !== undefined){ fields.push(`sort_order=$${idx++}`); values.push(sort_order); }
     if (is_active !== undefined) { fields.push(`is_active=$${idx++}`);  values.push(is_active); }
     if (!fields.length) return res.status(400).json({ message: 'Nothing to update' });
-    values.push(req.params.id);
-    const result = await pool.query(`UPDATE src_homepage_sections SET ${fields.join(',')} WHERE id=$${idx} RETURNING *`, values);
+    values.push(req.params.id, businessId);
+    const result = await pool.query(`UPDATE src_homepage_sections SET ${fields.join(',')} WHERE id=$${idx} AND business_id=$${idx + 1} RETURNING *`, values);
     res.json(result.rows[0]);
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
 const deleteSection = async (req, res) => {
   try {
-    await pool.query('DELETE FROM src_homepage_sections WHERE id=$1', [req.params.id]);
+    const businessId = getEffectiveBusinessId(req);
+    await pool.query('DELETE FROM src_homepage_sections WHERE id=$1 AND business_id=$2', [req.params.id, businessId]);
     res.json({ message: 'Section deleted' });
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
 const reorderSections = async (req, res) => {
   const { orders } = req.body;
+  const businessId = getEffectiveBusinessId(req);
   try {
     for (const item of orders) {
-      await pool.query('UPDATE src_homepage_sections SET sort_order=$1 WHERE id=$2', [item.sort_order, item.id]);
+      await pool.query('UPDATE src_homepage_sections SET sort_order=$1 WHERE id=$2 AND business_id=$3', [item.sort_order, item.id, businessId]);
     }
     res.json({ message: 'Reordered' });
   } catch (err) { res.status(500).json({ message: err.message }); }
@@ -215,27 +220,30 @@ const reorderSections = async (req, res) => {
 
 const getReels = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const result = await pool.query(`
       SELECT r.*, p.title as product_title,
         (SELECT image_url FROM src_product_images WHERE product_id=p.id AND is_primary=TRUE LIMIT 1) as product_image
       FROM src_reels r
       LEFT JOIN src_products p ON r.product_id = p.id
+      WHERE p.business_id = $1 OR (r.product_id IS NULL AND $1 = 1)
       ORDER BY r.sort_order ASC, r.created_at DESC
-    `);
+    `, [businessId]);
     res.json(result.rows);
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
 
 const getActiveReels = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const result = await pool.query(`
       SELECT r.*, p.title as product_title, p.price as product_price,
         (SELECT image_url FROM src_product_images WHERE product_id=p.id AND is_primary=TRUE LIMIT 1) as product_image
       FROM src_reels r
       LEFT JOIN src_products p ON r.product_id = p.id
-      WHERE r.is_active = TRUE
+      WHERE r.is_active = TRUE AND (p.business_id = $1 OR (r.product_id IS NULL AND $1 = 1))
       ORDER BY r.sort_order ASC
-    `);
+    `, [businessId]);
     res.json(result.rows);
   } catch (err) { res.status(500).json({ message: err.message }); }
 };
@@ -291,37 +299,14 @@ const getScopedBusinessId = (req) =>
 
 const getSettings = async (req, res) => {
   try {
-    const businessId = getScopedBusinessId(req);
-
-    // Always resolve in priority order: tenant business_id -> default business_id=1 -> global NULL
-    // Prevents logged-out/public checkout requests on Render/Vercel from missing admin-saved settings!
-    if (businessId) {
-      const result = await pool.query(
-        `SELECT DISTINCT ON (key) key, value
-         FROM src_homepage_settings
-         WHERE business_id = $1 OR business_id = 1 OR business_id IS NULL
-         ORDER BY key,
-           CASE
-             WHEN business_id = $1 THEN 0
-             WHEN business_id = 1 THEN 1
-             ELSE 2
-           END,
-           updated_at DESC NULLS LAST`,
-        [businessId]
-      );
-      const settings = {};
-      result.rows.forEach(r => { settings[r.key] = r.value; });
-      return res.json(settings);
-    }
-
-    // No tenant context — check default business_id = 1 first, then global NULL fallback
+    const businessId = getScopedBusinessId(req) || 1;
+    // STRICT tenant isolation: NEVER fall back to business_id = 1 for another tenant!
     const result = await pool.query(
       `SELECT DISTINCT ON (key) key, value
        FROM src_homepage_settings
-       WHERE business_id = 1 OR business_id IS NULL
-       ORDER BY key,
-         CASE WHEN business_id = 1 THEN 0 ELSE 1 END,
-         updated_at DESC NULLS LAST`
+       WHERE business_id = $1
+       ORDER BY key, updated_at DESC NULLS LAST`,
+      [businessId]
     );
     const settings = {};
     result.rows.forEach(r => { settings[r.key] = r.value; });
@@ -447,33 +432,74 @@ function normalizeCategorySettings(raw = {}, bodyOverrides = {}) {
   };
 }
 
-let _catSettingsCache = { data: null, businessId: undefined, fetchedAt: 0 };
+const _catSettingsCache = new Map();
 
 async function getResolvedCategorySettings(businessId = null) {
+  const effBizId = Number(businessId) || 1;
   const now = Date.now();
-  if (_catSettingsCache.data && _catSettingsCache.businessId === businessId && (now - _catSettingsCache.fetchedAt) < 10000) {
-    return _catSettingsCache.data;
+  const hit = _catSettingsCache.get(effBizId);
+  if (hit && (now - hit.fetchedAt) < 10000) {
+    return hit.data;
   }
   try {
-    let row;
-    if (businessId) {
-      const result = await pool.query(
-        `SELECT value FROM src_homepage_settings WHERE key='category_settings' AND (business_id=$1 OR business_id IS NULL) ORDER BY business_id NULLS LAST LIMIT 1`,
-        [businessId]
+    // Check if this tenant is a multi-category retail store (non-primary / non-clothing)
+    const bizRes = await pool.query(`SELECT tenant_key FROM src_businesses WHERE id = $1 LIMIT 1`, [effBizId]);
+    const tenantKey = bizRes.rows[0]?.tenant_key || 'shri_ram';
+    const isClothingStore = tenantKey === 'shri_ram' || effBizId === 1;
+
+    const result = await pool.query(
+      `SELECT value FROM src_homepage_settings WHERE key='category_settings' AND business_id=$1 LIMIT 1`,
+      [effBizId]
+    );
+    const row = result.rows[0];
+
+    let resolved;
+    if (!isClothingStore && !row) {
+      // Build dynamic non-clothing multi-category segments from this tenant's OWN categories!
+      const cats = await pool.query(
+        `SELECT id, name, slug, description, image_url FROM src_categories
+         WHERE business_id = $1 AND parent_id IS NULL AND COALESCE(is_active, TRUE) = TRUE
+         ORDER BY sort_order ASC, id ASC`,
+        [effBizId]
       );
-      row = result.rows[0];
+      resolved = {
+        is_multi_category: true,
+        men_enabled: false,
+        women_enabled: false,
+        segments: cats.rows.map((c, i) => ({
+          key: c.slug,
+          slug: c.slug,
+          label: c.name,
+          tagline: c.name,
+          description: c.description || '',
+          image_url: c.image_url || '/images/hero-beauty.jpg',
+          enabled: true,
+          is_core: false,
+          show_in_nav: true,
+          show_on_home: true,
+          sort_order: i + 1,
+        })),
+        custom_categories: [],
+      };
     } else {
-      const result = await pool.query(
-        `SELECT value FROM src_homepage_settings WHERE key='category_settings' ORDER BY business_id ASC NULLS LAST LIMIT 1`
-      );
-      row = result.rows[0];
+      const parsed = row ? JSON.parse(row.value) : {};
+      if (!isClothingStore) {
+        resolved = {
+          is_multi_category: true,
+          men_enabled: false,
+          women_enabled: false,
+          segments: Array.isArray(parsed.segments) ? parsed.segments.filter(s => s && !['men', 'women'].includes(s.slug)) : [],
+          custom_categories: Array.isArray(parsed.custom_categories) ? parsed.custom_categories : [],
+        };
+      } else {
+        resolved = normalizeCategorySettings(parsed);
+      }
     }
-    const parsed = row ? JSON.parse(row.value) : {};
-    const resolved = normalizeCategorySettings(parsed);
-    _catSettingsCache = { data: resolved, businessId, fetchedAt: now };
+    _catSettingsCache.set(effBizId, { data: resolved, fetchedAt: now });
     return resolved;
   } catch {
-    return normalizeCategorySettings(DEFAULT_CATEGORY_SETTINGS);
+    if (effBizId === 1) return normalizeCategorySettings(DEFAULT_CATEGORY_SETTINGS);
+    return { is_multi_category: true, men_enabled: false, women_enabled: false, segments: [], custom_categories: [] };
   }
 }
 
@@ -505,7 +531,7 @@ const updateCategorySettings = async (req, res) => {
         [JSON.stringify(merged)]
       );
     }
-    _catSettingsCache = { data: merged, businessId: undefined, fetchedAt: 0 };
+    _catSettingsCache.delete(Number(businessId) || 1);
     await Promise.all([
       invalidate('products:*').catch(() => {}),
       invalidate('categories:*').catch(() => {}),

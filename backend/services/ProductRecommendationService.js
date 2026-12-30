@@ -72,14 +72,15 @@ async function getDisabledGenders(businessId = null) {
   return disabled;
 }
 
-async function loadActiveCatalog(disabledGenders = []) {
-  const key = `rec:catalog:${disabledGenders.join(',') || 'all'}`;
+async function loadActiveCatalog(disabledGenders = [], businessId = 1) {
+  const effBizId = Number(businessId) || 1;
+  const key = `rec:catalog:b${effBizId}:${disabledGenders.join(',') || 'all'}`;
   return cached(key, 60, async () => {
-    const params = [];
+    const params = [effBizId];
     let extra = '';
     if (disabledGenders.length) {
       params.push(disabledGenders);
-      extra = ` AND (p.gender IS NULL OR LOWER(p.gender) != ALL($1)) AND (c.gender IS NULL OR LOWER(c.gender) != ALL($1))`;
+      extra = ` AND (p.gender IS NULL OR LOWER(p.gender) != ALL($2)) AND (c.gender IS NULL OR LOWER(c.gender) != ALL($2))`;
     }
     const res = await pool.query(
       `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
@@ -90,7 +91,7 @@ async function loadActiveCatalog(disabledGenders = []) {
         (SELECT COUNT(*)::int FROM src_reviews WHERE product_id=p.id AND is_hidden=FALSE) AS review_count
        FROM src_products p
        LEFT JOIN src_categories c ON c.id = p.category_id
-       WHERE p.deleted_at IS NULL AND p.status = 'approved'${extra}
+       WHERE p.deleted_at IS NULL AND p.status = 'approved' AND p.business_id = $1${extra}
        ORDER BY p.is_featured DESC, p.is_trending DESC, p.views DESC, p.id DESC`,
       params
     );
@@ -190,7 +191,8 @@ async function getProductRecommendations(productId, { userId = null, sessionId =
     ).catch(() => ({ rows: [] })),
   ]);
 
-  const catalog = await loadActiveCatalog(disabledGenders);
+  const effBizId = Number(businessId) || 1;
+  const catalog = await loadActiveCatalog(disabledGenders, effBizId);
   let sourceProduct = catalog.find(p => Number(p.id) === numId);
   if (!sourceProduct) {
     const fallbackRes = await pool.query(
@@ -198,8 +200,9 @@ async function getProductRecommendations(productId, { userId = null, sessionId =
         (SELECT image_url FROM src_product_images WHERE product_id=p.id AND is_primary=TRUE LIMIT 1) AS primary_image,
         (SELECT COALESCE(json_agg(json_build_object('id', v.id, 'size', v.size, 'stock', v.stock, 'extra_price', v.extra_price)), '[]'::json)
          FROM src_product_variants v WHERE v.product_id=p.id) AS variants
-       FROM src_products p LEFT JOIN src_categories c ON c.id=p.category_id WHERE p.id=$1 AND p.deleted_at IS NULL LIMIT 1`,
-      [numId]
+       FROM src_products p LEFT JOIN src_categories c ON c.id=p.category_id
+       WHERE p.id=$1 AND p.business_id=$2 AND p.deleted_at IS NULL LIMIT 1`,
+      [numId, effBizId]
     );
     sourceProduct = fallbackRes.rows[0];
   }
@@ -438,7 +441,7 @@ async function getPersonalizedFeed({ userId = null, sessionId = null, businessId
     getCustomerProfile({ userId, sessionId }),
     getRecommendationConfig(businessId || 1),
   ]);
-  const catalog = await loadActiveCatalog(disabledGenders);
+  const catalog = await loadActiveCatalog(disabledGenders, Number(businessId) || 1);
   const byId = new Map(catalog.map(p => [Number(p.id), p]));
 
   const recentlyViewed = (profile.recentlyViewedIds || [])
