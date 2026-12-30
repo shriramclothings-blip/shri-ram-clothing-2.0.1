@@ -88,16 +88,17 @@ const register = async (req, res) => {
     const exists = await pool.query('SELECT id FROM src_users WHERE LOWER(email)=LOWER($1)', [email]);
     if (exists.rows.length) return res.status(409).json({ message: 'Email already registered' });
     const hash = await bcrypt.hash(password, 12);
-    // Generate unique 6-digit user code
-    const countRes = await pool.query('SELECT MAX(id) as max_id FROM src_users');
+    // Generate unique 6-digit user code & username (required NOT NULL on live DB)
+    const countRes = await pool.query('SELECT COALESCE(MAX(id), 0) as max_id FROM src_users');
     const nextId = (parseInt(countRes.rows[0]?.max_id || 0) + 1);
     const userCode = (100000 + nextId).toString().slice(-6);
+    const username = `${email.split('@')[0].replace(/[^a-z0-9_]/gi, '').slice(0, 20) || 'user'}_${userCode}`;
 
     const result = await pool.query(
-      `INSERT INTO src_users (name, email, password, phone, business_id, store_id, user_code)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)
-       RETURNING id, name, email, role, avatar_url, phone, business_id, store_id, warehouse_id, user_code`,
-      [name, email, hash, phone || null, businessId, req.tenant?.store_id || null, userCode]
+      `INSERT INTO src_users (name, email, username, password, phone, business_id, store_id, user_code)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       RETURNING id, name, email, username, role, avatar_url, phone, business_id, store_id, warehouse_id, user_code`,
+      [name, email, username, hash, phone || null, businessId, req.tenant?.store_id || null, userCode]
     );
     const user = result.rows[0];
 

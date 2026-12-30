@@ -29,7 +29,7 @@ if not exist "node_modules" (
 
 echo.
 echo [INFO] Starting Shiv Novelty NX at http://localhost:5174
-echo [INFO] Connecting to backend proxy: http://localhost:5000
+echo [INFO] Connected to centralized multi-tenant API (see .env)
 echo [INFO] Press Ctrl+C to stop the server.
 echo.
 
