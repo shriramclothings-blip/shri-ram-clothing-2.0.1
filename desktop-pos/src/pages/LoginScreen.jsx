@@ -6,7 +6,7 @@ import { vault } from '../services/vault';
 export default function LoginScreen({ initialBackendUrl, appInfo, onLoginSuccess }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [backendUrl, setBackendUrl] = useState(initialBackendUrl || DEFAULT_LOCAL_BACKEND);
+  const [backendUrl, setBackendUrl] = useState(initialBackendUrl || DEFAULT_CLOUD_BACKEND);
   const [showServerConfig, setShowServerConfig] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -29,7 +29,11 @@ export default function LoginScreen({ initialBackendUrl, appInfo, onLoginSuccess
       if (!token || !user) {
         throw new Error('Invalid response from Shri Ram Clothings central server.');
       }
-      const allowedRoles = ['super_admin', 'admin', 'manager', 'cashier', 'staff', 'warehouse', 'delivery', 'support'];
+      const allowedRoles = [
+        'super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager',
+        'manager', 'inventory_manager', 'cashier', 'accountant',
+        'staff', 'employee', 'auditor', 'warehouse', 'delivery', 'support',
+      ];
       if (!allowedRoles.includes(String(user.role || '').toLowerCase())) {
         throw new Error(`Access denied for role "${user.role}". POS requires staff, cashier, manager, or admin credentials.`);
       }

@@ -138,15 +138,15 @@ const getDashboard = async (req, res) => {
            COUNT(*) FILTER (WHERE sales_channel = 'POS' AND status NOT IN ('cancelled','refunded')) AS pos_transactions,
            COALESCE(SUM(discount_amount) FILTER (WHERE status NOT IN ('cancelled','refunded')), 0) AS total_discounts
          FROM src_orders
-         WHERE created_at BETWEEN $1 AND $2`,
-        [from, to]
+         WHERE business_id = $1 AND created_at BETWEEN $2 AND $3`,
+        [businessId, from, to]
       ),
       pool.query(
         `SELECT
            COALESCE(SUM(total) FILTER (WHERE status NOT IN ('cancelled','refunded')), 0) AS today_total
          FROM src_orders
-         WHERE created_at >= date_trunc('day', NOW())`,
-        []
+         WHERE business_id = $1 AND created_at >= date_trunc('day', NOW())`,
+        [businessId]
       ),
       pool.query(
         `SELECT COALESCE(SUM(total_amount), 0) AS total_refunds, COUNT(*) AS refund_count
@@ -161,15 +161,16 @@ const getDashboard = async (req, res) => {
            split_payment,
            total
          FROM src_orders
-         WHERE created_at BETWEEN $1 AND $2 AND status NOT IN ('cancelled')`,
-        [from, to]
+         WHERE business_id = $1 AND created_at BETWEEN $2 AND $3 AND status NOT IN ('cancelled')`,
+        [businessId, from, to]
       ),
       pool.query(
         `SELECT
-           (SELECT COUNT(*) FROM src_products WHERE deleted_at IS NULL AND status='approved') AS total_products,
-           COALESCE((SELECT SUM(stock) FROM src_product_variants v JOIN src_products p ON p.id=v.product_id WHERE p.deleted_at IS NULL AND COALESCE(v.is_available,TRUE)=TRUE), 0) AS total_stock,
-           (SELECT COUNT(*) FROM src_product_variants v JOIN src_products p ON p.id=v.product_id WHERE p.deleted_at IS NULL AND COALESCE(v.is_available,TRUE)=TRUE AND v.stock > 0 AND v.stock <= 5) AS low_stock_variants,
-           (SELECT COUNT(*) FROM src_product_variants v JOIN src_products p ON p.id=v.product_id WHERE p.deleted_at IS NULL AND v.stock <= 0) AS out_of_stock_variants`
+           (SELECT COUNT(*) FROM src_products WHERE business_id = $1 AND deleted_at IS NULL AND status='approved') AS total_products,
+           COALESCE((SELECT SUM(stock) FROM src_product_variants v JOIN src_products p ON p.id=v.product_id WHERE p.business_id = $1 AND p.deleted_at IS NULL AND COALESCE(v.is_available,TRUE)=TRUE), 0) AS total_stock,
+           (SELECT COUNT(*) FROM src_product_variants v JOIN src_products p ON p.id=v.product_id WHERE p.business_id = $1 AND p.deleted_at IS NULL AND COALESCE(v.is_available,TRUE)=TRUE AND v.stock > 0 AND v.stock <= 5) AS low_stock_variants,
+           (SELECT COUNT(*) FROM src_product_variants v JOIN src_products p ON p.id=v.product_id WHERE p.business_id = $1 AND p.deleted_at IS NULL AND v.stock <= 0) AS out_of_stock_variants`,
+        [businessId]
       ),
       pool.query(
         `SELECT o.id, o.order_id, o.invoice_number, o.total, o.payment_method, o.payment_status, o.status,
@@ -177,20 +178,23 @@ const getDashboard = async (req, res) => {
          FROM src_orders o
          LEFT JOIN src_erp_sales s ON s.id = o.pos_sale_id
          LEFT JOIN src_users u ON u.id = o.cashier_id
-         WHERE o.sales_channel = 'POS'
-         ORDER BY o.created_at DESC LIMIT 8`
+         WHERE o.business_id = $1 AND o.sales_channel = 'POS'
+         ORDER BY o.created_at DESC LIMIT 8`,
+        [businessId]
       ),
       pool.query(
         `SELECT o.id, o.order_id, o.invoice_number, o.total, o.payment_method, o.payment_status, o.status,
                 o.full_name, o.mobile, o.created_at
          FROM src_orders o
-         WHERE COALESCE(o.sales_channel,'WEBSITE') = 'WEBSITE'
-         ORDER BY o.created_at DESC LIMIT 8`
+         WHERE o.business_id = $1 AND COALESCE(o.sales_channel,'WEBSITE') = 'WEBSITE'
+         ORDER BY o.created_at DESC LIMIT 8`,
+        [businessId]
       ),
       pool.query(
         `SELECT id, order_id, invoice_number, sales_channel, full_name, total, payment_method, payment_status, invoice_generated_at, created_at
-         FROM src_orders WHERE invoice_number IS NOT NULL
-         ORDER BY COALESCE(invoice_generated_at, created_at) DESC LIMIT 8`
+         FROM src_orders WHERE business_id = $1 AND invoice_number IS NOT NULL
+         ORDER BY COALESCE(invoice_generated_at, created_at) DESC LIMIT 8`,
+        [businessId]
       ),
       pool.query(
         `SELECT r.id, r.return_no, r.return_type, r.total_amount, r.created_at, s.bill_no
@@ -207,9 +211,10 @@ const getDashboard = async (req, res) => {
         `SELECT oi.product_id, oi.title, oi.size, SUM(oi.quantity)::INT AS qty_sold, MAX(o.created_at) AS last_sold_at
          FROM src_order_items oi
          JOIN src_orders o ON o.id = oi.order_id
-         WHERE o.status NOT IN ('cancelled')
+         WHERE o.business_id = $1 AND o.status NOT IN ('cancelled')
          GROUP BY oi.product_id, oi.title, oi.size
-         ORDER BY MAX(o.created_at) DESC LIMIT 6`
+         ORDER BY MAX(o.created_at) DESC LIMIT 6`,
+        [businessId]
       ),
     ]);
 
@@ -248,8 +253,9 @@ const getDashboard = async (req, res) => {
       `SELECT v.id AS variant_id, p.id AS product_id, p.product_code, p.title, v.size, v.sku, v.barcode, v.stock
        FROM src_product_variants v
        JOIN src_products p ON p.id = v.product_id
-       WHERE p.deleted_at IS NULL AND COALESCE(v.is_available,TRUE)=TRUE AND v.stock <= 5
-       ORDER BY v.stock ASC, p.title ASC LIMIT 12`
+       WHERE p.business_id = $1 AND p.deleted_at IS NULL AND COALESCE(v.is_available,TRUE)=TRUE AND v.stock <= 5
+       ORDER BY v.stock ASC, p.title ASC LIMIT 12`,
+      [businessId]
     );
 
     res.json({
@@ -319,9 +325,9 @@ const getCatalog = async (req, res) => {
     // POS does not apply GST — always 0
     const defaultGst = 0;
 
-    const conds = ['p.deleted_at IS NULL', "p.status = 'approved'"];
-    const params = [];
-    let idx = 1;
+    const conds = ['p.business_id = $1', 'p.deleted_at IS NULL', "p.status = 'approved'"];
+    const params = [businessId];
+    let idx = 2;
 
     if (q.trim()) {
       params.push(`%${q.trim()}%`);
@@ -378,7 +384,7 @@ const getCatalog = async (req, res) => {
 
     const [pRes, catRes] = await Promise.all([
       pool.query(sql, params),
-      pool.query('SELECT id, name, slug, gender FROM src_categories ORDER BY name ASC'),
+      pool.query('SELECT id, name, slug, gender FROM src_categories WHERE business_id = $1 ORDER BY name ASC', [businessId]),
     ]);
 
     const productIds = pRes.rows.map(r => r.id);
@@ -441,6 +447,7 @@ const getCatalog = async (req, res) => {
 // ─── 3. Exact Barcode / SKU Scanner Lookup ────────────────────────────────────
 const lookupByCode = async (req, res) => {
   try {
+    const businessId = getBusinessId(req);
     const code = String(req.params.code || '').trim();
     if (!code) return res.status(400).json({ message: 'Barcode or SKU is required' });
 
@@ -460,11 +467,11 @@ const lookupByCode = async (req, res) => {
        FROM src_product_variants v
        JOIN src_products p ON p.id = v.product_id
        LEFT JOIN src_categories c ON c.id = p.category_id
-       WHERE p.deleted_at IS NULL
+       WHERE p.business_id = $2 AND p.deleted_at IS NULL
          AND (v.barcode = $1 OR UPPER(v.sku) = UPPER($1) OR UPPER(p.product_code) = UPPER($1))
        ORDER BY (v.barcode = $1) DESC, (UPPER(v.sku) = UPPER($1)) DESC, v.stock DESC
        LIMIT 1`,
-      [code]
+      [code, businessId]
     );
 
     if (!vRes.rows.length) {
@@ -1127,13 +1134,14 @@ const checkoutSale = async (req, res) => {
 // ─── 5. Unified Orders & Transactions ─────────────────────────────────────────
 const getOrders = async (req, res) => {
   try {
+    const businessId = getBusinessId(req);
     const { channel = 'all', search = '', status = '', page = 1, limit = 30 } = req.query;
     const lim = Math.min(100, Math.max(1, parseInt(limit, 10) || 30));
     const offset = (Math.max(1, parseInt(page, 10) || 1) - 1) * lim;
 
-    const conds = [];
-    const params = [];
-    let idx = 1;
+    const conds = ['o.business_id = $1'];
+    const params = [businessId];
+    let idx = 2;
 
     if (channel === 'POS') conds.push(`o.sales_channel = 'POS'`);
     else if (channel === 'WEBSITE') conds.push(`COALESCE(o.sales_channel, 'WEBSITE') = 'WEBSITE'`);
@@ -1193,8 +1201,8 @@ const getCustomers = async (req, res) => {
     }
     const custRes = await pool.query(
       `SELECT c.*,
-              (SELECT COUNT(*) FROM src_orders o WHERE (o.email IS NOT NULL AND LOWER(o.email)=LOWER(c.email)) OR (o.mobile IS NOT NULL AND o.mobile=c.phone)) AS order_count,
-              (SELECT COALESCE(SUM(o.total),0) FROM src_orders o WHERE ((o.email IS NOT NULL AND LOWER(o.email)=LOWER(c.email)) OR (o.mobile IS NOT NULL AND o.mobile=c.phone)) AND o.status NOT IN ('cancelled')) AS total_spent
+              (SELECT COUNT(*) FROM src_orders o WHERE o.business_id = c.business_id AND ((o.email IS NOT NULL AND LOWER(o.email)=LOWER(c.email)) OR (o.mobile IS NOT NULL AND o.mobile=c.phone))) AS order_count,
+              (SELECT COALESCE(SUM(o.total),0) FROM src_orders o WHERE o.business_id = c.business_id AND ((o.email IS NOT NULL AND LOWER(o.email)=LOWER(c.email)) OR (o.mobile IS NOT NULL AND o.mobile=c.phone)) AND o.status NOT IN ('cancelled')) AS total_spent
        FROM src_erp_customers c
        WHERE ${where}
        ORDER BY c.created_at DESC
@@ -1244,7 +1252,8 @@ const createCustomer = async (req, res) => {
 
 const getCustomerHistory = async (req, res) => {
   try {
-    const cRes = await pool.query('SELECT * FROM src_erp_customers WHERE id=$1 LIMIT 1', [req.params.id]);
+    const businessId = getBusinessId(req);
+    const cRes = await pool.query('SELECT * FROM src_erp_customers WHERE id=$1 AND business_id=$2 LIMIT 1', [req.params.id, businessId]);
     if (!cRes.rows.length) return res.status(404).json({ message: 'Customer not found' });
     const c = cRes.rows[0];
 
@@ -1253,11 +1262,13 @@ const getCustomerHistory = async (req, res) => {
               (SELECT json_agg(json_build_object('title',oi.title,'size',oi.size,'color',oi.color,'sku',oi.sku,'quantity',oi.quantity,'price',oi.price)) FROM src_order_items oi WHERE oi.order_id=o.id) AS items
        FROM src_orders o
        LEFT JOIN src_erp_sales s ON s.id = o.pos_sale_id
-       WHERE (o.user_id IS NOT NULL AND o.user_id = $1)
+       WHERE o.business_id = $4 AND (
+          (o.user_id IS NOT NULL AND o.user_id = $1)
           OR (o.email IS NOT NULL AND LOWER(o.email) = LOWER($2))
           OR (o.mobile IS NOT NULL AND o.mobile = $3)
+       )
        ORDER BY o.created_at DESC LIMIT 50`,
-      [c.user_id || -1, c.email || '__none__', c.phone || '__none__']
+      [c.user_id || -1, c.email || '__none__', c.phone || '__none__', businessId]
     );
     res.json({ customer: c, orders: ordersRes.rows });
   } catch (err) {
@@ -1798,17 +1809,17 @@ const getReports = async (req, res) => {
            COALESCE(SUM(total) FILTER (WHERE COALESCE(sales_channel,'WEBSITE')='WEBSITE' AND status NOT IN ('cancelled','refunded')), 0) AS online_sales,
            COALESCE(SUM(total) FILTER (WHERE sales_channel='POS' AND status NOT IN ('cancelled','refunded')), 0) AS instore_sales,
            COUNT(*) FILTER (WHERE status NOT IN ('cancelled','refunded')) AS total_orders
-         FROM src_orders WHERE created_at BETWEEN $1 AND $2`,
-        [from, to]
+         FROM src_orders WHERE business_id = $1 AND created_at BETWEEN $2 AND $3`,
+        [businessId, from, to]
       ),
       pool.query(
         `SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS day,
                 COALESCE(SUM(total) FILTER (WHERE COALESCE(sales_channel,'WEBSITE')='WEBSITE' AND status NOT IN ('cancelled','refunded')), 0) AS online_sales,
                 COALESCE(SUM(total) FILTER (WHERE sales_channel='POS' AND status NOT IN ('cancelled','refunded')), 0) AS pos_sales,
                 COALESCE(SUM(total) FILTER (WHERE status NOT IN ('cancelled','refunded')), 0) AS combined_sales
-         FROM src_orders WHERE created_at BETWEEN $1 AND $2
+         FROM src_orders WHERE business_id = $1 AND created_at BETWEEN $2 AND $3
          GROUP BY 1 ORDER BY 1 ASC`,
-        [from, to]
+        [businessId, from, to]
       ),
       pool.query(
         `SELECT COALESCE(c.name, 'Uncategorized') AS category,
@@ -1818,9 +1829,9 @@ const getReports = async (req, res) => {
          JOIN src_orders o ON o.id = oi.order_id
          LEFT JOIN src_products p ON p.id = oi.product_id
          LEFT JOIN src_categories c ON c.id = p.category_id
-         WHERE o.created_at BETWEEN $1 AND $2 AND o.status NOT IN ('cancelled','refunded')
+         WHERE o.business_id = $1 AND o.created_at BETWEEN $2 AND $3 AND o.status NOT IN ('cancelled','refunded')
          GROUP BY 1 ORDER BY revenue DESC`,
-        [from, to]
+        [businessId, from, to]
       ),
       pool.query(
         `SELECT COALESCE(oi.size, 'Standard') AS size,
@@ -1828,9 +1839,9 @@ const getReports = async (req, res) => {
                 COALESCE(SUM(oi.price * oi.quantity), 0) AS revenue
          FROM src_order_items oi
          JOIN src_orders o ON o.id = oi.order_id
-         WHERE o.created_at BETWEEN $1 AND $2 AND o.status NOT IN ('cancelled','refunded')
+         WHERE o.business_id = $1 AND o.created_at BETWEEN $2 AND $3 AND o.status NOT IN ('cancelled','refunded')
          GROUP BY 1 ORDER BY qty_sold DESC LIMIT 20`,
-        [from, to]
+        [businessId, from, to]
       ),
       pool.query(
         `SELECT COALESCE(u.name, 'System / Admin') AS cashier,
@@ -1838,17 +1849,17 @@ const getReports = async (req, res) => {
                 COALESCE(SUM(o.total), 0) AS sales
          FROM src_orders o
          LEFT JOIN src_users u ON u.id = o.cashier_id
-         WHERE o.sales_channel = 'POS' AND o.created_at BETWEEN $1 AND $2 AND o.status NOT IN ('cancelled','refunded')
+         WHERE o.business_id = $1 AND o.sales_channel = 'POS' AND o.created_at BETWEEN $2 AND $3 AND o.status NOT IN ('cancelled','refunded')
          GROUP BY 1 ORDER BY sales DESC`,
-        [from, to]
+        [businessId, from, to]
       ),
       pool.query(
         `SELECT UPPER(COALESCE(payment_method,'OTHER')) AS method,
                 COUNT(*)::INT AS tx_count,
                 COALESCE(SUM(total), 0) AS amount
-         FROM src_orders WHERE created_at BETWEEN $1 AND $2 AND status NOT IN ('cancelled','refunded')
+         FROM src_orders WHERE business_id = $1 AND created_at BETWEEN $2 AND $3 AND status NOT IN ('cancelled','refunded')
          GROUP BY 1 ORDER BY amount DESC`,
-        [from, to]
+        [businessId, from, to]
       ),
     ]);
 
@@ -1874,14 +1885,15 @@ const getReports = async (req, res) => {
 
 const exportReports = async (req, res) => {
   try {
+    const businessId = getBusinessId(req);
     const { range = '30d', start, end, format = 'xlsx' } = req.query;
     const { from, to } = resolveDateRange(range, start, end);
     const r = await pool.query(
       `SELECT o.order_id AS "Order ID", o.invoice_number AS "Invoice Number", COALESCE(o.sales_channel,'WEBSITE') AS "Sales Channel",
               o.full_name AS "Customer", o.mobile AS "Mobile", o.payment_method AS "Payment Method", o.payment_status AS "Payment Status",
               o.subtotal AS "Subtotal", o.discount_amount AS "Discount", o.tax_amount AS "Tax", o.total AS "Total", o.status AS "Status", o.created_at AS "Created At"
-       FROM src_orders o WHERE o.created_at BETWEEN $1 AND $2 ORDER BY o.created_at DESC`,
-      [from, to]
+       FROM src_orders o WHERE o.business_id = $1 AND o.created_at BETWEEN $2 AND $3 ORDER BY o.created_at DESC`,
+      [businessId, from, to]
     );
 
     const wb = XLSX.utils.book_new();

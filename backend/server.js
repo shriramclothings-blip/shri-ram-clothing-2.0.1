@@ -883,13 +883,18 @@ app.get(['/og/product/:id', '/p/:id', '/api/og/product/:id'], async (req, res) =
   }
 });
 
-app.get('/api/health', (_, res) => res.json({ 
-  status: 'ok', 
-  brand: 'Shri Ram Clothings', 
-  timestamp: new Date(),
-  database: dbInitialized ? 'connected' : 'degraded',
-  server: 'running'
-}));
+app.get('/api/health', (_, res) => {
+  const st = typeof pool.getStatus === 'function' ? pool.getStatus() : null;
+  const anyHealthy = st ? st.databases.some((d) => d.healthy) : false;
+  res.json({
+    status: 'ok',
+    brand: 'Shri Ram Clothings',
+    timestamp: new Date(),
+    database: dbInitialized || anyHealthy ? 'connected' : 'degraded',
+    active_db: st ? `DB${(st.activeReadIndex ?? st.primaryIndex ?? 0) + 1}` : null,
+    server: 'running',
+  });
+});
 app.get('/', (_, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 // ── Self keep-alive ping (prevents Render free tier from spinning down) ───────

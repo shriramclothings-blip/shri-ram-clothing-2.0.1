@@ -89,7 +89,7 @@ const getFormMetadata = async (req, res) => {
   try {
     const businessId = getBusinessId(req);
     const [cats, brands, suppliers, stores, warehouses] = await Promise.all([
-      pool.query('SELECT id, name, slug, gender FROM src_categories ORDER BY name ASC'),
+      pool.query('SELECT id, name, slug, gender FROM src_categories WHERE business_id=$1 ORDER BY name ASC', [businessId]),
       pool.query('SELECT id, name FROM src_erp_brands WHERE business_id=$1 OR business_id IS NULL ORDER BY name ASC', [businessId]).catch(() => ({ rows: [] })),
       pool.query('SELECT id, supplier_code, name, phone FROM src_erp_suppliers WHERE business_id=$1 AND is_active=TRUE ORDER BY name ASC', [businessId]).catch(() => ({ rows: [] })),
       pool.query('SELECT id, name, store_code, city, state, is_active FROM src_stores WHERE business_id=$1 ORDER BY name ASC', [businessId]),
@@ -115,10 +115,11 @@ const getFormMetadata = async (req, res) => {
 
 const listEnterpriseProducts = async (req, res) => {
   try {
+    const businessId = getBusinessId(req);
     const { status = 'all', search = '', category = '', limit = 120 } = req.query;
-    const conds = ['p.deleted_at IS NULL'];
-    const params = [];
-    let idx = 1;
+    const conds = ['p.business_id = $1', 'p.deleted_at IS NULL'];
+    const params = [businessId];
+    let idx = 2;
 
     if (status && status !== 'all') {
       if (status === 'published') conds.push(`p.status = 'approved'`);
@@ -253,14 +254,15 @@ const createEnterpriseProduct = async (req, res) => {
 
     const pRes = await client.query(
       `INSERT INTO src_products
-         (title, description, price, discount_percent, category_id, seller_id, status, gender,
+         (business_id, title, description, price, discount_percent, category_id, seller_id, status, gender,
           is_featured, is_trending, product_code, size_system, fit_type,
           brand_id, supplier_id, manufacturer, purchase_price, mrp, gst_rate, hsn_code, barcode,
           tags, attributes, specifications, website_visible, created_from_channel,
           primary_colour, secondary_colour, colour_family, hex_colour, fabric, style, occasion, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,$23::jsonb,$24::jsonb,$25,$26,$27,$28,$29,$30,$31,$32,$33,NOW())
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23::jsonb,$24::jsonb,$25::jsonb,$26,$27,$28,$29,$30,$31,$32,$33,$34,NOW())
        RETURNING *`,
       [
+        businessId,
         title,
         body.description || '',
         mrp,
@@ -268,7 +270,7 @@ const createEnterpriseProduct = async (req, res) => {
         body.category_id ? Number(body.category_id) : null,
         req.user.id,
         dbStatus,
-        body.gender || 'men',
+        businessId === 1 ? (body.gender || 'men') : (body.gender || null),
         body.is_featured === true || body.is_featured === 'true',
         body.is_trending === true || body.is_trending === 'true',
         productCode,
@@ -398,8 +400,8 @@ const updatePublishState = async (req, res) => {
 
   try {
     const r = await pool.query(
-      `UPDATE src_products SET status=$1, website_visible=$2, updated_at=NOW() WHERE id=$3 AND deleted_at IS NULL RETURNING *`,
-      [cfg.status, cfg.website_visible, id]
+      `UPDATE src_products SET status=$1, website_visible=$2, updated_at=NOW() WHERE id=$3 AND business_id=$4 AND deleted_at IS NULL RETURNING *`,
+      [cfg.status, cfg.website_visible, id, businessId]
     );
     if (!r.rows.length) return res.status(404).json({ message: 'Product not found' });
 
@@ -433,7 +435,7 @@ const getInventoryDashboard = async (req, res) => {
     const [kpiRes, valRes, lowRes, movRes, trRes, resRes, storeStockRes] = await Promise.all([
       pool.query(
         `SELECT
-           (SELECT COUNT(*) FROM src_products WHERE deleted_at IS NULL AND status != 'archived')::INT AS total_products,
+           (SELECT COUNT(*) FROM src_products WHERE business_id = $1 AND deleted_at IS NULL AND status != 'archived')::INT AS total_products,
            COUNT(v.id)::INT AS total_variants,
            COALESCE(SUM(v.stock), 0)::INT AS total_available_stock,
            COALESCE(SUM(COALESCE(v.reserved_stock, 0)), 0)::INT AS reserved_stock,
@@ -442,7 +444,8 @@ const getInventoryDashboard = async (req, res) => {
            COUNT(v.id) FILTER (WHERE v.stock <= 0)::INT AS out_of_stock_variants
          FROM src_product_variants v
          JOIN src_products p ON p.id = v.product_id
-         WHERE p.deleted_at IS NULL AND p.status != 'archived'`
+         WHERE p.business_id = $1 AND p.deleted_at IS NULL AND p.status != 'archived'`,
+        [businessId]
       ),
       pool.query(
         `SELECT
@@ -450,7 +453,8 @@ const getInventoryDashboard = async (req, res) => {
            COALESCE(SUM(v.stock * (CASE WHEN COALESCE(p.discount_percent,0)>0 THEN ROUND(p.price*(1-p.discount_percent/100)) ELSE p.price END + COALESCE(v.extra_price,0))), 0) AS valuation_retail
          FROM src_product_variants v
          JOIN src_products p ON p.id = v.product_id
-         WHERE p.deleted_at IS NULL AND p.status != 'archived'`
+         WHERE p.business_id = $1 AND p.deleted_at IS NULL AND p.status != 'archived'`,
+        [businessId]
       ),
       pool.query(
         `SELECT v.id AS variant_id, v.product_id, p.product_code, p.title, v.size, v.color, v.color_hex, v.sku, v.barcode, v.stock,
@@ -459,15 +463,17 @@ const getInventoryDashboard = async (req, res) => {
                 COALESCE(v.damaged_stock, 0) AS damaged_stock
          FROM src_product_variants v
          JOIN src_products p ON p.id = v.product_id
-         WHERE p.deleted_at IS NULL AND p.status != 'archived' AND v.stock <= COALESCE(v.low_stock_threshold, 5)
-         ORDER BY v.stock ASC, p.title ASC LIMIT 50`
+         WHERE p.business_id = $1 AND p.deleted_at IS NULL AND p.status != 'archived' AND v.stock <= COALESCE(v.low_stock_threshold, 5)
+         ORDER BY v.stock ASC, p.title ASC LIMIT 50`,
+        [businessId]
       ),
       pool.query(
         `SELECT h.*, p.title AS product_title, p.product_code, u.name AS actor_name
          FROM src_variant_inventory_history h
-         LEFT JOIN src_products p ON p.id = h.product_id
+         JOIN src_products p ON p.id = h.product_id AND p.business_id = $1
          LEFT JOIN src_users u ON u.id = h.created_by
-         ORDER BY h.created_at DESC LIMIT 60`
+         ORDER BY h.created_at DESC LIMIT 60`,
+        [businessId]
       ),
       pool.query(
         `SELECT t.*, p.title AS product_title, v.size, v.sku,
