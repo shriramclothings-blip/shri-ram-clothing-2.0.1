@@ -3,21 +3,38 @@ const { pool } = require('../config/db');
 
 const auth = async (req, res, next) => {
   const token = req.headers.authorization?.split(' ')[1];
-  if (!token) return res.status(401).json({ message: 'No token provided' });
+  if (!token) return res.status(401).json({ message: 'No token provided', code: 'NO_TOKEN' });
 
+  // 1. Verify JWT cryptographically FIRST — only genuine JWT errors return 401 Invalid token.
+  let payload;
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
-    if (!payload?.id) return res.status(401).json({ message: 'Invalid token' });
+    payload = jwt.verify(token, process.env.JWT_SECRET);
+  } catch (jwtErr) {
+    const isExpired = jwtErr?.name === 'TokenExpiredError';
+    return res.status(401).json({
+      message: isExpired ? 'Session expired. Please log in again.' : 'Invalid token',
+      code: isExpired ? 'TOKEN_EXPIRED' : 'INVALID_TOKEN',
+    });
+  }
 
+  if (!payload?.id) {
+    return res.status(401).json({ message: 'Invalid token', code: 'INVALID_TOKEN' });
+  }
+
+  // 2. Load authoritative user & permissions from DB.
+  //    Transient DB/network errors return 503 so clients DO NOT falsely log the user out as "Invalid token"!
+  try {
     const userRes = await pool.query(
       `SELECT id, name, email, role, avatar_url, phone, business_id, store_id, warehouse_id, is_banned
        FROM src_users WHERE id=$1`,
       [payload.id]
     );
 
-    if (!userRes.rows.length) return res.status(401).json({ message: 'User not found' });
+    if (!userRes.rows.length) {
+      return res.status(401).json({ message: 'User not found', code: 'USER_NOT_FOUND' });
+    }
     const user = userRes.rows[0];
-    if (user.is_banned) return res.status(403).json({ message: 'Account has been banned' });
+    if (user.is_banned) return res.status(403).json({ message: 'Account has been banned', code: 'ACCOUNT_BANNED' });
 
     // Strict Multi-Tenant Session Isolation:
     // Non-super_admin users may ONLY access the business tenant they belong to.
@@ -39,7 +56,7 @@ const auth = async (req, res, next) => {
       }
 
       if (!belongs) {
-        return res.status(403).json({ message: 'Access denied: account does not belong to this business' });
+        return res.status(403).json({ message: 'Access denied: account does not belong to this business', code: 'TENANT_MISMATCH' });
       }
     }
 
@@ -75,8 +92,11 @@ const auth = async (req, res, next) => {
     };
     next();
   } catch (err) {
-    console.error('Auth middleware error:', err.message);
-    res.status(401).json({ message: 'Invalid token' });
+    console.error('Auth middleware DB error:', err.message);
+    return res.status(503).json({
+      message: 'Server database temporarily unavailable. Please retry.',
+      code: 'DB_UNAVAILABLE',
+    });
   }
 };
 
@@ -130,19 +150,22 @@ const optionalAuth = async (req, res, next) => {
       req.user = { id: 0, role: 'guest' };
       return next();
     }
+
     const user = userRes.rows[0];
+    const permRes = await pool.query(
+      `SELECT p.name
+       FROM src_permissions p
+       JOIN src_role_permissions rp ON rp.permission_id = p.id
+       WHERE rp.role = $1`,
+      [user.role]
+    );
 
-    // Treat cross-tenant token as guest for optional public routes
-    if (user.role !== 'super_admin' && req.tenant?.business_id && req.tenant?.is_explicit_tenant) {
-      if (user.business_id && Number(user.business_id) !== Number(req.tenant.business_id)) {
-        req.user = { id: 0, role: 'guest' };
-        return next();
-      }
-    }
-
-    req.user = user;
+    req.user = {
+      ...user,
+      permissions: permRes.rows.map(r => r.name),
+    };
     next();
-  } catch {
+  } catch (err) {
     req.user = { id: 0, role: 'guest' };
     next();
   }

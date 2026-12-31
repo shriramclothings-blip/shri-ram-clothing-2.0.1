@@ -294,8 +294,12 @@ const deleteReel = async (req, res) => {
 // Settings are scoped to a business_id.  NULL business_id = global/platform defaults.
 // Public GET resolves: tenant-specific → global fallback → empty object.
 
-const getScopedBusinessId = (req) =>
-  req.tenant?.business_id || req.user?.business_id || null;
+const getScopedBusinessId = (req) => {
+  if (req.user && req.user.id && req.user.role !== 'super_admin' && req.user.business_id) {
+    return Number(req.user.business_id);
+  }
+  return req.tenant?.business_id || req.user?.business_id || null;
+};
 
 const getSettings = async (req, res) => {
   try {

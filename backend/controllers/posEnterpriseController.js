@@ -20,11 +20,12 @@ const {
 const { sendMail } = require('../services/mailService');
 const realtime = require('../realtime');
 const { callerIp } = require('../middleware/posDeviceGuard');
+const { getEffectiveBusinessId } = require('../middleware/tenant');
 
 let whatsappService = null;
 try { whatsappService = require('../services/whatsappService'); } catch {}
 
-const getBusinessId = (req) => req.tenant?.business_id || req.user?.business_id || 1;
+const getBusinessId = (req) => getEffectiveBusinessId(req);
 const sha256 = (s) => crypto.createHash('sha256').update(String(s || '')).digest('hex');
 
 function emitRealtime(businessId, event, payload) {

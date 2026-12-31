@@ -181,8 +181,9 @@ export function OrdersView({ channelDefault = 'all', settings, deviceInfo, cashi
     try {
       const res = await api.get('/pos/orders', { params: { channel, search: search.trim() || undefined, limit: 60 } });
       setOrders(res.data?.orders || []);
-    } catch {
-      notify('error', 'Failed to fetch orders');
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to fetch orders';
+      notify('error', msg);
     } finally {
       setLoading(false);
     }

@@ -84,7 +84,11 @@ api.interceptors.response.use(
   (err) => {
     const status = err?.response?.status;
     const code = err?.response?.data?.code;
-    if (status === 401 && !code && onUnauthorizedCb) {
+    if (
+      status === 401 &&
+      !['DEVICE_NOT_REGISTERED', 'DEVICE_KEY_REQUIRED', 'DEVICE_CREDENTIAL_INVALID'].includes(code) &&
+      onUnauthorizedCb
+    ) {
       onUnauthorizedCb();
     }
     if (

@@ -11,6 +11,7 @@ const { orderInvoiceEmail } = require('../services/emailTemplates');
 const whatsappService = require('../services/whatsappService');
 const realtime = require('../realtime');
 const EmployeePrivilegeService = require('../services/EmployeePrivilegeService');
+const { getEffectiveBusinessId } = require('../middleware/tenant');
 let invalidateCache = null;
 try { invalidateCache = require('../services/cacheService').invalidate; } catch {}
 
@@ -21,7 +22,7 @@ const hasPerm = (user, perm) => {
   return Array.isArray(user.permissions) && user.permissions.includes(perm);
 };
 
-const getBusinessId = (req) => req.tenant?.business_id || req.user?.business_id || 1;
+const getBusinessId = (req) => getEffectiveBusinessId(req);
 const getStoreId = (req) => req.tenant?.store_id || req.user?.store_id || null;
 
 function composeBillingAddress({ address, billing_address, city, state, pincode }) {

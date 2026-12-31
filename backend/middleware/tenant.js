@@ -241,7 +241,12 @@ const tenant = async (req, res, next) => {
 };
 
 function getEffectiveBusinessId(req) {
-  return req.tenant?.business_id || req.user?.business_id || 1;
+  // SECURITY: For authenticated non-super_admin users, ALWAYS enforce their verified
+  // business_id from DB so omitting X-Tenant-Key can NEVER leak another tenant's data.
+  if (req.user && req.user.id && req.user.role !== 'super_admin' && req.user.business_id) {
+    return Number(req.user.business_id);
+  }
+  return Number(req.tenant?.business_id || req.user?.business_id || 1);
 }
 
 function getTenantStoragePrefix(req) {
