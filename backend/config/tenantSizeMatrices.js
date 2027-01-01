@@ -1,0 +1,686 @@
+'use strict';
+
+/**
+ * Tenant-Specific Size Matrix, Category Expansion, Filter Presets & Size Guides
+ *
+ * CRITICAL MULTI-TENANT RULE:
+ * - Shri Ram Clothings (`shri_ram`) keeps its legacy clothing size matrix 100% UNCHANGED.
+ * - Shiv Novelty NX (`shiv_novelty_nx`) and any future non-clothing retail tenant get
+ *   the universal, category-aware retail size & attribute architecture with ZERO clothing sizes.
+ */
+
+const SIZE_MODES = [
+  { key: 'no_size', label: 'No Size', description: 'Direct purchase without size selection (e.g. hair clips, earrings, cosmetics, gadgets).' },
+  { key: 'free_size', label: 'Free Size', description: 'Adjustable or one-size-fits-most item. Displays FREE SIZE badge.' },
+  { key: 'standard_size', label: 'Standard Size', description: 'Single predefined standard size. Displays STANDARD SIZE badge.' },
+  { key: 'multiple_sizes', label: 'Multiple Sizes', description: 'Category-specific selectable sizes (e.g. bangles 2.2–2.10, rings, belts 28–40 in).' },
+  { key: 'custom_size', label: 'Custom Size', description: 'Define custom size labels and values for specialized products.' },
+];
+
+const RETAIL_SIZE_SYSTEMS = {
+  no_size: {
+    key: 'no_size',
+    label: 'No Size Required',
+    mode: 'no_size',
+    selector_label: '',
+    unit: null,
+    suggested_sizes: [],
+    all_sizes: [],
+    guide_slug: null,
+  },
+  free_size: {
+    key: 'free_size',
+    label: 'Free Size / Adjustable',
+    mode: 'free_size',
+    selector_label: 'Size',
+    unit: null,
+    suggested_sizes: ['FREE SIZE'],
+    all_sizes: ['FREE SIZE'],
+    guide_slug: null,
+  },
+  standard_size: {
+    key: 'standard_size',
+    label: 'Standard Size',
+    mode: 'standard_size',
+    selector_label: 'Size',
+    unit: null,
+    suggested_sizes: ['STANDARD SIZE'],
+    all_sizes: ['STANDARD SIZE'],
+    guide_slug: null,
+  },
+  bangle_size: {
+    key: 'bangle_size',
+    label: 'Bangle Size (Indian)',
+    mode: 'multiple_sizes',
+    selector_label: 'Bangle Size',
+    unit: 'in',
+    suggested_sizes: ['2.2', '2.4', '2.6', '2.8', '2.10'],
+    all_sizes: ['2.2', '2.4', '2.6', '2.8', '2.10', '2.12'],
+    guide_slug: 'bangles',
+  },
+  ring_size: {
+    key: 'ring_size',
+    label: 'Ring Size (Indian)',
+    mode: 'multiple_sizes',
+    selector_label: 'Ring Size',
+    unit: 'in',
+    suggested_sizes: ['6', '8', '10', '12', '14', '16', '18'],
+    all_sizes: ['6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '20', '22'],
+    guide_slug: 'rings',
+  },
+  bracelet_size: {
+    key: 'bracelet_size',
+    label: 'Bracelet Size',
+    mode: 'multiple_sizes',
+    selector_label: 'Bracelet Size',
+    unit: 'in',
+    suggested_sizes: ['6.0"', '6.5"', '7.0"', '7.5"', 'Adjustable'],
+    all_sizes: ['5.5"', '6.0"', '6.5"', '7.0"', '7.5"', '8.0"', 'Adjustable'],
+    guide_slug: null,
+  },
+  necklace_length: {
+    key: 'necklace_length',
+    label: 'Necklace Length',
+    mode: 'multiple_sizes',
+    selector_label: 'Necklace Length',
+    unit: 'in',
+    suggested_sizes: ['16" (Choker)', '18" (Princess)', '20" (Matinee)', 'Adjustable'],
+    all_sizes: ['14" (Collar)', '16" (Choker)', '18" (Princess)', '20" (Matinee)', '24" (Opera)', '30" (Long)', 'Adjustable'],
+    guide_slug: null,
+  },
+  belt_size: {
+    key: 'belt_size',
+    label: 'Belt Length (Inches)',
+    mode: 'multiple_sizes',
+    selector_label: 'Belt Length',
+    unit: 'in',
+    suggested_sizes: ['28"', '30"', '32"', '34"', '36"', '38"', '40"'],
+    all_sizes: ['28"', '30"', '32"', '34"', '36"', '38"', '40"', '42"', '44"', 'Free Size'],
+    guide_slug: 'belts-watches',
+  },
+  watch_size: {
+    key: 'watch_size',
+    label: 'Watch Case Diameter',
+    mode: 'multiple_sizes',
+    selector_label: 'Case Diameter',
+    unit: 'mm',
+    suggested_sizes: ['32mm', '36mm', '40mm', '42mm'],
+    all_sizes: ['26mm', '28mm', '30mm', '32mm', '34mm', '36mm', '38mm', '40mm', '42mm', '44mm', '46mm', 'Standard'],
+    guide_slug: 'wrist-watches',
+  },
+  custom: {
+    key: 'custom',
+    label: 'Custom Size',
+    mode: 'custom_size',
+    selector_label: 'Select Option',
+    unit: null,
+    suggested_sizes: [],
+    all_sizes: [],
+    guide_slug: null,
+  },
+};
+
+/**
+ * Attribute definitions (SEPARATE from size — never conflate volume/weight/pack with size!)
+ */
+const RETAIL_ATTRIBUTE_LIBRARY = {
+  colour: { key: 'colour', label: 'Colour', type: 'color', placeholder: 'e.g. Gold, Rose Gold, Black, Multicolour' },
+  material: { key: 'material', label: 'Material', type: 'select', options: ['Alloy', 'Brass', 'Gold Plated', 'Silver Plated', 'Stainless Steel', 'Oxidised Metal', 'Acrylic', 'Plastic', 'Fabric / Satin', 'Velvet', 'Leather', 'PU Leather', 'Silicone', 'Pearl', 'Kundan', 'Stone', 'Wood', 'Glass', 'Cotton'] },
+  design: { key: 'design', label: 'Design', type: 'text', placeholder: 'e.g. Floral, Pearl, Minimal, Kundan, Butterfly' },
+  pack_quantity: { key: 'pack_quantity', label: 'Pack Quantity', type: 'select', options: ['Single (1 Pc)', 'Pack of 2', 'Pack of 3', 'Pack of 4', 'Pack of 6', 'Pack of 12', 'Combo Set'] },
+  set_quantity: { key: 'set_quantity', label: 'Set Quantity', type: 'select', options: ['1 Piece', 'Pair (2 Pcs)', 'Set of 3', 'Set of 4', 'Set of 6', 'Set of 12', 'Bridal Set'] },
+  volume: { key: 'volume', label: 'Volume (ml)', type: 'select', options: ['10 ml', '15 ml', '20 ml', '30 ml', '50 ml', '75 ml', '100 ml', '120 ml', '150 ml', '200 ml', '250 ml', '300 ml', '500 ml'] },
+  weight: { key: 'weight', label: 'Weight (g)', type: 'select', options: ['10 g', '20 g', '25 g', '50 g', '75 g', '100 g', '150 g', '200 g', '250 g', '500 g', '1 kg'] },
+  brand: { key: 'brand', label: 'Brand', type: 'text', placeholder: 'Brand name' },
+  product_type: { key: 'product_type', label: 'Product Type', type: 'text', placeholder: 'e.g. Stud, Claw Clip, Serum, Analog Watch' },
+  variant_shade: { key: 'variant_shade', label: 'Shade / Variant', type: 'text', placeholder: 'e.g. Rose Matte, SPF 50+, Vitamin C' },
+  bundle_quantity: { key: 'bundle_quantity', label: 'Bundle Quantity', type: 'text', placeholder: 'e.g. Buy 2 Get 1, Gift Box of 4' },
+  buckle_type: { key: 'buckle_type', label: 'Buckle Type', type: 'select', options: ['Pin Buckle', 'Auto-Lock', 'Reversible', 'Plate Buckle', 'D-Ring', 'Snap'] },
+  belt_length: { key: 'belt_length', label: 'Belt Length', type: 'select', options: ['28"', '30"', '32"', '34"', '36"', '38"', '40"', '42"', '44"', 'Adjustable / Free Size'] },
+  dial_colour: { key: 'dial_colour', label: 'Dial Colour', type: 'text', placeholder: 'e.g. Black, White, Blue, Champagne' },
+  dial_type: { key: 'dial_type', label: 'Dial Type', type: 'select', options: ['Analog', 'Digital', 'Chronograph', 'Analog-Digital', 'Smart'] },
+  strap_material: { key: 'strap_material', label: 'Strap Material', type: 'select', options: ['Leather', 'PU Leather', 'Stainless Steel', 'Mesh Metal', 'Silicone', 'Nylon', 'Resin'] },
+  strap_colour: { key: 'strap_colour', label: 'Strap Colour', type: 'text', placeholder: 'e.g. Brown, Black, Silver, Rose Gold' },
+  strap_width: { key: 'strap_width', label: 'Strap Width', type: 'select', options: ['14mm', '16mm', '18mm', '20mm', '22mm', '24mm'] },
+  strap_length: { key: 'strap_length', label: 'Strap Length', type: 'select', options: ['Standard', 'Adjustable', 'Short', 'Long'] },
+  case_diameter: { key: 'case_diameter', label: 'Case Diameter', type: 'select', options: ['26mm', '28mm', '30mm', '32mm', '34mm', '36mm', '38mm', '40mm', '42mm', '44mm', '46mm'] },
+  watch_features: { key: 'watch_features', label: 'Features', type: 'text', placeholder: 'e.g. Water Resistant, Date Display, Luminous Hands' },
+  model: { key: 'model', label: 'Model', type: 'text', placeholder: 'Model / SKU identifier' },
+  capacity: { key: 'capacity', label: 'Capacity', type: 'text', placeholder: 'e.g. 10000mAh, 64GB, 500ml' },
+  connectivity: { key: 'connectivity', label: 'Connectivity', type: 'select', options: ['USB-C', 'Lightning', 'Micro-USB', 'USB-A', 'Bluetooth 5.3', 'Wired 3.5mm', 'Wireless', 'Not Applicable'] },
+  dimensions: { key: 'dimensions', label: 'Dimensions', type: 'text', placeholder: 'e.g. 12 × 6 × 3 cm' },
+  specs: { key: 'specs', label: 'Specifications', type: 'text', placeholder: 'Key technical specifications' },
+  finish: { key: 'finish', label: 'Finish', type: 'select', options: ['Matte', 'Glossy', 'Antique', 'Oxidised', 'Brushed Metal', 'Chrome', 'Natural'] },
+  piece_count: { key: 'piece_count', label: 'Piece Count', type: 'text', placeholder: 'e.g. 12-Piece Tool Kit' },
+};
+
+/**
+ * Category-to-Size/Attribute Preset Rules (matched by slug/name/title keywords)
+ */
+const RETAIL_CATEGORY_RULES = [
+  {
+    match: /(bangle|kada|chooda)/,
+    group: 'bangles',
+    default_mode: 'multiple_sizes',
+    default_system: 'bangle_size',
+    allowed_modes: ['multiple_sizes', 'free_size', 'standard_size', 'custom_size'],
+    attributes: ['colour', 'material', 'design', 'set_quantity'],
+    guide_slug: 'bangles',
+    filters: ['material', 'colour', 'design', 'product_type', 'price', 'availability'],
+  },
+  {
+    match: /(\brings?\b|finger-ring|band-ring)/,
+    group: 'rings',
+    default_mode: 'multiple_sizes',
+    default_system: 'ring_size',
+    allowed_modes: ['multiple_sizes', 'free_size', 'standard_size', 'custom_size'],
+    attributes: ['colour', 'material', 'design', 'set_quantity'],
+    guide_slug: 'rings',
+    filters: ['material', 'colour', 'design', 'price', 'availability'],
+  },
+  {
+    match: /(bracelet|anklet|payal)/,
+    group: 'bracelets',
+    default_mode: 'free_size',
+    default_system: 'free_size',
+    allowed_modes: ['free_size', 'standard_size', 'multiple_sizes', 'no_size', 'custom_size'],
+    attributes: ['colour', 'material', 'design', 'set_quantity'],
+    guide_slug: null,
+    filters: ['material', 'colour', 'design', 'price', 'availability'],
+  },
+  {
+    match: /(necklace|pendant|mangalsutra|choker|jewellery-set|chain)/,
+    group: 'necklaces',
+    default_mode: 'standard_size',
+    default_system: 'standard_size',
+    allowed_modes: ['no_size', 'standard_size', 'free_size', 'multiple_sizes', 'custom_size'],
+    attributes: ['colour', 'material', 'design', 'set_quantity'],
+    guide_slug: null,
+    filters: ['material', 'colour', 'design', 'product_type', 'price', 'availability'],
+  },
+  {
+    match: /(earring|jhumka|stud|hoop|drop-earring|bali)/,
+    group: 'earrings',
+    default_mode: 'standard_size',
+    default_system: 'standard_size',
+    allowed_modes: ['no_size', 'standard_size', 'free_size', 'custom_size'],
+    attributes: ['design', 'colour', 'material', 'pack_quantity'],
+    guide_slug: null,
+    filters: ['material', 'colour', 'design', 'product_type', 'price', 'availability'],
+  },
+  {
+    match: /(jewellery|jewelry|imitation)/,
+    group: 'jewellery',
+    default_mode: 'no_size',
+    default_system: 'no_size',
+    allowed_modes: ['no_size', 'free_size', 'standard_size', 'multiple_sizes', 'custom_size'],
+    attributes: ['material', 'colour', 'design', 'set_quantity'],
+    guide_slug: null,
+    filters: ['material', 'colour', 'design', 'product_type', 'price', 'availability'],
+  },
+  {
+    match: /(\bbelts?\b)/,
+    group: 'belts',
+    default_mode: 'multiple_sizes',
+    default_system: 'belt_size',
+    allowed_modes: ['multiple_sizes', 'free_size', 'custom_size'],
+    attributes: ['colour', 'material', 'buckle_type', 'belt_length'],
+    guide_slug: 'belts-watches',
+    filters: ['material', 'belt_length', 'colour', 'buckle_type', 'price', 'availability'],
+  },
+  {
+    match: /(watch|strap|timepiece)/,
+    group: 'watches',
+    default_mode: 'standard_size',
+    default_system: 'watch_size',
+    allowed_modes: ['standard_size', 'free_size', 'multiple_sizes', 'no_size', 'custom_size'],
+    attributes: ['dial_colour', 'dial_type', 'strap_material', 'strap_colour', 'case_diameter', 'strap_width', 'strap_length', 'watch_features'],
+    guide_slug: 'wrist-watches',
+    filters: ['dial_type', 'strap_material', 'case_diameter', 'colour', 'price', 'availability'],
+  },
+  {
+    match: /(hair-clip|claw-clip|hair-pin|rubber-band|scrunchie|hair-band|hair-comb|hair-accessor|clutch)/,
+    group: 'hair_accessories',
+    default_mode: 'no_size',
+    default_system: 'no_size',
+    allowed_modes: ['no_size', 'standard_size', 'free_size', 'custom_size'],
+    attributes: ['colour', 'design', 'pack_quantity', 'material'],
+    guide_slug: null,
+    filters: ['product_type', 'colour', 'material', 'pack_quantity', 'price', 'availability'],
+  },
+  {
+    match: /(skincare|face-wash|moisturiz|sunscreen|serum|cream|cleanser|toner|lip-care|body-care)/,
+    group: 'skincare',
+    default_mode: 'no_size',
+    default_system: 'no_size',
+    allowed_modes: ['no_size', 'standard_size', 'custom_size'],
+    attributes: ['brand', 'product_type', 'volume', 'weight', 'pack_quantity', 'variant_shade'],
+    guide_slug: null,
+    filters: ['brand', 'product_type', 'volume', 'weight', 'price', 'availability'],
+  },
+  {
+    match: /(beauty|makeup|cosmetic|grooming|personal-care)/,
+    group: 'beauty',
+    default_mode: 'no_size',
+    default_system: 'no_size',
+    allowed_modes: ['no_size', 'standard_size', 'custom_size'],
+    attributes: ['brand', 'product_type', 'volume', 'weight', 'variant_shade', 'pack_quantity'],
+    guide_slug: null,
+    filters: ['brand', 'product_type', 'volume', 'colour', 'price', 'availability'],
+  },
+  {
+    match: /(electronic|gadget|mobile-accessor|charg|led|cable|earphone|powerbank)/,
+    group: 'electronics',
+    default_mode: 'no_size',
+    default_system: 'no_size',
+    allowed_modes: ['no_size', 'standard_size', 'custom_size'],
+    attributes: ['model', 'connectivity', 'capacity', 'dimensions', 'colour', 'specs'],
+    guide_slug: null,
+    filters: ['brand', 'connectivity', 'colour', 'product_type', 'price', 'availability'],
+  },
+  {
+    match: /(tool|repair|multipurpose|equipment|hardware)/,
+    group: 'tools',
+    default_mode: 'no_size',
+    default_system: 'no_size',
+    allowed_modes: ['no_size', 'standard_size', 'custom_size'],
+    attributes: ['material', 'dimensions', 'piece_count', 'finish', 'specs'],
+    guide_slug: null,
+    filters: ['material', 'product_type', 'price', 'availability'],
+  },
+  {
+    match: /(bag|wallet|pouch|keychain|handbag)/,
+    group: 'bags_accessories',
+    default_mode: 'standard_size',
+    default_system: 'standard_size',
+    allowed_modes: ['no_size', 'standard_size', 'free_size', 'custom_size'],
+    attributes: ['colour', 'material', 'design', 'dimensions'],
+    guide_slug: null,
+    filters: ['material', 'colour', 'product_type', 'price', 'availability'],
+  },
+  {
+    match: /(daily-essential|household|storage|cleaning|utility)/,
+    group: 'daily_essentials',
+    default_mode: 'no_size',
+    default_system: 'no_size',
+    allowed_modes: ['no_size', 'standard_size', 'custom_size'],
+    attributes: ['material', 'pack_quantity', 'colour', 'capacity', 'dimensions'],
+    guide_slug: null,
+    filters: ['material', 'pack_quantity', 'colour', 'price', 'availability'],
+  },
+];
+
+const DEFAULT_RETAIL_RULE = {
+  group: 'general',
+  default_mode: 'no_size',
+  default_system: 'no_size',
+  allowed_modes: ['no_size', 'free_size', 'standard_size', 'multiple_sizes', 'custom_size'],
+  attributes: ['colour', 'material', 'design', 'pack_quantity'],
+  guide_slug: null,
+  filters: ['material', 'colour', 'brand', 'product_type', 'price', 'availability'],
+};
+
+/**
+ * 10 Main Categories & Expanded Subcategories for Shiv Novelty NX ONLY
+ */
+const SNNX_CATEGORIES = [
+  {
+    name: 'Jewellery & Imitation Jewellery',
+    slug: 'jewellery-imitation',
+    icon: 'gem',
+    description: 'Earrings, jhumkas, necklaces, pendant sets, rings, bangles, bracelets, anklets and imitation jewellery.',
+    sort_order: 1,
+    is_featured: true,
+    subcategories: [
+      { name: 'Earrings', slug: 'earrings' },
+      { name: 'Stud Earrings', slug: 'stud-earrings' },
+      { name: 'Hoop Earrings', slug: 'hoop-earrings' },
+      { name: 'Drop Earrings', slug: 'drop-earrings' },
+      { name: 'Jhumka', slug: 'jhumka' },
+      { name: 'Necklaces', slug: 'necklaces' },
+      { name: 'Pendant Sets', slug: 'pendant-sets' },
+      { name: 'Jewellery Sets', slug: 'jewellery-sets' },
+      { name: 'Rings', slug: 'rings' },
+      { name: 'Bangles', slug: 'bangles' },
+      { name: 'Bracelets', slug: 'bracelets' },
+      { name: 'Anklets', slug: 'anklets' },
+      { name: 'Mangalsutra', slug: 'mangalsutra' },
+      { name: 'Jewellery Accessories', slug: 'jewellery-accessories' },
+    ],
+  },
+  {
+    name: 'Hair Accessories',
+    slug: 'hair-accessories',
+    icon: 'sparkles',
+    description: 'Hair clips, claw clips, hair pins, rubber bands, scrunchies, hair bands, combs and combo sets.',
+    sort_order: 2,
+    is_featured: true,
+    subcategories: [
+      { name: 'Hair Clips', slug: 'hair-clips' },
+      { name: 'Claw Clips', slug: 'claw-clips' },
+      { name: 'Hair Pins', slug: 'hair-pins' },
+      { name: 'Rubber Bands', slug: 'rubber-bands' },
+      { name: 'Scrunchies', slug: 'scrunchies' },
+      { name: 'Hair Bands', slug: 'hair-bands' },
+      { name: 'Hair Combs', slug: 'hair-combs' },
+      { name: 'Hair Accessories Sets', slug: 'hair-accessories-sets' },
+    ],
+  },
+  {
+    name: 'Beauty & Personal Care',
+    slug: 'beauty-personal-care',
+    icon: 'palette',
+    description: 'Makeup, brushes, beauty tools, personal grooming and everyday beauty essentials.',
+    sort_order: 3,
+    is_featured: true,
+    subcategories: [
+      { name: 'Makeup', slug: 'makeup' },
+      { name: 'Makeup Accessories', slug: 'makeup-accessories' },
+      { name: 'Makeup Brushes', slug: 'makeup-brushes' },
+      { name: 'Beauty Tools', slug: 'beauty-tools' },
+      { name: 'Beauty Accessories', slug: 'beauty-accessories' },
+      { name: 'Personal Grooming', slug: 'personal-grooming' },
+      { name: 'Beauty Essentials', slug: 'beauty-essentials' },
+    ],
+  },
+  {
+    name: 'Skincare',
+    slug: 'skincare',
+    icon: 'droplets',
+    description: 'Face wash, moisturizers, sunscreen, serums, creams, cleansers, toners, lip care and body care.',
+    sort_order: 4,
+    is_featured: true,
+    subcategories: [
+      { name: 'Face Wash', slug: 'face-wash' },
+      { name: 'Moisturizers', slug: 'moisturizers' },
+      { name: 'Sunscreen', slug: 'sunscreen' },
+      { name: 'Serums', slug: 'serums' },
+      { name: 'Face Creams', slug: 'face-creams' },
+      { name: 'Cleansers', slug: 'cleansers' },
+      { name: 'Toners', slug: 'toners' },
+      { name: 'Lip Care', slug: 'lip-care' },
+      { name: 'Body Care', slug: 'body-care' },
+      { name: 'Skincare Accessories', slug: 'skincare-accessories' },
+    ],
+  },
+  {
+    name: 'Belts & Watches',
+    slug: 'belts-watches',
+    icon: 'watch',
+    description: 'Fashion belts, adjustable belts, wrist watches, fashion watches and watch straps.',
+    sort_order: 5,
+    is_featured: true,
+    subcategories: [
+      { name: 'Fashion Belts', slug: 'fashion-belts' },
+      { name: 'Casual Belts', slug: 'casual-belts' },
+      { name: 'Adjustable Belts', slug: 'adjustable-belts' },
+      { name: 'Wrist Watches', slug: 'wrist-watches' },
+      { name: 'Fashion Watches', slug: 'fashion-watches' },
+      { name: 'Watch Accessories', slug: 'watch-accessories' },
+      { name: 'Watch Straps', slug: 'watch-straps' },
+    ],
+  },
+  {
+    name: 'Daily Essentials',
+    slug: 'daily-essentials',
+    icon: 'home',
+    description: 'Personal essentials, household essentials, storage, utility and daily-use products.',
+    sort_order: 6,
+    is_featured: true,
+    subcategories: [
+      { name: 'Personal Essentials', slug: 'personal-essentials' },
+      { name: 'Household Essentials', slug: 'household-essentials' },
+      { name: 'Everyday Accessories', slug: 'everyday-accessories' },
+      { name: 'Storage Products', slug: 'storage-products' },
+      { name: 'Utility Products', slug: 'utility-products' },
+      { name: 'Daily-use Products', slug: 'daily-use-products' },
+    ],
+  },
+  {
+    name: 'Bags & Accessories',
+    slug: 'bags-accessories',
+    icon: 'shopping-bag',
+    description: 'Handbags, wallets, pouches, small bags, keychains and fashion accessories.',
+    sort_order: 7,
+    is_featured: true,
+    subcategories: [
+      { name: 'Handbags', slug: 'handbags' },
+      { name: 'Wallets', slug: 'wallets' },
+      { name: 'Pouches', slug: 'pouches' },
+      { name: 'Small Bags', slug: 'small-bags' },
+      { name: 'Keychains', slug: 'keychains' },
+      { name: 'Fashion Accessories', slug: 'fashion-accessories' },
+    ],
+  },
+  {
+    name: 'Electronics & Gadgets',
+    slug: 'electronics-gadgets',
+    icon: 'smartphone',
+    description: 'Mobile accessories, charging cables, small gadgets, utility electronics and LED accessories.',
+    sort_order: 8,
+    is_featured: true,
+    subcategories: [
+      { name: 'Mobile Accessories', slug: 'mobile-accessories' },
+      { name: 'Charging Accessories', slug: 'charging-accessories' },
+      { name: 'Small Gadgets', slug: 'small-gadgets' },
+      { name: 'Electronic Utility Products', slug: 'electronic-utility-products' },
+      { name: 'LED Accessories', slug: 'led-accessories' },
+    ],
+  },
+  {
+    name: 'General Purpose Tools',
+    slug: 'general-purpose-tools',
+    icon: 'wrench',
+    description: 'Household tools, utility tools, repair accessories and multipurpose tools.',
+    sort_order: 9,
+    is_featured: true,
+    subcategories: [
+      { name: 'Household Tools', slug: 'household-tools' },
+      { name: 'Utility Tools', slug: 'utility-tools' },
+      { name: 'Repair Accessories', slug: 'repair-accessories' },
+      { name: 'Multipurpose Products', slug: 'multipurpose-products' },
+    ],
+  },
+  {
+    name: 'Trending & Collections',
+    slug: 'trending-collections',
+    icon: 'star',
+    description: 'Trending products, best sellers, new arrivals, featured products and special deals.',
+    sort_order: 10,
+    is_featured: true,
+    subcategories: [
+      { name: 'Trending Products', slug: 'trending-products' },
+      { name: 'Best Sellers', slug: 'best-sellers' },
+      { name: 'New Arrivals', slug: 'new-arrivals' },
+      { name: 'Featured Products', slug: 'featured-products' },
+      { name: 'Special Deals', slug: 'special-deals' },
+      { name: 'Popular Collections', slug: 'popular-collections' },
+    ],
+  },
+];
+
+/**
+ * 4 Category-Specific Size Guides for Shiv Novelty NX (stored tenant-scoped in src_size_guides)
+ */
+const SNNX_SIZE_GUIDES = [
+  {
+    name: 'Bangle Size Guide (Indian Standard)',
+    category_slug: 'bangles',
+    garment_group: 'bangles',
+    size_system: 'bangle_size',
+    columns: [
+      { key: 'diameter_in', label: 'Inner Diameter (in)' },
+      { key: 'diameter_mm', label: 'Inner Diameter (mm)' },
+      { key: 'circumference_in', label: 'Circumference (in)' },
+      { key: 'fit_note', label: 'Hand Type' },
+    ],
+    rows: [
+      { size: '2.2', diameter_in: 2.125, diameter_mm: 54.0, circumference_in: 6.68, fit_note: 'Extra Small / Petite' },
+      { size: '2.4', diameter_in: 2.25, diameter_mm: 57.2, circumference_in: 7.07, fit_note: 'Small (Most Common)' },
+      { size: '2.6', diameter_in: 2.375, diameter_mm: 60.3, circumference_in: 7.46, fit_note: 'Medium (Most Common)' },
+      { size: '2.8', diameter_in: 2.5, diameter_mm: 63.5, circumference_in: 7.85, fit_note: 'Large' },
+      { size: '2.10', diameter_in: 2.625, diameter_mm: 66.7, circumference_in: 8.25, fit_note: 'Extra Large' },
+      { size: '2.12', diameter_in: 2.75, diameter_mm: 69.9, circumference_in: 8.64, fit_note: '2XL' },
+    ],
+    fit_note: 'Measure straight across the inside of an existing well-fitting bangle with a ruler (excluding the rim thickness). If between sizes, choose the larger size.',
+  },
+  {
+    name: 'Ring Size Guide (Indian & International)',
+    category_slug: 'rings',
+    garment_group: 'rings',
+    size_system: 'ring_size',
+    columns: [
+      { key: 'diameter_mm', label: 'Inner Diameter (mm)' },
+      { key: 'circumference_mm', label: 'Circumference (mm)' },
+      { key: 'us_size', label: 'US Size' },
+    ],
+    rows: [
+      { size: '6', diameter_mm: 14.5, circumference_mm: 45.5, us_size: '3.5' },
+      { size: '8', diameter_mm: 15.3, circumference_mm: 48.0, us_size: '4.5' },
+      { size: '10', diameter_mm: 15.9, circumference_mm: 50.0, us_size: '5.25' },
+      { size: '12', diameter_mm: 16.5, circumference_mm: 51.8, us_size: '6' },
+      { size: '14', diameter_mm: 17.2, circumference_mm: 54.0, us_size: '6.75' },
+      { size: '16', diameter_mm: 17.8, circumference_mm: 55.9, us_size: '7.5' },
+      { size: '18', diameter_mm: 18.5, circumference_mm: 58.1, us_size: '8.5' },
+      { size: '20', diameter_mm: 19.1, circumference_mm: 60.0, us_size: '9.25' },
+    ],
+    fit_note: 'Wrap a thin paper strip snugly around the base of your finger, mark the overlap, and measure the length in mm. Compare against Circumference (mm).',
+  },
+  {
+    name: 'Belt Size Guide (Inches & cm)',
+    category_slug: 'belts-watches',
+    garment_group: 'belts',
+    size_system: 'belt_size',
+    columns: [
+      { key: 'waist_in', label: 'Waist (in)' },
+      { key: 'waist_cm', label: 'Waist (cm)' },
+      { key: 'total_length_in', label: 'Belt Length to Center Hole (in)' },
+    ],
+    rows: [
+      { size: '28"', waist_in: '26–28', waist_cm: '66–71', total_length_in: 30 },
+      { size: '30"', waist_in: '28–30', waist_cm: '71–76', total_length_in: 32 },
+      { size: '32"', waist_in: '30–32', waist_cm: '76–81', total_length_in: 34 },
+      { size: '34"', waist_in: '32–34', waist_cm: '81–86', total_length_in: 36 },
+      { size: '36"', waist_in: '34–36', waist_cm: '86–91', total_length_in: 38 },
+      { size: '38"', waist_in: '36–38', waist_cm: '91–97', total_length_in: 40 },
+      { size: '40"', waist_in: '38–40', waist_cm: '97–102', total_length_in: 42 },
+      { size: '42"', waist_in: '40–42', waist_cm: '102–107', total_length_in: 44 },
+      { size: '44"', waist_in: '42–44', waist_cm: '107–112', total_length_in: 46 },
+    ],
+    fit_note: 'For the best fit, order your belt 2 inches larger than your waist measurement. Adjustable belts can be trimmed at the buckle end.',
+  },
+  {
+    name: 'Watch Dimensions Guide',
+    category_slug: 'wrist-watches',
+    garment_group: 'watches',
+    size_system: 'watch_size',
+    columns: [
+      { key: 'case_mm', label: 'Case Diameter' },
+      { key: 'strap_mm', label: 'Recommended Strap Width' },
+      { key: 'wrist_fit', label: 'Ideal Wrist Size' },
+    ],
+    rows: [
+      { size: '28mm', case_mm: '28 mm', strap_mm: '14 mm', wrist_fit: 'Slim / Petite (13–15 cm)' },
+      { size: '32mm', case_mm: '32 mm', strap_mm: '16 mm', wrist_fit: 'Small–Medium (14–16.5 cm)' },
+      { size: '36mm', case_mm: '36 mm', strap_mm: '18 mm', wrist_fit: 'Medium Classic (15–18 cm)' },
+      { size: '40mm', case_mm: '40 mm', strap_mm: '20 mm', wrist_fit: 'Medium–Standard (16.5–19 cm)' },
+      { size: '42mm', case_mm: '42 mm', strap_mm: '22 mm', wrist_fit: 'Bold / Large (17.5–20 cm)' },
+      { size: '44mm', case_mm: '44 mm', strap_mm: '22–24 mm', wrist_fit: 'Oversized / Sport (18.5+ cm)' },
+    ],
+    fit_note: 'Measure your wrist circumference just above the wrist bone. Case diameter is measured horizontally across the dial excluding the crown.',
+  },
+];
+
+const SNNX_SIZE_TEMPLATES = [
+  { name: 'No Size (Direct Purchase)', size_system: 'no_size', category_slug: 'hair-accessories', sizes: [], default_stock: 20, sort_order: 1 },
+  { name: 'Free Size / Adjustable', size_system: 'free_size', category_slug: 'bracelets', sizes: ['FREE SIZE'], default_stock: 15, sort_order: 2 },
+  { name: 'Standard Size', size_system: 'standard_size', category_slug: 'earrings', sizes: ['STANDARD SIZE'], default_stock: 15, sort_order: 3 },
+  { name: 'Bangles (Indian 2.2–2.10)', size_system: 'bangle_size', category_slug: 'bangles', sizes: ['2.2', '2.4', '2.6', '2.8', '2.10'], default_stock: 10, guide_slug: 'bangles', sort_order: 4 },
+  { name: 'Rings (Indian 6–18)', size_system: 'ring_size', category_slug: 'rings', sizes: ['6', '8', '10', '12', '14', '16', '18'], default_stock: 8, guide_slug: 'rings', sort_order: 5 },
+  { name: 'Belts (28"–40" Inches)', size_system: 'belt_size', category_slug: 'belts-watches', sizes: ['28"', '30"', '32"', '34"', '36"', '38"', '40"'], default_stock: 10, guide_slug: 'belts-watches', sort_order: 6 },
+  { name: 'Watches (Case 32mm–42mm)', size_system: 'watch_size', category_slug: 'wrist-watches', sizes: ['32mm', '36mm', '40mm', '42mm'], default_stock: 5, guide_slug: 'wrist-watches', sort_order: 7 },
+  { name: 'Necklace Lengths', size_system: 'necklace_length', category_slug: 'necklaces', sizes: ['16" (Choker)', '18" (Princess)', '20" (Matinee)', 'Adjustable'], default_stock: 10, sort_order: 8 },
+  { name: 'Bracelet Sizes', size_system: 'bracelet_size', category_slug: 'bracelets', sizes: ['6.0"', '6.5"', '7.0"', '7.5"', 'Adjustable'], default_stock: 10, sort_order: 9 },
+];
+
+function isClothingTenant(tenantKey = '') {
+  return String(tenantKey || '').toLowerCase() === 'shri_ram';
+}
+
+function detectRetailSizeConfig({ categorySlug = '', categoryName = '', title = '' } = {}) {
+  const haystack = `${categorySlug} ${categoryName} ${title}`.toLowerCase();
+  const matched = RETAIL_CATEGORY_RULES.find((r) => r.match.test(haystack)) || DEFAULT_RETAIL_RULE;
+  const sys = RETAIL_SIZE_SYSTEMS[matched.default_system] || RETAIL_SIZE_SYSTEMS.no_size;
+  return {
+    size_mode: matched.default_mode,
+    size_system: matched.default_system,
+    garment_group: matched.group,
+    allowed_modes: matched.allowed_modes,
+    label_prompt: sys.selector_label,
+    unit: sys.unit,
+    suggested_sizes: sys.suggested_sizes,
+    all_available_sizes: sys.all_sizes,
+    suggested_attributes: matched.attributes.map((k) => RETAIL_ATTRIBUTE_LIBRARY[k]).filter(Boolean),
+    suggested_guide_category: matched.guide_slug,
+    category_filters: matched.filters,
+  };
+}
+
+function getFiltersForCategory(categorySlug = '', categoryName = '') {
+  const haystack = `${categorySlug} ${categoryName}`.toLowerCase();
+  const matched = RETAIL_CATEGORY_RULES.find((r) => r.match.test(haystack)) || DEFAULT_RETAIL_RULE;
+  return matched.filters;
+}
+
+function getTenantSizeMatrixPayload(tenantKey = '') {
+  if (isClothingTenant(tenantKey)) {
+    return {
+      tenant_key: tenantKey,
+      is_clothing: true,
+      size_modes: [
+        { key: 'multiple_sizes', label: 'Multiple Sizes' },
+        { key: 'custom_size', label: 'Custom / Free Size' },
+      ],
+      size_systems: {
+        letter: { key: 'letter', label: 'Letter Sizes (XS–XXXXL)', mode: 'multiple_sizes', selector_label: 'Select Size', suggested_sizes: ['S', 'M', 'L', 'XL', 'XXL'] },
+        numerical_waist: { key: 'numerical_waist', label: 'Numerical Waist (26–46)', mode: 'multiple_sizes', selector_label: 'Select Waist Size', suggested_sizes: ['28', '30', '32', '34', '36', '38', '40'] },
+        footwear: { key: 'footwear', label: 'Shoe Size (UK)', mode: 'multiple_sizes', selector_label: 'Select Shoe Size (UK)', suggested_sizes: ['6', '7', '8', '9', '10', '11'] },
+        custom: { key: 'custom', label: 'Free Size / Custom', mode: 'custom_size', selector_label: 'Select Size Option', suggested_sizes: ['Free Size'] },
+      },
+      attribute_library: {},
+      category_rules: [],
+    };
+  }
+  return {
+    tenant_key: tenantKey || 'shiv_novelty_nx',
+    is_clothing: false,
+    size_modes: SIZE_MODES,
+    size_systems: RETAIL_SIZE_SYSTEMS,
+    attribute_library: RETAIL_ATTRIBUTE_LIBRARY,
+    category_rules: RETAIL_CATEGORY_RULES.map((r) => ({
+      group: r.group,
+      pattern: r.match.source,
+      default_mode: r.default_mode,
+      default_system: r.default_system,
+      allowed_modes: r.allowed_modes,
+      attributes: r.attributes,
+      guide_slug: r.guide_slug,
+      filters: r.filters,
+    })),
+  };
+}
+
+module.exports = {
+  SIZE_MODES,
+  RETAIL_SIZE_SYSTEMS,
+  RETAIL_ATTRIBUTE_LIBRARY,
+  RETAIL_CATEGORY_RULES,
+  DEFAULT_RETAIL_RULE,
+  SNNX_CATEGORIES,
+  SNNX_SIZE_GUIDES,
+  SNNX_SIZE_TEMPLATES,
+  isClothingTenant,
+  detectRetailSizeConfig,
+  getFiltersForCategory,
+  getTenantSizeMatrixPayload,
+};

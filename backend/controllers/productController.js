@@ -33,11 +33,13 @@ async function getDisabledGendersList(req) {
 }
 
 const { getEffectiveBusinessId, assertTenantAccess } = require('../middleware/tenant');
+const { isClothingTenant, getFiltersForCategory } = require('../config/tenantSizeMatrices');
 
 const getProducts = async (req, res) => {
   const {
     search, category, page = 1, limit = 12, featured, trending, sort = 'newest', seller, gender,
     color, colour, size, brand, min_price, max_price, in_stock, product_type,
+    material, design, volume, weight, pack_quantity, buckle_type, strap_material, dial_type, case_diameter, connectivity,
   } = req.query;
   const businessId = getEffectiveBusinessId(req);
   const disabledGenders = await getDisabledGendersList(req);
@@ -145,6 +147,25 @@ const getProducts = async (req, res) => {
   if (in_stock === 'true') {
     conditions.push(`EXISTS (SELECT 1 FROM src_product_variants vst WHERE vst.product_id = p.id AND COALESCE(vst.is_available,TRUE)=TRUE AND COALESCE(vst.stock,0) > 0)`);
   }
+  // Dynamic retail attribute filters (checks product.attributes, product.custom_attributes, and variant.attribute_values)
+  const attrFilters = { material, design, volume, weight, pack_quantity, buckle_type, strap_material, dial_type, case_diameter, connectivity };
+  for (const [k, rawVal] of Object.entries(attrFilters)) {
+    const val = rawVal ? String(rawVal).trim() : '';
+    if (!val) continue;
+    conditions.push(`(
+      LOWER(COALESCE(p.attributes->>'${k}', '')) = LOWER($${idx})
+      OR LOWER(COALESCE(p.custom_attributes->>'${k}', '')) = LOWER($${idx})
+      OR EXISTS (
+        SELECT 1 FROM src_product_variants va
+        WHERE va.product_id = p.id AND (
+          LOWER(COALESCE(va.attribute_values->>'${k}', '')) = LOWER($${idx})
+          ${k === 'material' ? `OR LOWER(COALESCE(va.material,'')) = LOWER($${idx})` : ''}
+        )
+      )
+    )`);
+    values.push(val);
+    idx++;
+  }
   if (disabledGenders.length > 0) {
     conditions.push(`(p.gender IS NULL OR LOWER(p.gender) != ALL($${idx}))`);
     values.push(disabledGenders);
@@ -158,7 +179,8 @@ const getProducts = async (req, res) => {
   const orderBy = orderMap[sort] || 'p.created_at DESC';
 
   const where = conditions.join(' AND ');
-  const _cacheKey = `t:${businessId}:products:list:${category||''}:${product_type||''}:${search||''}:${featured||''}:${trending||''}:${seller||''}:${normalizedGender||''}:${filterColor}:${size||''}:${brand||''}:${min_price||''}:${max_price||''}:${in_stock||''}:${disabledGenders.join(',')}:${sort}:${page}:${limit}`;
+  const attrSig = Object.entries(attrFilters).filter(([,v]) => v).map(([k,v]) => `${k}=${v}`).join('|');
+  const _cacheKey = `t:${businessId}:products:list:${category||''}:${product_type||''}:${search||''}:${featured||''}:${trending||''}:${seller||''}:${normalizedGender||''}:${filterColor}:${size||''}:${brand||''}:${min_price||''}:${max_price||''}:${in_stock||''}:${attrSig}:${disabledGenders.join(',')}:${sort}:${page}:${limit}`;
   try {
     const data = await cached(_cacheKey, CACHE.SHORT, async () => {
       const countRes = await pool.query(
@@ -205,7 +227,9 @@ const getProducts = async (req, res) => {
          WHERE ${where} ORDER BY ${orderBy} LIMIT $${idx} OFFSET $${idx + 1}`,
         values
       );
-      return { products: result.rows, total, page: Number(page), limit: Number(limit) };
+      const isRetailTenant = !isClothingTenant(req.tenant?.tenant_key);
+      const category_filters = isRetailTenant ? getFiltersForCategory(category || '', '') : [];
+      return { products: result.rows, total, page: Number(page), limit: Number(limit), category_filters };
     });
     res.json(data);
   } catch (err) {
@@ -253,11 +277,14 @@ const getProduct = async (req, res) => {
       ? bundle.colours.map(c => ({ name: c.color_name, hex: c.color_hex, family: c.colour_family }))
       : attrs.available_colours;
 
+    const isClothing = isClothingTenant(req.tenant?.tenant_key);
     res.json({
       ...product,
       size_system,
-      garment_group,
-      fit_type: product.fit_type || 'Regular Fit',
+      size_mode: product.size_mode || (isClothing ? 'multiple_sizes' : 'no_size'),
+      variant_attributes: Array.isArray(product.variant_attributes) ? product.variant_attributes : [],
+      garment_group: isClothing ? garment_group : (product.category_slug || 'general'),
+      fit_type: product.fit_type || (isClothing ? 'Regular Fit' : null),
       size_guide,
       images: images.rows,
       images_by_color: bundle.images_by_color,
@@ -272,10 +299,10 @@ const getProduct = async (req, res) => {
         colour_family: attrs.colour_family,
         hex_colour: bundle.colours[0]?.color_hex || attrs.hex_colour,
         colour_temperature: attrs.colour_temperature,
-        pattern: attrs.pattern,
-        fabric: attrs.fabric,
-        style: attrs.style,
-        occasion: attrs.occasion,
+        pattern: isClothing ? attrs.pattern : null,
+        fabric: isClothing ? attrs.fabric : null,
+        style: isClothing ? attrs.style : null,
+        occasion: isClothing ? attrs.occasion : null,
       },
     });
   } catch (err) {
@@ -333,7 +360,13 @@ const createProduct = async (req, res) => {
     const businessId = req.user.role === 'super_admin' && req.body.business_id
       ? Number(req.body.business_id)
       : getEffectiveBusinessId(req);
-    const effectiveGender = req.tenant?.tenant_key === 'shri_ram' ? (gender || 'men') : null;
+    const isClothing = isClothingTenant(req.tenant?.tenant_key);
+    const effectiveGender = isClothing ? (gender || 'men') : null;
+    const resolvedSizeMode = req.body.size_mode || (isClothing ? 'multiple_sizes' : (
+      ['no_size','free_size','standard_size'].includes(resolvedSizeSystem) ? resolvedSizeSystem : (parsedVariantsPre.length > 1 ? 'multiple_sizes' : 'no_size')
+    ));
+    const parsedVariantAttributes = parseJsonField(req.body.variant_attributes, []) || [];
+    const effWeightGrams = req.body.weight_grams !== undefined && req.body.weight_grams !== '' ? Number(req.body.weight_grams) : null;
     const productType = String(req.body.product_type || 'individual').toLowerCase();
     const parsedCustomAttrs = parseJsonField(req.body.custom_attributes, {}) || {};
     const parsedSeoMeta = parseJsonField(req.body.seo_meta, {}) || {};
@@ -365,19 +398,20 @@ const createProduct = async (req, res) => {
     const result = await client.query(
       `INSERT INTO src_products
          (business_id, title, description, price, mrp, purchase_price, discount_percent, category_id, seller_id, status, gender,
-          product_code, size_system, size_template_id, size_guide_id, fit_type, custom_size_guide,
+          product_code, size_system, size_mode, variant_attributes, size_template_id, size_guide_id, fit_type, custom_size_guide,
           product_type, custom_attributes, seo_meta, video_url, sku, secondary_category_ids,
-          hsn_code, gst_rate, barcode, manufacturer, tags, attributes, specifications,
+          hsn_code, gst_rate, barcode, manufacturer, weight_grams, tags, attributes, specifications,
           is_featured, is_trending, website_visible)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20::jsonb,$21,$22,$23::jsonb,$24,$25,$26,$27,$28::jsonb,$29::jsonb,$30::jsonb,$31,$32,$33) RETURNING *`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16,$17,$18,$19,$20,$21::jsonb,$22::jsonb,$23,$24,$25::jsonb,$26,$27,$28,$29,$30,$31::jsonb,$32::jsonb,$33::jsonb,$34,$35,$36) RETURNING *`,
       [
         businessId, String(title).trim(), description || null, effPrice, effMrp, effPurchasePrice, effDisc,
         category_id || null, req.user.id, status, effectiveGender,
-        productCode, resolvedSizeSystem, size_template_id || null, size_guide_id || null, fit_type || 'Standard',
+        productCode, resolvedSizeSystem, resolvedSizeMode, JSON.stringify(Array.isArray(parsedVariantAttributes) ? parsedVariantAttributes : []),
+        size_template_id || null, size_guide_id || null, fit_type || (isClothing ? 'Regular Fit' : 'Standard'),
         parsedCustomGuide ? JSON.stringify(parsedCustomGuide) : null,
         productType, JSON.stringify(parsedCustomAttrs), JSON.stringify(parsedSeoMeta),
         req.body.video_url || null, req.body.sku || null, JSON.stringify(parsedSecondaryCats),
-        req.body.hsn_code || null, effGstRate, req.body.barcode || null, req.body.manufacturer || null,
+        req.body.hsn_code || null, effGstRate, req.body.barcode || null, req.body.manufacturer || null, effWeightGrams,
         JSON.stringify(Array.isArray(parsedTags) ? parsedTags : []),
         JSON.stringify(parsedAttrs || {}),
         JSON.stringify(parsedSpecs || {}),
@@ -413,13 +447,23 @@ const createProduct = async (req, res) => {
       await syncProductVariants(client, product, parsedVariantsPre, {
         actorId: req.user?.id || null,
         reason: 'product_created',
-        businessId: req.user?.business_id || null,
+        businessId,
+        colours: savedColours,
+      });
+    } else if (!isClothing && req.body.create_default_variant !== 'false') {
+      // Auto-create a single inventory-tracked variant for No Size / Free Size / Standard Size retail products
+      const defSize = resolvedSizeMode === 'free_size' ? 'FREE SIZE' : (resolvedSizeMode === 'standard_size' ? 'STANDARD SIZE' : 'NO SIZE');
+      const defStock = Math.max(0, Number(req.body.stock || req.body.default_stock || 0));
+      await syncProductVariants(client, product, [{ size: defSize, stock: defStock, sku: req.body.sku || '', mrp: effMrp, selling_price: effDisc > 0 ? Math.round(effMrp * (1 - effDisc / 100)) : effMrp }], {
+        actorId: req.user?.id || null,
+        reason: 'product_created',
+        businessId,
         colours: savedColours,
       });
     }
 
-    // Auto-classify structured colour & fashion attributes if no explicit colours were provided
-    if (!savedColours.length) {
+    // Auto-classify structured colour & fashion attributes ONLY for clothing tenants
+    if (isClothing && !savedColours.length) {
       try {
         const attrs = inferProductAttributes({ title, description, gender });
         await client.query(
@@ -521,6 +565,31 @@ const updateProduct = async (req, res) => {
     if (category_id !== undefined)       { fields.push(`category_id=$${idx++}`);       values.push(category_id || null); }
     if (gender !== undefined)            { fields.push(`gender=$${idx++}`);            values.push(gender); }
     if (size_system !== undefined)       { fields.push(`size_system=$${idx++}`);       values.push(size_system || null); }
+    if (req.body.size_mode !== undefined){ fields.push(`size_mode=$${idx++}`);         values.push(req.body.size_mode || 'no_size'); }
+    if (req.body.variant_attributes !== undefined) {
+      const parsedVA = parseJsonField(req.body.variant_attributes, []);
+      fields.push(`variant_attributes=$${idx++}`);
+      values.push(JSON.stringify(Array.isArray(parsedVA) ? parsedVA : []));
+    }
+    if (req.body.weight_grams !== undefined && req.body.weight_grams !== '') { fields.push(`weight_grams=$${idx++}`); values.push(Number(req.body.weight_grams)); }
+    if (req.body.sku !== undefined)      { fields.push(`sku=$${idx++}`);               values.push(req.body.sku || null); }
+    if (req.body.video_url !== undefined){ fields.push(`video_url=$${idx++}`);         values.push(req.body.video_url || null); }
+    if (req.body.product_type !== undefined) { fields.push(`product_type=$${idx++}`);  values.push(String(req.body.product_type || 'individual').toLowerCase()); }
+    if (req.body.secondary_category_ids !== undefined) {
+      const parsedSC = parseJsonField(req.body.secondary_category_ids, []);
+      fields.push(`secondary_category_ids=$${idx++}`);
+      values.push(JSON.stringify(Array.isArray(parsedSC) ? parsedSC : []));
+    }
+    if (req.body.seo_meta !== undefined) {
+      const parsedSeo = parseJsonField(req.body.seo_meta, {});
+      fields.push(`seo_meta=$${idx++}`);
+      values.push(JSON.stringify(parsedSeo || {}));
+    }
+    if (req.body.custom_attributes !== undefined) {
+      const parsedCA = parseJsonField(req.body.custom_attributes, {});
+      fields.push(`custom_attributes=$${idx++}`);
+      values.push(JSON.stringify(parsedCA || {}));
+    }
     if (size_template_id !== undefined)  { fields.push(`size_template_id=$${idx++}`);  values.push(size_template_id || null); }
     if (size_guide_id !== undefined)     { fields.push(`size_guide_id=$${idx++}`);     values.push(size_guide_id || null); }
     if (fit_type !== undefined)          { fields.push(`fit_type=$${idx++}`);          values.push(fit_type || 'Regular Fit'); }
@@ -587,6 +656,23 @@ const updateProduct = async (req, res) => {
       result = await client.query('SELECT * FROM src_products WHERE id=$1', [req.params.id]);
     }
     const updatedProduct = result.rows[0];
+
+    // Sync many-to-many categories if primary or secondary changed
+    if (category_id !== undefined || req.body.secondary_category_ids !== undefined) {
+      const primId = updatedProduct.category_id ? Number(updatedProduct.category_id) : null;
+      const secArr = Array.isArray(updatedProduct.secondary_category_ids) ? updatedProduct.secondary_category_ids : [];
+      const allCats = new Set();
+      if (primId) allCats.add(primId);
+      for (const sc of secArr) { if (Number(sc)) allCats.add(Number(sc)); }
+      await client.query(`DELETE FROM src_product_categories WHERE product_id = $1 AND business_id = $2`, [updatedProduct.id, updatedProduct.business_id]).catch(() => {});
+      for (const cid of allCats) {
+        await client.query(
+          `INSERT INTO src_product_categories (business_id, product_id, category_id, is_primary)
+           VALUES ($1,$2,$3,$4) ON CONFLICT (product_id, category_id) DO NOTHING`,
+          [updatedProduct.business_id, updatedProduct.id, cid, cid === primId]
+        ).catch(() => {});
+      }
+    }
 
     const hasExplicitColoursField = colours !== undefined || colors !== undefined;
     const parsedVariants = parseJsonField(variants, null) ?? parseJsonField(sizes, undefined);

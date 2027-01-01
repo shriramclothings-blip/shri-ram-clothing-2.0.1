@@ -16,25 +16,28 @@ const inp = {
 };
 
 const SYSTEM_LABELS = {
-  letter: 'Letter Sizes (XS–XXXXL)',
-  numerical_waist: 'Numerical Waist (26–46)',
-  custom: 'Custom / Free Size',
+  no_size: 'No Size (Direct Purchase)',
+  free_size: 'Free Size / Adjustable',
+  standard_size: 'Standard Size',
+  bangle_size: 'Bangle Size (Indian 2.2–2.12)',
+  ring_size: 'Ring Size (Indian 6–22)',
+  bracelet_size: 'Bracelet Size',
+  necklace_length: 'Necklace Length',
+  belt_size: 'Belt Length (Inches)',
+  watch_size: 'Watch Case Diameter (mm)',
+  custom: 'Custom Size',
 };
 
 const UPPERWEAR_COLS = [
-  { key: 'chest', label: 'Chest' },
-  { key: 'shoulder', label: 'Shoulder' },
-  { key: 'length', label: 'Body Length' },
-  { key: 'sleeve', label: 'Sleeve Length' },
+  { key: 'diameter_in', label: 'Inner Diameter (in)' },
+  { key: 'diameter_mm', label: 'Inner Diameter (mm)' },
+  { key: 'circumference_in', label: 'Circumference (in)' },
 ];
 
 const BOTTOMWEAR_COLS = [
-  { key: 'waist', label: 'Waist' },
-  { key: 'hip', label: 'Hip' },
-  { key: 'inseam', label: 'Inseam' },
-  { key: 'outseam', label: 'Outseam' },
-  { key: 'thigh', label: 'Thigh' },
-  { key: 'leg_opening', label: 'Leg Opening' },
+  { key: 'waist_in', label: 'Waist (in)' },
+  { key: 'waist_cm', label: 'Waist (cm)' },
+  { key: 'total_length_in', label: 'Length to Center Hole (in)' },
 ];
 
 export default function AdminSizeTemplates() {
@@ -49,10 +52,10 @@ export default function AdminSizeTemplates() {
   const [editingTpl, setEditingTpl] = useState(null);
   const [tplForm, setTplForm] = useState({
     name: '',
-    size_system: 'letter',
-    garment_group: 'upperwear',
-    category_slug: '',
-    sizesText: 'S, M, L, XL, XXL',
+    size_system: 'bangle_size',
+    garment_group: 'bangles',
+    category_slug: 'bangles',
+    sizesText: '2.2, 2.4, 2.6, 2.8, 2.10',
     default_guide_id: '',
     description: '',
     is_active: true,
@@ -68,16 +71,16 @@ export default function AdminSizeTemplates() {
   const [editingGuide, setEditingGuide] = useState(null);
   const [guideForm, setGuideForm] = useState({
     name: '',
-    category_slug: '',
-    garment_group: 'upperwear',
-    size_system: 'letter',
-    fit_note: '',
+    category_slug: 'bangles',
+    garment_group: 'bangles',
+    size_system: 'bangle_size',
+    fit_note: 'Measure across the inside of a well-fitting bangle.',
     columns: UPPERWEAR_COLS,
     rows: [
-      { size: 'S', chest: 38, shoulder: 17, length: 27, sleeve: 8.5 },
-      { size: 'M', chest: 40, shoulder: 17.8, length: 28, sleeve: 9 },
-      { size: 'L', chest: 42, shoulder: 18.5, length: 29, sleeve: 9.5 },
-      { size: 'XL', chest: 44, shoulder: 19.3, length: 30, sleeve: 10 },
+      { size: '2.2', diameter_in: 2.125, diameter_mm: 54.0, circumference_in: 6.68 },
+      { size: '2.4', diameter_in: 2.25, diameter_mm: 57.2, circumference_in: 7.07 },
+      { size: '2.6', diameter_in: 2.375, diameter_mm: 60.3, circumference_in: 7.46 },
+      { size: '2.8', diameter_in: 2.5, diameter_mm: 63.5, circumference_in: 7.85 },
     ],
   });
   const [previewUnit, setPreviewUnit] = useState('in');
@@ -109,10 +112,10 @@ export default function AdminSizeTemplates() {
     setEditingTpl(null);
     setTplForm({
       name: '',
-      size_system: 'letter',
-      garment_group: 'upperwear',
-      category_slug: '',
-      sizesText: 'S, M, L, XL, XXL',
+      size_system: 'bangle_size',
+      garment_group: 'bangles',
+      category_slug: 'bangles',
+      sizesText: '2.2, 2.4, 2.6, 2.8, 2.10',
       default_guide_id: guides[0]?.id ? String(guides[0].id) : '',
       description: '',
       is_active: true,

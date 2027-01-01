@@ -481,18 +481,26 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
   for (const r of existingRes.rows) {
     const ck = String(r.color || '').trim().toLowerCase();
     const sk = String(r.size || '').trim().toUpperCase();
-    existingByColorSize.set(`${ck}::${sk}`, r);
-    if (!ck) existingUncolouredBySize.set(sk, r);
+    const lk = String(r.variant_label || '').trim().toLowerCase();
+    existingByColorSize.set(`${ck}::${sk}::${lk}`, r);
+    if (!ck && !lk) existingUncolouredBySize.set(sk, r);
   }
 
-  // Deduplicate incoming variants strictly on (trimmed lowercase color, trimmed uppercase size)
+  // Deduplicate incoming variants on (color, size, variant_label, sorted attribute_values)
+  // so retail products (e.g. Skincare 30ml vs 50ml, Pack of 2 vs 4) never collapse!
   const dedupedMap = new Map();
   for (const raw of (Array.isArray(variantsInput) ? variantsInput : [])) {
-    const sz = String(raw?.size || '').trim();
-    if (!sz) continue;
-    const col = String(raw?.color ?? raw?.color_name ?? '').trim();
-    const dedupKey = `${col.toLowerCase()}::${sz.toUpperCase()}`;
-    dedupedMap.set(dedupKey, { ...raw, _cleanSize: sz, _cleanColor: col });
+    const rawSz = String(raw?.size || '').trim();
+    const attrVals = raw?.attribute_values && typeof raw.attribute_values === 'object' ? raw.attribute_values : {};
+    const attrKeys = Object.keys(attrVals).sort();
+    const attrSig = attrKeys.length ? attrKeys.map(k => `${k}=${String(attrVals[k] ?? '').trim().toLowerCase()}`).join('|') : '';
+    const vLabel = String(raw?.variant_label || '').trim();
+    const sz = rawSz || (vLabel ? 'STANDARD' : 'NO SIZE');
+    const col = String(raw?.color ?? raw?.color_name ?? attrVals.colour ?? attrVals.color ?? '').trim();
+    const dedupKey = attrSig || vLabel
+      ? `${col.toLowerCase()}::${sz.toUpperCase()}::${vLabel.toLowerCase()}::${attrSig}`
+      : `${col.toLowerCase()}::${sz.toUpperCase()}`;
+    dedupedMap.set(dedupKey, { ...raw, _cleanSize: sz, _cleanColor: col, _attrVals: attrVals, _variantLabel: vLabel || null });
   }
   const normalizedInputs = Array.from(dedupedMap.values());
 
@@ -510,14 +518,14 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
       ? (raw.color_hex ? String(raw.color_hex).trim() : (colObj?.color_hex || normalizeColourEntry(colorStr).hex))
       : null;
 
-    const matchByKey = existingByColorSize.get(`${colorStr.toLowerCase()}::${sizeStr.toUpperCase()}`);
+    const matchByKey = existingByColorSize.get(`${colorStr.toLowerCase()}::${sizeStr.toUpperCase()}::${(raw._variantLabel || '').toLowerCase()}`);
     const matchById = raw.id ? existingById.get(Number(raw.id)) : null;
-    // Prefer exact (color, size) match when another row already owns that key; otherwise allow editing by id safely
+    // Prefer exact (color, size, label) match when another row already owns that key; otherwise allow editing by id safely
     const match =
       (matchByKey && (!matchById || matchByKey.id === matchById.id) ? matchByKey : null) ||
       (matchById && !keptIds.has(matchById.id) ? matchById : null) ||
       matchByKey ||
-      (colorStr ? null : existingUncolouredBySize.get(sizeStr.toUpperCase())) ||
+      (colorStr || raw._variantLabel ? null : existingUncolouredBySize.get(sizeStr.toUpperCase())) ||
       null;
 
     const parsedStock = Number(raw.stock);
@@ -567,6 +575,13 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
     const finalColor = explicitColorCleared ? null : (colorStr || match?.color || null);
     const finalColorId = explicitColorCleared ? null : (colorId || match?.color_id || null);
     const finalColorHex = explicitColorCleared ? null : (colorHex || match?.color_hex || null);
+    const attrValsJson = JSON.stringify(raw._attrVals && Object.keys(raw._attrVals).length ? raw._attrVals : (match?.attribute_values || {}));
+    const varImageUrl = raw.image_url !== undefined ? (raw.image_url || null) : (match?.image_url || null);
+    const packQty = raw.pack_quantity !== undefined && raw.pack_quantity !== '' && raw.pack_quantity !== null
+      ? (Number.isFinite(Number(raw.pack_quantity)) ? Number(raw.pack_quantity) : match?.pack_quantity || null)
+      : (match?.pack_quantity ?? null);
+    const finalLabel = raw._variantLabel || match?.variant_label || null;
+    const finalMaterial = raw.material || raw._attrVals?.material || match?.material || null;
 
     let saved;
     if (match) {
@@ -576,14 +591,17 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
          SET size=$1, stock=$2, extra_price=$3, sku=$4, barcode=$5, weight_grams=$6,
              is_available=$7, sort_order=$8, measurements=$9::jsonb,
              color=$10, color_id=$11, color_hex=$12, mrp=$13, selling_price=$14, discount_percent=$15,
-             cost_price=$16, low_stock_threshold=$17, material=$18, updated_at=NOW()
-         WHERE id=$19 RETURNING *`,
+             cost_price=$16, low_stock_threshold=$17, material=$18,
+             attribute_values=$19::jsonb, image_url=$20, pack_quantity=$21, variant_label=$22,
+             updated_at=NOW()
+         WHERE id=$23 RETURNING *`,
         [
           sizeStr, stockNum, extraPrice, sku, barcode, weightGrams,
           isAvailable, i + 1, JSON.stringify(measurements),
           finalColor, finalColorId, finalColorHex,
           mrpNum, sellingPriceNum, discountPctNum,
-          costPriceNum, lowStockThresh, raw.material || match.material || null,
+          costPriceNum, lowStockThresh, finalMaterial,
+          attrValsJson, varImageUrl, packQty, finalLabel,
           match.id,
         ]
       );
@@ -602,12 +620,14 @@ async function syncProductVariants(client, product, variantsInput = [], { actorI
       const ins = await client.query(
         `INSERT INTO src_product_variants
            (product_id, size, stock, extra_price, sku, barcode, weight_grams, is_available, sort_order, measurements,
-            color, color_id, color_hex, mrp, selling_price, discount_percent, cost_price, low_stock_threshold, material, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19,NOW()) RETURNING *`,
+            color, color_id, color_hex, mrp, selling_price, discount_percent, cost_price, low_stock_threshold, material,
+            attribute_values, image_url, pack_quantity, variant_label, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21,$22,$23,NOW()) RETURNING *`,
         [
           product.id, sizeStr, stockNum, extraPrice, sku, barcode, weightGrams, isAvailable, i + 1, JSON.stringify(measurements),
           finalColor, finalColorId, finalColorHex, mrpNum, sellingPriceNum, discountPctNum,
-          costPriceNum, lowStockThresh, raw.material || null,
+          costPriceNum, lowStockThresh, finalMaterial,
+          attrValsJson, varImageUrl, packQty, finalLabel,
         ]
       );
       saved = ins.rows[0];
@@ -840,7 +860,8 @@ function buildProductVariantBundle(product, imagesRows = [], variantsRows = [], 
       selling_price: pricing.selling_price,
       variant_price: pricing.selling_price,
       discount_percent: pricing.discount_percent,
-      image_url: pickImageForColor(cName, v.color_id || colMeta?.id),
+      image_url: v.image_url || pickImageForColor(cName, v.color_id || colMeta?.id),
+      attribute_values: v.attribute_values && typeof v.attribute_values === 'object' ? v.attribute_values : {},
     };
   });
 
@@ -957,19 +978,28 @@ async function adjustVariantStock(client, { variantId, delta, reason = 'order_sa
 }
 
 async function getEffectiveSizeGuide(product = {}, variants = []) {
+  // Never attach a size guide to no_size / free_size products unless explicitly assigned
+  if (['no_size'].includes(String(product.size_mode || '').toLowerCase()) && !product.size_guide_id && !product.custom_size_guide) {
+    return null;
+  }
+
   // 1. Custom size guide stored on product itself
   if (product.custom_size_guide && Array.isArray(product.custom_size_guide.rows) && product.custom_size_guide.rows.length) {
     return { source: 'product_custom', ...product.custom_size_guide };
   }
 
-  // 2. Explicit size_guide_id on product
+  const bizId = product.business_id || null;
+
+  // 2. Explicit size_guide_id on product (strictly tenant-scoped when business_id known)
   let guide = null;
   if (product.size_guide_id) {
-    const r = await pool.query(`SELECT * FROM src_size_guides WHERE id = $1 LIMIT 1`, [product.size_guide_id]);
+    const r = bizId
+      ? await pool.query(`SELECT * FROM src_size_guides WHERE id = $1 AND business_id = $2 LIMIT 1`, [product.size_guide_id, bizId])
+      : await pool.query(`SELECT * FROM src_size_guides WHERE id = $1 LIMIT 1`, [product.size_guide_id]);
     guide = r.rows[0] || null;
   }
 
-  // 3. Auto-match size guide based on effective size system & category
+  // 3. Auto-match size guide based on effective size system & category (strictly same tenant!)
   const sizeSys = resolveProductSizeSystem(product, variants);
   const detected = detectSizeConfiguration({
     categorySlug: product.category_slug,
@@ -978,17 +1008,35 @@ async function getEffectiveSizeGuide(product = {}, variants = []) {
     existingVariants: variants,
   });
 
-  if (!guide) {
-    if (detected.suggested_guide_category) {
-      const r = await pool.query(
-        `SELECT * FROM src_size_guides WHERE is_active = TRUE AND (category_slug = $1 OR size_system = $2) ORDER BY (category_slug = $1) DESC, id ASC LIMIT 1`,
-        [detected.suggested_guide_category, sizeSys]
-      );
-      guide = r.rows[0] || null;
-    }
-    if (!guide) {
-      const r = await pool.query(`SELECT * FROM src_size_guides WHERE is_active = TRUE AND size_system = $1 ORDER BY id ASC LIMIT 1`, [sizeSys]);
-      guide = r.rows[0] || null;
+  if (!guide && !['no_size', 'free_size', 'standard_size'].includes(String(product.size_mode || sizeSys).toLowerCase())) {
+    if (bizId) {
+      if (detected.suggested_guide_category || product.category_slug) {
+        const slugTry = detected.suggested_guide_category || product.category_slug || '';
+        const r = await pool.query(
+          `SELECT * FROM src_size_guides WHERE is_active = TRUE AND business_id = $1 AND (category_slug = $2 OR size_system = $3) ORDER BY (category_slug = $2) DESC, id ASC LIMIT 1`,
+          [bizId, slugTry, sizeSys]
+        );
+        guide = r.rows[0] || null;
+      }
+      if (!guide) {
+        const r = await pool.query(
+          `SELECT * FROM src_size_guides WHERE is_active = TRUE AND business_id = $1 AND size_system = $2 ORDER BY id ASC LIMIT 1`,
+          [bizId, sizeSys]
+        );
+        guide = r.rows[0] || null;
+      }
+    } else {
+      if (detected.suggested_guide_category) {
+        const r = await pool.query(
+          `SELECT * FROM src_size_guides WHERE is_active = TRUE AND (category_slug = $1 OR size_system = $2) ORDER BY (category_slug = $1) DESC, id ASC LIMIT 1`,
+          [detected.suggested_guide_category, sizeSys]
+        );
+        guide = r.rows[0] || null;
+      }
+      if (!guide) {
+        const r = await pool.query(`SELECT * FROM src_size_guides WHERE is_active = TRUE AND size_system = $1 ORDER BY id ASC LIMIT 1`, [sizeSys]);
+        guide = r.rows[0] || null;
+      }
     }
   }
 

@@ -2,6 +2,12 @@
 
 const { pool } = require('../config/db');
 const { invalidate } = require('../services/cacheService');
+const { getEffectiveBusinessId } = require('../middleware/tenant');
+const {
+  isClothingTenant,
+  detectRetailSizeConfig,
+  getTenantSizeMatrixPayload,
+} = require('../config/tenantSizeMatrices');
 const {
   COLOUR_PALETTE,
   sortVariants,
@@ -15,50 +21,92 @@ const {
   generateUniqueVariantBarcode,
 } = require('../services/SizeManagementService');
 
+// ── Public: Tenant-Specific Size Matrix & Attribute Library ──────────────────
+const getTenantMatrix = async (req, res) => {
+  try {
+    const businessId = getEffectiveBusinessId(req);
+    const tenantKey = req.tenant?.tenant_key || '';
+    const [tplRes, guideRes, attrRes] = await Promise.all([
+      pool.query(
+        `SELECT t.*, t.size_guide_id AS default_guide_id, g.name AS guide_name
+         FROM src_size_templates t
+         LEFT JOIN src_size_guides g ON g.id = t.size_guide_id
+         WHERE t.is_active = TRUE AND (t.business_id = $1 OR ($2 = TRUE AND t.business_id IS NULL))
+         ORDER BY t.sort_order ASC, t.id ASC`,
+        [businessId, isClothingTenant(tenantKey)]
+      ),
+      pool.query(
+        `SELECT * FROM src_size_guides
+         WHERE is_active = TRUE AND (business_id = $1 OR ($2 = TRUE AND business_id IS NULL))
+         ORDER BY id ASC`,
+        [businessId, isClothingTenant(tenantKey)]
+      ),
+      pool.query(
+        `SELECT * FROM src_tenant_attribute_templates WHERE business_id = $1 ORDER BY id ASC`,
+        [businessId]
+      ).catch(() => ({ rows: [] })),
+    ]);
+
+    res.json({
+      ...getTenantSizeMatrixPayload(tenantKey),
+      templates: tplRes.rows,
+      guides: guideRes.rows,
+      attribute_templates: attrRes.rows,
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
 // ── Public: Auto-detect suggested size system & template for category/title ──
 const detectForCategory = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
+    const tenantKey = req.tenant?.tenant_key || '';
+    const clothing = isClothingTenant(tenantKey);
     const { category_id, category_slug, category_name, title } = req.query;
     let slug = category_slug || '';
     let name = category_name || '';
 
     if (category_id && !slug) {
-      const catRes = await pool.query('SELECT id, name, slug FROM src_categories WHERE id = $1 LIMIT 1', [category_id]);
+      const catRes = await pool.query(
+        'SELECT id, name, slug FROM src_categories WHERE id = $1 AND business_id = $2 LIMIT 1',
+        [category_id, businessId]
+      );
       if (catRes.rows.length) {
         slug = catRes.rows[0].slug || '';
         name = catRes.rows[0].name || '';
       }
     }
 
-    const detected = detectSizeConfiguration({
-      categorySlug: slug,
-      categoryName: name,
-      title: title || '',
-    });
+    const detected = clothing
+      ? detectSizeConfiguration({ categorySlug: slug, categoryName: name, title: title || '' })
+      : detectRetailSizeConfig({ categorySlug: slug, categoryName: name, title: title || '' });
 
     const [templatesRes, guidesRes] = await Promise.all([
       pool.query(
         `SELECT t.*, t.size_guide_id AS default_guide_id, g.name AS guide_name,
-                COALESCE(g.garment_group, CASE WHEN t.size_system = 'numerical_waist' THEN 'bottomwear' ELSE 'upperwear' END) AS garment_group
+                COALESCE(g.garment_group, t.category_slug, 'general') AS garment_group
          FROM src_size_templates t
          LEFT JOIN src_size_guides g ON g.id = t.size_guide_id
-         WHERE t.is_active = TRUE
+         WHERE t.is_active = TRUE AND (t.business_id = $3 OR ($4 = TRUE AND t.business_id IS NULL))
          ORDER BY (t.size_system = $1) DESC, (t.category_slug = $2) DESC, t.sort_order ASC, t.id ASC`,
-        [detected.size_system, detected.suggested_guide_category || slug || '']
+        [detected.size_system, detected.suggested_guide_category || slug || '', businessId, clothing]
       ),
       pool.query(
-        `SELECT id, name, category_slug, garment_group, size_system, fit_note
+        `SELECT id, name, category_slug, garment_group, size_system, fit_note, columns, rows
          FROM src_size_guides
-         WHERE is_active = TRUE
+         WHERE is_active = TRUE AND (business_id = $3 OR ($4 = TRUE AND business_id IS NULL))
          ORDER BY (category_slug = $1) DESC, (size_system = $2) DESC, id ASC`,
-        [detected.suggested_guide_category || '', detected.size_system]
+        [detected.suggested_guide_category || '', detected.size_system, businessId, clothing]
       ),
     ]);
 
     res.json({
+      is_clothing: clothing,
       detected,
       suggested_template: templatesRes.rows[0] || null,
-      suggested_guide: guidesRes.rows[0] || null,
+      suggested_guide: guidesRes.rows.find(g => g.category_slug === detected.suggested_guide_category || g.size_system === detected.size_system) || null,
       templates: templatesRes.rows,
       guides: guidesRes.rows,
     });
@@ -70,28 +118,38 @@ const detectForCategory = async (req, res) => {
 // ── Public: Full size configuration + dynamic size guide for a product ───────
 const getProductSizing = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const pRes = await pool.query(
       `SELECT p.*, c.slug AS category_slug, c.name AS category_name
        FROM src_products p
        LEFT JOIN src_categories c ON c.id = p.category_id
-       WHERE p.id = $1 AND p.deleted_at IS NULL LIMIT 1`,
-      [req.params.productId]
+       WHERE p.id = $1 AND p.business_id = $2 AND p.deleted_at IS NULL LIMIT 1`,
+      [req.params.productId, businessId]
     );
     if (!pRes.rows.length) return res.status(404).json({ message: 'Product not found' });
     const product = pRes.rows[0];
+    const clothing = isClothingTenant(req.tenant?.tenant_key);
 
     const vRes = await pool.query(`SELECT * FROM src_product_variants WHERE product_id = $1`, [product.id]);
     const variants = sortVariants(vRes.rows);
     const size_system = resolveProductSizeSystem(product, variants);
-    const garment_group = inferGarmentGroup(product.category_slug, product.category_name, product.title);
+    const size_mode = product.size_mode || (clothing ? 'multiple_sizes' : (
+      ['no_size', 'free_size', 'standard_size'].includes(size_system) ? size_system : 'no_size'
+    ));
+    const garment_group = clothing ? inferGarmentGroup(product.category_slug, product.category_name, product.title) : (product.category_slug || 'general');
     const size_guide = await getEffectiveSizeGuide(product, variants);
+    const retailMeta = clothing ? null : detectRetailSizeConfig({ categorySlug: product.category_slug, categoryName: product.category_name, title: product.title });
 
     res.json({
       product_id: product.id,
+      is_clothing: clothing,
+      size_mode,
       size_system,
       garment_group,
-      fit_type: product.fit_type || 'Regular Fit',
-      size_label: size_system === 'numerical_waist' ? 'Select Waist Size' : 'Select Size',
+      fit_type: clothing ? (product.fit_type || 'Regular Fit') : null,
+      size_label: clothing
+        ? (size_system === 'numerical_waist' ? 'Select Waist Size' : 'Select Size')
+        : (retailMeta?.label_prompt || 'Select Option'),
       variants,
       size_guide,
     });
@@ -143,15 +201,18 @@ const listSizeTypes = async (_req, res) => {
   }
 };
 
-// ── Admin: Size Templates CRUD & Duplicate ────────────────────────────────────
-const listTemplates = async (_req, res) => {
+// ── Admin: Size Templates CRUD & Duplicate (Tenant-Scoped) ───────────────────
+const listTemplates = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const r = await pool.query(
       `SELECT t.*, t.size_guide_id AS default_guide_id, g.name AS guide_name,
-              COALESCE(g.garment_group, CASE WHEN t.size_system = 'numerical_waist' THEN 'bottomwear' ELSE 'upperwear' END) AS garment_group
+              COALESCE(g.garment_group, t.category_slug, 'general') AS garment_group
        FROM src_size_templates t
        LEFT JOIN src_size_guides g ON g.id = t.size_guide_id
-       ORDER BY t.sort_order ASC, t.size_system ASC, t.id ASC`
+       WHERE t.business_id = $1
+       ORDER BY t.sort_order ASC, t.size_system ASC, t.id ASC`,
+      [businessId]
     );
     res.json(r.rows);
   } catch (err) {
@@ -161,9 +222,10 @@ const listTemplates = async (_req, res) => {
 
 const createTemplate = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const {
       name,
-      size_system = 'letter',
+      size_system = 'no_size',
       category_slug = null,
       gender = 'all',
       sizes = [],
@@ -182,9 +244,9 @@ const createTemplate = async (req, res) => {
     const guideId = size_guide_id || default_guide_id || null;
     const r = await pool.query(
       `INSERT INTO src_size_templates
-         (name, size_system, category_slug, gender, sizes, default_stock, size_guide_id, is_active, sort_order)
-       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9) RETURNING *, size_guide_id AS default_guide_id`,
-      [name.trim(), size_system, category_slug || null, gender, JSON.stringify(cleanSizes), Number(default_stock || 10), guideId, !!is_active, Number(sort_order || 10)]
+         (business_id, name, size_system, category_slug, gender, sizes, default_stock, size_guide_id, is_active, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10) RETURNING *, size_guide_id AS default_guide_id`,
+      [businessId, name.trim(), size_system, category_slug || null, gender, JSON.stringify(cleanSizes), Number(default_stock || 10), guideId, !!is_active, Number(sort_order || 10)]
     );
     res.status(201).json(r.rows[0]);
   } catch (err) {
@@ -194,8 +256,9 @@ const createTemplate = async (req, res) => {
 
 const updateTemplate = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const { name, size_system, category_slug, gender, sizes, default_stock, size_guide_id, default_guide_id, is_active, sort_order } = req.body;
-    const cur = await pool.query('SELECT * FROM src_size_templates WHERE id = $1 LIMIT 1', [req.params.id]);
+    const cur = await pool.query('SELECT * FROM src_size_templates WHERE id = $1 AND business_id = $2 LIMIT 1', [req.params.id, businessId]);
     if (!cur.rows.length) return res.status(404).json({ message: 'Template not found' });
     const prev = cur.rows[0];
 
@@ -212,7 +275,7 @@ const updateTemplate = async (req, res) => {
       `UPDATE src_size_templates
        SET name = $1, size_system = $2, category_slug = $3, gender = $4,
            sizes = $5::jsonb, default_stock = $6, size_guide_id = $7, is_active = $8, sort_order = $9, updated_at = NOW()
-       WHERE id = $10 RETURNING *, size_guide_id AS default_guide_id`,
+       WHERE id = $10 AND business_id = $11 RETURNING *, size_guide_id AS default_guide_id`,
       [
         name !== undefined ? String(name).trim() : prev.name,
         size_system !== undefined ? size_system : prev.size_system,
@@ -224,6 +287,7 @@ const updateTemplate = async (req, res) => {
         is_active !== undefined ? !!is_active : prev.is_active,
         sort_order !== undefined ? Number(sort_order) : prev.sort_order,
         req.params.id,
+        businessId,
       ]
     );
     res.json(r.rows[0]);
@@ -234,14 +298,15 @@ const updateTemplate = async (req, res) => {
 
 const duplicateTemplate = async (req, res) => {
   try {
-    const cur = await pool.query('SELECT * FROM src_size_templates WHERE id = $1 LIMIT 1', [req.params.id]);
+    const businessId = getEffectiveBusinessId(req);
+    const cur = await pool.query('SELECT * FROM src_size_templates WHERE id = $1 AND business_id = $2 LIMIT 1', [req.params.id, businessId]);
     if (!cur.rows.length) return res.status(404).json({ message: 'Template not found' });
     const src = cur.rows[0];
     const r = await pool.query(
       `INSERT INTO src_size_templates
-         (name, size_system, category_slug, gender, sizes, default_stock, size_guide_id, is_active, sort_order)
-       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,TRUE,$8) RETURNING *, size_guide_id AS default_guide_id`,
-      [`${src.name} (Copy)`, src.size_system, src.category_slug, src.gender || 'all', JSON.stringify(src.sizes || []), src.default_stock ?? 10, src.size_guide_id, (src.sort_order ?? 10) + 1]
+         (business_id, name, size_system, category_slug, gender, sizes, default_stock, size_guide_id, is_active, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,TRUE,$9) RETURNING *, size_guide_id AS default_guide_id`,
+      [businessId, `${src.name} (Copy)`, src.size_system, src.category_slug, src.gender || 'all', JSON.stringify(src.sizes || []), src.default_stock ?? 10, src.size_guide_id, (src.sort_order ?? 10) + 1]
     );
     res.status(201).json(r.rows[0]);
   } catch (err) {
@@ -251,17 +316,22 @@ const duplicateTemplate = async (req, res) => {
 
 const deleteTemplate = async (req, res) => {
   try {
-    await pool.query('DELETE FROM src_size_templates WHERE id = $1', [req.params.id]);
+    const businessId = getEffectiveBusinessId(req);
+    await pool.query('DELETE FROM src_size_templates WHERE id = $1 AND business_id = $2', [req.params.id, businessId]);
     res.json({ message: 'Template deleted' });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
 };
 
-// ── Admin: Size Guides CRUD & Duplicate ───────────────────────────────────────
-const listGuides = async (_req, res) => {
+// ── Admin: Size Guides CRUD & Duplicate (Tenant-Scoped) ──────────────────────
+const listGuides = async (req, res) => {
   try {
-    const r = await pool.query('SELECT * FROM src_size_guides ORDER BY garment_group ASC, size_system ASC, id ASC');
+    const businessId = getEffectiveBusinessId(req);
+    const r = await pool.query(
+      'SELECT * FROM src_size_guides WHERE business_id = $1 ORDER BY garment_group ASC, size_system ASC, id ASC',
+      [businessId]
+    );
     res.json(r.rows);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -270,11 +340,12 @@ const listGuides = async (_req, res) => {
 
 const createGuide = async (req, res) => {
   try {
+    const businessId = getEffectiveBusinessId(req);
     const {
       name,
       category_slug = null,
-      garment_group = 'upperwear',
-      size_system = 'letter',
+      garment_group = 'general',
+      size_system = 'bangle_size',
       columns = [],
       rows = [],
       fit_note = null,
@@ -285,9 +356,9 @@ const createGuide = async (req, res) => {
 
     const r = await pool.query(
       `INSERT INTO src_size_guides
-         (name, category_slug, garment_group, size_system, columns, rows, fit_note, is_active)
-       VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8) RETURNING *`,
-      [name.trim(), category_slug || null, garment_group, size_system, JSON.stringify(columns), JSON.stringify(rows), fit_note, !!is_active]
+         (business_id, name, category_slug, garment_group, size_system, columns, rows, fit_note, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9) RETURNING *`,
+      [businessId, name.trim(), category_slug || null, garment_group, size_system, JSON.stringify(columns), JSON.stringify(rows), fit_note, !!is_active]
     );
     res.status(201).json(r.rows[0]);
   } catch (err) {
@@ -297,7 +368,8 @@ const createGuide = async (req, res) => {
 
 const updateGuide = async (req, res) => {
   try {
-    const cur = await pool.query('SELECT * FROM src_size_guides WHERE id = $1 LIMIT 1', [req.params.id]);
+    const businessId = getEffectiveBusinessId(req);
+    const cur = await pool.query('SELECT * FROM src_size_guides WHERE id = $1 AND business_id = $2 LIMIT 1', [req.params.id, businessId]);
     if (!cur.rows.length) return res.status(404).json({ message: 'Size guide not found' });
     const prev = cur.rows[0];
     const { name, category_slug, garment_group, size_system, columns, rows, fit_note, is_active } = req.body;
@@ -306,7 +378,7 @@ const updateGuide = async (req, res) => {
       `UPDATE src_size_guides
        SET name = $1, category_slug = $2, garment_group = $3, size_system = $4,
            columns = $5::jsonb, rows = $6::jsonb, fit_note = $7, is_active = $8, updated_at = NOW()
-       WHERE id = $9 RETURNING *`,
+       WHERE id = $9 AND business_id = $10 RETURNING *`,
       [
         name !== undefined ? String(name).trim() : prev.name,
         category_slug !== undefined ? (category_slug || null) : prev.category_slug,
@@ -317,8 +389,10 @@ const updateGuide = async (req, res) => {
         fit_note !== undefined ? fit_note : prev.fit_note,
         is_active !== undefined ? !!is_active : prev.is_active,
         req.params.id,
+        businessId,
       ]
     );
+    await invalidate(`t:${businessId}:products:*`);
     await invalidate('products:*');
     res.json(r.rows[0]);
   } catch (err) {
@@ -328,14 +402,15 @@ const updateGuide = async (req, res) => {
 
 const duplicateGuide = async (req, res) => {
   try {
-    const cur = await pool.query('SELECT * FROM src_size_guides WHERE id = $1 LIMIT 1', [req.params.id]);
+    const businessId = getEffectiveBusinessId(req);
+    const cur = await pool.query('SELECT * FROM src_size_guides WHERE id = $1 AND business_id = $2 LIMIT 1', [req.params.id, businessId]);
     if (!cur.rows.length) return res.status(404).json({ message: 'Size guide not found' });
     const src = cur.rows[0];
     const r = await pool.query(
       `INSERT INTO src_size_guides
-         (name, category_slug, garment_group, size_system, columns, rows, fit_note, is_active)
-       VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,TRUE) RETURNING *`,
-      [`${src.name} (Copy)`, src.category_slug, src.garment_group, src.size_system, JSON.stringify(src.columns || []), JSON.stringify(src.rows || []), src.fit_note]
+         (business_id, name, category_slug, garment_group, size_system, columns, rows, fit_note, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,TRUE) RETURNING *`,
+      [businessId, `${src.name} (Copy)`, src.category_slug, src.garment_group, src.size_system, JSON.stringify(src.columns || []), JSON.stringify(src.rows || []), src.fit_note]
     );
     res.status(201).json(r.rows[0]);
   } catch (err) {
@@ -345,7 +420,8 @@ const duplicateGuide = async (req, res) => {
 
 const deleteGuide = async (req, res) => {
   try {
-    await pool.query('DELETE FROM src_size_guides WHERE id = $1', [req.params.id]);
+    const businessId = getEffectiveBusinessId(req);
+    await pool.query('DELETE FROM src_size_guides WHERE id = $1 AND business_id = $2', [req.params.id, businessId]);
     res.json({ message: 'Size guide deleted' });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -392,12 +468,13 @@ const applyTemplateToProduct = async (req, res) => {
   const { template_id, default_stock } = req.body;
   if (!template_id) return res.status(400).json({ message: 'template_id is required' });
 
+  const businessId = getEffectiveBusinessId(req);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const [pRes, tRes] = await Promise.all([
-      client.query('SELECT * FROM src_products WHERE id = $1 LIMIT 1', [req.params.productId]),
-      client.query('SELECT * FROM src_size_templates WHERE id = $1 LIMIT 1', [template_id]),
+      client.query('SELECT * FROM src_products WHERE id = $1 AND business_id = $2 LIMIT 1', [req.params.productId, businessId]),
+      client.query('SELECT * FROM src_size_templates WHERE id = $1 AND business_id = $2 LIMIT 1', [template_id, businessId]),
     ]);
     if (!pRes.rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ message: 'Product not found' }); }
     if (!tRes.rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ message: 'Template not found' }); }
@@ -512,6 +589,7 @@ const resolveBarcodeConflict = async (req, res) => {
 };
 
 module.exports = {
+  getTenantMatrix,
   detectForCategory,
   getProductSizing,
   recommendProductSize,

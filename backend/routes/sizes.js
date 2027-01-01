@@ -9,6 +9,7 @@ const ADMIN_ROLES = ['admin', 'super_admin', 'business_owner', 'store_admin', 's
 const adminGuard = [auth, requireRole(...ADMIN_ROLES)];
 
 // Public storefront endpoints
+router.get('/matrix', ctrl.getTenantMatrix);
 router.get('/types', ctrl.listSizeTypes);
 router.get('/colours', ctrl.listColourPalette);
 router.get('/detect', ctrl.detectForCategory);
