@@ -159,7 +159,7 @@ export default function AdminProducts() {
 
   useEffect(() => {
     Promise.all([
-      api.get('/categories?all=true').catch(() => api.get('/categories')),
+      api.get('/products/categories?include_disabled=true').catch(() => api.get('/products/categories')),
       api.get('/sizes/admin/guides').catch(() => ({ data: [] })),
       api.get('/sizes/admin/templates').catch(() => ({ data: [] })),
     ]).then(([cRes, gRes, tRes]) => {
