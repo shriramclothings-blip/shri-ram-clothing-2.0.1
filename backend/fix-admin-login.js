@@ -100,7 +100,7 @@ async function fixAdminLogin() {
   
   if (RAW_URLS.length === 0) {
     console.error('❌ No database URLs found in .env');
-    console.error('   Please ensure DATABASE_URL_1..DATABASE_URL_5 are set');
+    console.error('   Please ensure DATABASE_URL_1..DATABASE_URL_7 (or more) are set');
     process.exit(1);
   }
   

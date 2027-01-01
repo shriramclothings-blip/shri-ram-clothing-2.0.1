@@ -8,9 +8,18 @@ const DatabaseMonitor = require('../database-monitor');
 let monitor = null;
 const syncHistory = [];
 
-// Initialize monitor on first use
+// Share the scheduler's live DatabaseMonitor singleton so /api/database/* reflects
+// automatic scheduled health checks and sync status in real time.
 function getMonitor() {
   if (!monitor) {
+    try {
+      const getScheduler = require('../database-scheduler');
+      const sched = typeof getScheduler === 'function' ? getScheduler() : null;
+      if (sched?.monitor) {
+        monitor = sched.monitor;
+        return monitor;
+      }
+    } catch (_) {}
     monitor = new DatabaseMonitor();
   }
   return monitor;

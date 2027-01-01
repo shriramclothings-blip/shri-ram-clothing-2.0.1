@@ -98,28 +98,89 @@ async function getTopologicalTables(client) {
   return ordered;
 }
 
+async function getBulkSchemaMeta(client, tableNames) {
+  const colRes = await client.query(`
+    SELECT table_name, column_name, data_type, is_generated
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+    ORDER BY table_name, ordinal_position
+  `);
+  const pkRes = await client.query(`
+    SELECT c.relname AS table_name, a.attname AS column_name, array_position(i.indkey, a.attnum) AS pos
+    FROM pg_index i
+    JOIN pg_class c ON c.oid = i.indrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey)
+    WHERE n.nspname = 'public'
+      AND i.indisprimary
+    ORDER BY c.relname, pos
+  `);
+
+  const metaMap = new Map();
+  for (const t of tableNames) {
+    metaMap.set(t, { columns: [], pkCols: [] });
+  }
+  for (const row of colRes.rows) {
+    if (row.is_generated === 'ALWAYS') continue;
+    let entry = metaMap.get(row.table_name);
+    if (!entry) {
+      entry = { columns: [], pkCols: [] };
+      metaMap.set(row.table_name, entry);
+    }
+    entry.columns.push({ column_name: row.column_name, data_type: row.data_type });
+  }
+  for (const row of pkRes.rows) {
+    const entry = metaMap.get(row.table_name);
+    if (entry) entry.pkCols.push(row.column_name);
+  }
+  return metaMap;
+}
+
+async function getBulkTableCounts(client, tableNames) {
+  const counts = new Map();
+  const CHUNK = 50;
+  for (let i = 0; i < tableNames.length; i += CHUNK) {
+    const slice = tableNames.slice(i, i + CHUNK);
+    const unionSql = slice
+      .map((t) => `SELECT '${t.replace(/'/g, "''")}' AS tbl, COUNT(*)::int AS cnt FROM "${t.replace(/"/g, '""')}"`)
+      .join(' UNION ALL ');
+    try {
+      const res = await client.query(unionSql);
+      for (const r of res.rows) counts.set(r.tbl, r.cnt);
+    } catch (_) {
+      for (const t of slice) {
+        try {
+          const r = await client.query(`SELECT COUNT(*)::int AS cnt FROM "${t.replace(/"/g, '""')}"`);
+          counts.set(t, r.rows[0]?.cnt || 0);
+        } catch {
+          counts.set(t, -1);
+        }
+      }
+    }
+  }
+  return counts;
+}
+
 async function getTableMeta(client, tableName) {
-  const [colsRes, pkRes] = await Promise.all([
-    client.query(
-      `SELECT column_name, data_type, is_generated
-       FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = $1
-       ORDER BY ordinal_position`,
-      [tableName]
-    ),
-    client.query(
-      `SELECT a.attname AS column_name
-       FROM pg_index i
-       JOIN pg_class c ON c.oid = i.indrelid
-       JOIN pg_namespace n ON n.oid = c.relnamespace
-       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey)
-       WHERE n.nspname = 'public'
-         AND c.relname = $1
-         AND i.indisprimary
-       ORDER BY array_position(i.indkey, a.attnum)`,
-      [tableName]
-    ),
-  ]);
+  const colsRes = await client.query(
+    `SELECT column_name, data_type, is_generated
+     FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = $1
+     ORDER BY ordinal_position`,
+    [tableName]
+  );
+  const pkRes = await client.query(
+    `SELECT a.attname AS column_name
+     FROM pg_index i
+     JOIN pg_class c ON c.oid = i.indrelid
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey)
+     WHERE n.nspname = 'public'
+       AND c.relname = $1
+       AND i.indisprimary
+     ORDER BY array_position(i.indkey, a.attnum)`,
+    [tableName]
+  );
 
   const columns = colsRes.rows.filter((c) => c.is_generated !== 'ALWAYS');
   const pkCols = pkRes.rows.map((r) => r.column_name);
@@ -134,30 +195,30 @@ function encodeParamValue(val, dataType) {
   return val;
 }
 
-async function syncTable(sourcePool, targetPool, tableName, { allowDeletes = false } = {}) {
+async function syncTable(sourcePool, targetPool, tableName, { allowDeletes = false, srcMeta = null, dstMeta = null, srcRowCount = null } = {}) {
   const srcClient = await sourcePool.connect();
   const dstClient = await targetPool.connect();
 
   try {
-    const [srcMeta, dstMeta] = await Promise.all([
-      getTableMeta(srcClient, tableName),
-      getTableMeta(dstClient, tableName),
-    ]);
+    const resolvedSrcMeta = srcMeta || (await getTableMeta(srcClient, tableName));
+    const resolvedDstMeta = dstMeta || (await getTableMeta(dstClient, tableName));
 
-    if (!srcMeta.columns.length || !dstMeta.columns.length) {
+    if (!resolvedSrcMeta.columns.length || !resolvedDstMeta.columns.length) {
       return { synced: false, skipped: true, reason: 'missing_in_one_node' };
     }
 
-    const dstColMap = new Map(dstMeta.columns.map((c) => [c.column_name, c]));
-    const commonCols = srcMeta.columns.filter((c) => dstColMap.has(c.column_name));
+    const dstColMap = new Map(resolvedDstMeta.columns.map((c) => [c.column_name, c]));
+    const commonCols = resolvedSrcMeta.columns.filter((c) => dstColMap.has(c.column_name));
     if (!commonCols.length) return { synced: false, skipped: true, reason: 'no_common_cols' };
 
-    const pkCols = dstMeta.pkCols.filter((pk) => dstColMap.has(pk));
+    const pkCols = resolvedDstMeta.pkCols.filter((pk) => dstColMap.has(pk));
     const colNames = commonCols.map((c) => c.column_name);
     const colListSql = colNames.map((c) => `"${c}"`).join(', ');
 
-    const countRes = await srcClient.query(`SELECT COUNT(*)::int AS cnt FROM "${tableName}"`);
-    const totalRows = countRes.rows[0]?.cnt || 0;
+    const totalRows =
+      typeof srcRowCount === 'number' && srcRowCount >= 0
+        ? srcRowCount
+        : (await srcClient.query(`SELECT COUNT(*)::int AS cnt FROM "${tableName}"`)).rows[0]?.cnt || 0;
 
     if (totalRows === 0) {
       // NEVER wipe target rows during failover sync unless explicitly requested
@@ -278,8 +339,12 @@ async function syncDatabases(sourceIndex = 0, targetIndices = null, options = {}
     await pingPool(sourcePool);
     const srcClient = await sourcePool.connect();
     let orderedTables = [];
+    let srcMetaMap = new Map();
+    let srcCountsMap = new Map();
     try {
       orderedTables = await getTopologicalTables(srcClient);
+      srcMetaMap = await getBulkSchemaMeta(srcClient, orderedTables);
+      srcCountsMap = await getBulkTableCounts(srcClient, orderedTables);
     } finally {
       srcClient.release();
     }
@@ -297,11 +362,35 @@ async function syncDatabases(sourceIndex = 0, targetIndices = null, options = {}
           continue;
         }
 
+        const dstMetaClient = await targetPool.connect();
+        let dstMetaMap = new Map();
+        try {
+          dstMetaMap = await getBulkSchemaMeta(dstMetaClient, orderedTables);
+        } finally {
+          dstMetaClient.release();
+        }
+
         const results = { node: targetIndex + 1, success: 0, failed: 0, skipped: 0, totalRows: 0, errors: [] };
         const deferred = [];
 
         for (const tableName of orderedTables) {
-          const r = await syncTable(sourcePool, targetPool, tableName, { allowDeletes });
+          const srcMeta = srcMetaMap.get(tableName);
+          const dstMeta = dstMetaMap.get(tableName);
+          if (!srcMeta?.columns.length || !dstMeta?.columns.length) {
+            results.skipped++;
+            continue;
+          }
+          const srcRowCount = srcCountsMap.get(tableName);
+          if (srcRowCount === 0 && !allowDeletes) {
+            results.success++;
+            continue;
+          }
+          const r = await syncTable(sourcePool, targetPool, tableName, {
+            allowDeletes,
+            srcMeta,
+            dstMeta,
+            srcRowCount,
+          });
           if (r.synced) {
             results.success++;
             results.totalRows += r.rowsCopied || 0;
@@ -317,7 +406,12 @@ async function syncDatabases(sourceIndex = 0, targetIndices = null, options = {}
 
         // Pass 2: retry FK-deferred / circular-reference tables cleanly
         for (const tableName of deferred) {
-          const r = await syncTable(sourcePool, targetPool, tableName);
+          const r = await syncTable(sourcePool, targetPool, tableName, {
+            allowDeletes,
+            srcMeta: srcMetaMap.get(tableName),
+            dstMeta: dstMetaMap.get(tableName),
+            srcRowCount: srcCountsMap.get(tableName),
+          });
           if (r.synced) {
             results.success++;
             results.totalRows += r.rowsCopied || 0;

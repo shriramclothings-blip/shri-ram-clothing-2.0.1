@@ -144,7 +144,7 @@ router.get('/stats', async (req, res) => {
     safeCount(`SELECT COUNT(*) FROM src_erp_pos_bills`).catch(() => null),
     safeCount(`SELECT COALESCE(SUM(total),0) AS count FROM src_erp_pos_bills WHERE created_at >= CURRENT_DATE`).catch(() => null),
     // DB state
-    Promise.resolve(require('../config/db')._activeIndex ?? 0),
+    Promise.resolve(require('../config/db').primaryIndex ?? 0),
   ]);
 
   // Recent orders (last 10)
@@ -443,7 +443,7 @@ router.get('/services', async (req, res) => {
 // ════════════════════════════════════════════════════════════════════════════
 //  POST /api/monitor/db/switch
 //  Force the active DB node to a specific index (1-based from the client).
-//  Body: { node: 1|2|3|4|5, confirm: true }
+//  Body: { node: 1..N, confirm: true }
 // ════════════════════════════════════════════════════════════════════════════
 router.post('/db/switch', guardWrite, async (req, res) => {
   const { node, confirm, secret } = req.body || {};
@@ -520,7 +520,7 @@ router.get('/db/tables', async (req, res) => {
 //  POST /api/monitor/db/copy
 //  Copy all tables from one DB node to another.
 //  Uses Server-Sent Events so the client sees real-time progress.
-//  Body: { from: 1|2|3|4|5, to: 1|2|3|4|5, confirm: true }
+//  Body: { from: 1..N, to: 1..N, confirm: true }
 // ════════════════════════════════════════════════════════════════════════════
 async function handleDbCopy(req, res) {
   const src = req.method === 'GET' ? req.query : (req.body || {});

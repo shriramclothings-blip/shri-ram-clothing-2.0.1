@@ -48,7 +48,7 @@ const SYNC_INTERVAL_MS   = 15 * 60 * 1000;  // Check & replicate DBs every 15 mi
 // Initialize pools safely
 try {
   if (RAW_URLS.length === 0) {
-    console.warn('⚠️  WARNING: No DATABASE_URL_1/2/3/4/5 environment variables found');
+    console.warn('⚠️  WARNING: No DATABASE_URL_1..DATABASE_URL_7 (or more) environment variables found');
     console.warn('⚠️  Server will start but database operations will fail');
     console.warn('⚠️  Set DATABASE_URL_1..DATABASE_URL_7 (or more) to enable database');
   } else {
@@ -2601,8 +2601,8 @@ async function forceSwitch(targetIndex) {
     primaryIndex       = idx;
     activeReadIndex    = idx;
     markNodeHealthy(idx);
-    queryCountOnBackup = idx === 0 ? 0 : queryCountOnBackup;
-    lastRecoveryAttempt = 0; // reset recovery timer
+    queryCountOnBackup = 0;
+    lastRecoveryAttempt = idx === 0 ? 0 : Date.now(); // respect manual switch before probing DB1 recovery
     console.log(`🎛️  Manual DB switch: DB${from + 1} → DB${idx + 1}`);
     return { ok: true, from: from + 1, to: idx + 1 };
   } catch (e) {

@@ -299,7 +299,7 @@ class AditiService {
     return models;
   }
 
-  // ── Live System Context (Shri Ram Clothings Backend + 5 DBs) ───────────────
+  // ── Live System Context (Shri Ram Clothings Backend + Multi-DB) ────────────
   async getLiveSystemContext() {
     const mem = process.memoryUsage();
     const totalMem = os.totalmem();
