@@ -292,6 +292,7 @@ app.use('/api/whatsapp', require('./routes/whatsapp'));
 
 // ── Mobile Admin & Staff App API ──────────────────────────────────────────────
 app.use('/api/mobile', require('./routes/mobileApp'));
+app.use('/api/snnx-app', require('./routes/snnxBusinessApp'));
 
 // ── Centralized Employee Identity & ID Card System API (Website, Web POS & Android)
 app.use('/api/v1/employees', require('./routes/v1Employees'));

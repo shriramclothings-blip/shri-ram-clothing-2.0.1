@@ -1,0 +1,123 @@
+package com.shivnoveltynx.business
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.shivnoveltynx.business.data.model.VerifiedProduct
+import com.shivnoveltynx.business.ui.screens.*
+import com.shivnoveltynx.business.ui.theme.MonoColors
+import com.shivnoveltynx.business.ui.theme.SnnxTheme
+
+private data class NavTab(val key: String, val label: String, val icon: ImageVector)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val app = application as SnnxApp
+
+        setContent {
+            SnnxTheme {
+                var loggedIn by remember { mutableStateOf(!app.tokenStore.token.isNullOrBlank()) }
+                if (!loggedIn) {
+                    LoginScreen(onLoginSuccess = { loggedIn = true })
+                } else {
+                    MainBusinessShell(
+                        onLogout = {
+                            app.tokenStore.clearSession()
+                            loggedIn = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainBusinessShell(onLogout: () -> Unit) {
+    val tabs = remember {
+        listOf(
+            NavTab("dashboard", "Dashboard", Icons.Outlined.Home),
+            NavTab("scanner", "Scanner", Icons.Outlined.QrCodeScanner),
+            NavTab("products", "Products", Icons.Outlined.Inventory2),
+            NavTab("inventory", "Inventory", Icons.Outlined.Analytics),
+            NavTab("more", "More", Icons.Outlined.MoreHoriz),
+        )
+    }
+
+    var currentRoute by remember { mutableStateOf("dashboard") }
+    var labelProduct by remember { mutableStateOf<VerifiedProduct?>(null) }
+
+    val showBottomBar = currentRoute in setOf("dashboard", "scanner", "products", "inventory", "more")
+
+    Scaffold(
+        containerColor = MonoColors.SoftGrey,
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar(containerColor = Color.White, contentColor = MonoColors.InkBlack) {
+                    tabs.forEach { tab ->
+                        val selected = currentRoute == tab.key
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { currentRoute = tab.key },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label, fontSize = 10.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Color.White,
+                                selectedTextColor = MonoColors.InkBlack,
+                                indicatorColor = MonoColors.InkBlack,
+                                unselectedIconColor = MonoColors.MutedText,
+                                unselectedTextColor = MonoColors.MutedText,
+                            ),
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        Box(modifier = Modifier.padding(padding)) {
+            when (currentRoute) {
+                "dashboard" -> DashboardScreen(
+                    onOpenAlerts = { currentRoute = "alerts" },
+                    onOpenOrders = { currentRoute = "orders" },
+                    onOpenProducts = { currentRoute = "products" },
+                    onOpenInventory = { currentRoute = "inventory" },
+                    onOpenCustomers = { currentRoute = "customers" },
+                    onOpenInvoices = { currentRoute = "invoices" },
+                    onOpenAi = { currentRoute = "ai" },
+                )
+                "scanner" -> ScannerScreen(
+                    onOpenLabelStudio = { p -> labelProduct = p; currentRoute = "label" }
+                )
+                "products" -> ProductsScreen(
+                    onOpenLabel = { p -> labelProduct = p; currentRoute = "label" },
+                    onOpenScanner = { currentRoute = "scanner" },
+                )
+                "inventory" -> InventoryScreen(onOpenScanner = { currentRoute = "scanner" })
+                "more" -> MoreHubScreen(onNavigate = { currentRoute = it }, onLogout = onLogout)
+                "label" -> LabelStudioScreen(
+                    product = labelProduct ?: VerifiedProduct(name = "Sample", sku = "SNX-001"),
+                    onBack = { currentRoute = "scanner" },
+                )
+                "orders" -> OrdersScreen(onBack = { currentRoute = "more" })
+                "customers" -> CustomersScreen(onBack = { currentRoute = "more" })
+                "invoices" -> InvoicesScreen(onBack = { currentRoute = "more" })
+                "alerts" -> AlertsScreen(onBack = { currentRoute = "more" })
+                "ai" -> AiAssistantScreen(onBack = { currentRoute = "more" })
+                "audit" -> AuditModeScreen(onBack = { currentRoute = "more" })
+                "updates" -> UpdatesScreen(onBack = { currentRoute = "more" })
+            }
+        }
+    }
+}
