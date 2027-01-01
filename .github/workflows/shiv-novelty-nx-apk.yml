@@ -52,7 +52,11 @@ jobs:
               "$RUNNER_TEMP/snnx-release.jks" "$STORE_PASS" "$KEY_ALIAS" "$KEY_PASS" > key.properties
             echo "SIGNED=true" >> "$GITHUB_ENV"
           else
-            echo "SNNX_ANDROID_KEYSTORE_BASE64 not set — building unsigned release + debug APK."
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "::error::SNNX_ANDROID_KEYSTORE_BASE64 is missing! Refusing to publish a release signed with a random ephemeral debug key."
+              exit 1
+            fi
+            echo "SNNX_ANDROID_KEYSTORE_BASE64 not set — building debug APK for CI check only."
             echo "SIGNED=false" >> "$GITHUB_ENV"
           fi
 
@@ -84,8 +88,9 @@ jobs:
           tag_name: snnx-v${{ github.event.inputs.version || '1.0.0' }}
           name: Shiv Novelty NX Business v${{ github.event.inputs.version || '1.0.0' }}
           body: |
-            Signed production APK release for **Shiv Novelty NX Business Control Panel**.
-            Verify integrity using the attached `.sha256` file.
+            Permanently signed production release APK for **Shiv Novelty NX Business Control Panel** (`com.shivnoveltynx.business`).
+            - Future in-app updates will install seamlessly over this release with zero package conflicts.
+            - Verify integrity using the attached `.sha256` file.
           files: |
             android-shiv-novelty-nx/shiv-novelty-nx-business.apk
             android-shiv-novelty-nx/shiv-novelty-nx-business.apk.sha256

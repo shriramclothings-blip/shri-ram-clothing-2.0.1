@@ -65,7 +65,7 @@ object GitHubReleaseUpdater {
             // 2. Verify signing identity matches installed app (skip only on debug builds)
             if (!BuildConfig.DEBUG && !signaturesMatch(context, apkFile)) {
                 apkFile.delete()
-                error("APK signing certificate does NOT match installed app. Update rejected.")
+                error("Signing key mismatch: this device has an older build signed with a different key. Uninstall it once, then install the latest signed release from GitHub — all future updates will install automatically.")
             }
 
             apkFile

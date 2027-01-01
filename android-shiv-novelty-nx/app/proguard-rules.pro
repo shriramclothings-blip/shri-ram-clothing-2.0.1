@@ -1,6 +1,16 @@
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 -keep class com.shivnoveltynx.business.data.model.** { *; }
+-keep class com.shivnoveltynx.business.data.local.** { *; }
 -keep class com.google.gson.** { *; }
 -keep class retrofit2.** { *; }
+-keep class com.google.zxing.** { *; }
+-keep class com.google.mlkit.** { *; }
+-keep class androidx.room.** { *; }
+-keepclassmembers class * extends androidx.room.RoomDatabase { *; }
+-keep class * implements com.google.gson.TypeAdapter
+-keep class * implements com.google.gson.TypeAdapterFactory
+-keep class androidx.security.crypto.** { *; }
 -dontwarn okhttp3.**
 -dontwarn okio.**
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
