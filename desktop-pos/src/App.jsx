@@ -41,9 +41,10 @@ import {
   setAuthToken,
   setUnauthorizedHandler,
   setDeviceBlockedHandler,
+  setCredentialHealHandler,
 } from './services/api';
 import { vault } from './services/vault';
-import { ensureDeviceRegistered, sendDeviceHeartbeat } from './services/deviceManager';
+import { ensureDeviceRegistered, rebindDeviceCredential, sendDeviceHeartbeat } from './services/deviceManager';
 import {
   cacheCatalogSnapshot,
   getCachedCatalogSnapshot,
@@ -240,7 +241,15 @@ export default function App() {
   useEffect(() => {
     setUnauthorizedHandler(() => handleLogout);
     setDeviceBlockedHandler((block) => setDeviceBlocked(block));
-  }, [handleLogout]);
+    setCredentialHealHandler(async () => {
+      const healed = await rebindDeviceCredential(appInfo);
+      if (healed && ['active', 'approved'].includes(healed.status)) {
+        setDeviceInfo(healed);
+        setDeviceBlocked(null);
+      }
+      return healed;
+    });
+  }, [handleLogout, appInfo]);
 
   // Listen to Electron auto-updater events & auto-check online on startup
   useEffect(() => {
@@ -507,7 +516,17 @@ export default function App() {
       <LoginScreen
         initialBackendUrl={settings?.backendUrl || getApiBaseUrl()}
         appInfo={appInfo}
-        onLoginSuccess={(data) => setAuth(data)}
+        onLoginSuccess={async (data) => {
+          setAuth(data);
+          // Immediately reconcile & self-heal terminal credential against the active DB after login
+          const synced = await ensureDeviceRegistered(appInfo, { rebindKey: false }).catch(() => null);
+          if (synced) {
+            setDeviceInfo(synced);
+            if (['active', 'approved'].includes(synced.status)) {
+              setDeviceBlocked(null);
+            }
+          }
+        }}
       />
     );
   }
@@ -1009,17 +1028,28 @@ export default function App() {
               className="btn btn-outline"
               style={{ padding: '4px 10px', fontSize: 11.5 }}
               onClick={async () => {
+                if (deviceBlocked.code === 'DEVICE_CREDENTIAL_INVALID') {
+                  const healed = await rebindDeviceCredential(appInfo).catch(() => null);
+                  if (healed && ['active', 'approved'].includes(healed.status)) {
+                    setDeviceInfo(healed);
+                    setDeviceBlocked(null);
+                    refreshCentralData();
+                    notify('success', 'Terminal credential re-synced & unlocked!');
+                    return;
+                  }
+                }
                 const updated = await sendDeviceHeartbeat(appInfo).catch(() => null);
                 if (updated && ['active', 'approved'].includes(updated.status)) {
                   setDeviceInfo(updated);
                   setDeviceBlocked(null);
+                  refreshCentralData();
                   notify('success', 'Terminal approved & unlocked!');
                 } else {
                   notify('info', `Current status: ${updated?.status || 'still pending/blocked'}`);
                 }
               }}
             >
-              Re-check Approval Status
+              {deviceBlocked.code === 'DEVICE_CREDENTIAL_INVALID' ? 'Re-sync Terminal & Unlock' : 'Re-check Approval Status'}
             </button>
           </div>
         )}

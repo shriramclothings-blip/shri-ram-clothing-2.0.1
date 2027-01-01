@@ -10,6 +10,7 @@
  */
 
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const db = require('../config/db');
 
 /**
@@ -80,19 +81,29 @@ const validateDeviceAuth = async (req, res, next) => {
       return res.status(401).json({ message: 'Missing API key' });
     }
 
-    // Hash the provided key
-    const hash = crypto.createHash('sha256').update(apiKey).digest('hex');
-
-    // Check against database
-    const result = await db.query(
-      `SELECT d.id, d.device_name, d.status, d.business_id, d.store_id
+    // Support both bcrypt hashes (current posDeviceGuard format) and legacy SHA-256 hashes
+    const shaHash = crypto.createHash('sha256').update(apiKey).digest('hex');
+    const prefix = apiKey.slice(0, 10);
+    const candidates = await db.query(
+      `SELECT d.id, d.device_name, d.status, d.business_id, d.store_id, d.api_key_hash
        FROM src_pos_devices d
-       WHERE d.api_key_hash = $1 AND d.status = 'active'
-       LIMIT 1`,
-      [hash]
+       WHERE d.status IN ('active', 'approved')
+         AND (d.api_key_hash = $1 OR d.api_key_prefix = $2)
+       LIMIT 10`,
+      [shaHash, prefix]
     );
 
-    if (result.rows.length === 0) {
+    let device = null;
+    for (const row of candidates.rows) {
+      if (!row.api_key_hash) continue;
+      if (row.api_key_hash === shaHash) { device = row; break; }
+      if (/^\$2[aby]\$/.test(row.api_key_hash)) {
+        const ok = await bcrypt.compare(apiKey, row.api_key_hash).catch(() => false);
+        if (ok) { device = row; break; }
+      }
+    }
+
+    if (!device) {
       await logSecurityEvent({
         event_type: 'invalid_api_key',
         severity: 'critical',
@@ -103,8 +114,6 @@ const validateDeviceAuth = async (req, res, next) => {
 
       return res.status(403).json({ message: 'Invalid or inactive device credentials' });
     }
-
-    const device = result.rows[0];
 
     // Update last seen
     await db.query(

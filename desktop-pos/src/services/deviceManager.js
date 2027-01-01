@@ -26,7 +26,7 @@ async function getInstallationTelemetry(appInfo) {
   };
 }
 
-export async function ensureDeviceRegistered(appInfo) {
+export async function ensureDeviceRegistered(appInfo, { rebindKey = false } = {}) {
   const telemetry = await getInstallationTelemetry(appInfo);
   const existingVault = await vault.get('pos_device_identity', {});
 
@@ -34,14 +34,18 @@ export async function ensureDeviceRegistered(appInfo) {
     const res = await api.post('/pos/enterprise/devices/auto-register', {
       ...telemetry,
       device_name: existingVault?.device_name || `${telemetry.hostname}-POS`,
+      rebind_key: Boolean(rebindKey),
+      current_key_prefix: existingVault?.device_key ? String(existingVault.device_key).slice(0, 10) : (existingVault?.api_key_prefix || null),
     });
     const dev = res.data?.device || {};
     const mergedCreds = {
       id: dev.id,
       device_code: dev.device_code || existingVault.device_code,
       installation_id: dev.installation_id || telemetry.installation_id,
+      device_fingerprint: dev.device_fingerprint || telemetry.device_fingerprint,
       device_name: dev.device_name || existingVault.device_name,
       status: dev.status || 'pending',
+      api_key_prefix: dev.api_key_prefix || existingVault.api_key_prefix || null,
       store_id: dev.store_id || null,
       store_name: dev.store_name || null,
       store_code: dev.store_code || null,
@@ -61,6 +65,7 @@ export async function ensureDeviceRegistered(appInfo) {
       required_update_version: dev.required_update_version || null,
       force_update: Boolean(dev.force_update),
       device_key: res.data?.device_key || existingVault?.device_key || null,
+      key_rebound: Boolean(res.data?.key_rebound),
     };
     await vault.set('pos_device_identity', mergedCreds);
     setDeviceCredentials(mergedCreds);
@@ -72,6 +77,10 @@ export async function ensureDeviceRegistered(appInfo) {
     }
     return { installation_id: telemetry.installation_id, status: 'offline_unregistered' };
   }
+}
+
+export async function rebindDeviceCredential(appInfo) {
+  return await ensureDeviceRegistered(appInfo, { rebindKey: true });
 }
 
 export async function sendDeviceHeartbeat(appInfo, { syncCompleted = false } = {}) {

@@ -21,6 +21,7 @@ const { sendMail } = require('../services/mailService');
 const realtime = require('../realtime');
 const { callerIp } = require('../middleware/posDeviceGuard');
 const { getEffectiveBusinessId } = require('../middleware/tenant');
+const { getTenantSizeMatrixPayload, isClothingTenant } = require('../config/tenantSizeMatrices');
 
 let whatsappService = null;
 try { whatsappService = require('../services/whatsappService'); } catch {}
@@ -55,25 +56,30 @@ async function notifyLowStockIfNeeded(businessId, productTitle, variant, actorNa
     const msg = `${label}: "${productTitle}" (Size ${variant.size}, SKU: ${variant.sku || '-'}) is at ${current} unit(s) (threshold: ${threshold}) [by ${actorName}].`;
 
     const admins = await pool.query(
-      `SELECT id, email, phone FROM src_users WHERE role IN ('super_admin','admin','inventory_manager') AND is_banned=FALSE LIMIT 5`
+      `SELECT id, email, phone FROM src_users
+       WHERE role IN ('super_admin','admin','business_owner','store_admin','inventory_manager')
+         AND business_id = $1 AND is_banned = FALSE LIMIT 5`,
+      [businessId]
     );
+    const bizRes = await pool.query(`SELECT name FROM src_businesses WHERE id = $1 LIMIT 1`, [businessId]).catch(() => ({ rows: [] }));
+    const brandUpper = String(bizRes.rows[0]?.name || 'Store').trim().toUpperCase();
     for (const adm of admins.rows) {
       await pool.query(
-        `INSERT INTO src_notifications (user_id, message, type) VALUES ($1,$2,'inventory')`,
-        [adm.id, msg]
+        `INSERT INTO src_notifications (user_id, business_id, message, type) VALUES ($1,$2,$3,'inventory')`,
+        [adm.id, businessId, msg]
       ).catch(() => {});
     }
-    const adminEmail = admins.rows.find(a => a.email)?.email || process.env.ADMIN_ALERT_EMAIL;
+    const adminEmail = admins.rows.find(a => a.email)?.email;
     if (adminEmail && process.env.RESEND_API_KEY) {
       sendMail(
         adminEmail,
-        `[SHRI RAM CLOTHINGS] ${label} — ${productTitle} (${variant.size})`,
+        `[${brandUpper}] ${label} — ${productTitle} (${variant.size})`,
         `<div style="font-family:Arial,sans-serif;padding:16px;"><h3>${label}</h3><p>${msg}</p><p>Manage stock directly from Website Admin or Desktop POS.</p></div>`
       ).catch(() => {});
     }
     const adminPhone = admins.rows.find(a => a.phone)?.phone;
     if (adminPhone && whatsappService?.sendText) {
-      whatsappService.sendText(adminPhone, `⚠️ *SHRI RAM CLOTHINGS — ${label}*\n${msg}`).catch(() => {});
+      whatsappService.sendText(adminPhone, `⚠️ *${brandUpper} — ${label}*\n${msg}`).catch(() => {});
     }
     emitRealtime(businessId, 'inventory:low_stock', { productTitle, variant_id: variant.id, stock: current, threshold });
     return true;
@@ -96,18 +102,17 @@ const getFormMetadata = async (req, res) => {
       pool.query('SELECT id, name, store_code, city, state, is_active FROM src_stores WHERE business_id=$1 ORDER BY name ASC', [businessId]),
       pool.query('SELECT id, name, code, city, is_active FROM src_warehouses WHERE business_id=$1 ORDER BY name ASC', [businessId]).catch(() => ({ rows: [] })),
     ]);
+    const sizeMatrix = getTenantSizeMatrixPayload(req.tenant?.tenant_key);
     res.json({
       categories: cats.rows,
       brands: brands.rows,
       suppliers: suppliers.rows,
       stores: stores.rows,
       warehouses: warehouses.rows,
-      size_systems: {
-        letter: { label: 'Upper Wear (Letter)', sizes: ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'XXXXL'] },
-        numerical_waist: { label: 'Bottom Wear (Numerical Waist)', sizes: ['26', '28', '30', '32', '34', '36', '38', '40', '42', '44', '46'] },
-        footwear: { label: 'Footwear (UK Sizes)', sizes: ['5', '6', '7', '8', '9', '10', '11', '12'] },
-        custom: { label: 'Custom / Free Size', sizes: ['Free Size', 'One Size'] },
-      },
+      is_clothing: sizeMatrix.is_clothing,
+      size_modes: sizeMatrix.size_modes,
+      size_systems: sizeMatrix.size_systems,
+      attribute_library: sizeMatrix.attribute_library,
     });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -843,8 +848,15 @@ const autoRegisterDevice = async (req, res) => {
     location_permission_granted = false,
     reported_coordinates = null,
     installation_location = null,
-    business_id = 1,
+    business_id = null,
+    rebind_key = false,
+    current_key_prefix = null,
   } = req.body;
+
+  const resolvedBusinessId =
+    (req.user?.id && req.user.role !== 'super_admin' && req.user.business_id)
+      ? Number(req.user.business_id)
+      : (Number(business_id) || getEffectiveBusinessId(req) || 1);
 
   if (!installation_id || String(installation_id).length < 12) {
     return res.status(400).json({ message: 'Valid installation_id UUID (min 12 chars) is required' });
@@ -854,7 +866,7 @@ const autoRegisterDevice = async (req, res) => {
   try {
     await client.query('BEGIN');
 
-    // Look up by permanent protected installation_id ONLY (so hardware replacement doesn't orphan device)
+    // Look up by permanent installation_id first, falling back to device_fingerprint for cross-DB snapshot resilience
     const existing = await client.query(
       `SELECT d.*,
               s.name AS store_name, s.store_code, s.address AS store_address, s.city AS store_city, s.state AS store_state, s.pincode AS store_pincode, s.phone AS store_phone,
@@ -864,15 +876,52 @@ const autoRegisterDevice = async (req, res) => {
        LEFT JOIN src_stores s ON s.id = d.store_id
        LEFT JOIN src_pos_counters c ON c.id = d.counter_id
        LEFT JOIN src_users u ON u.id = d.assigned_employee_id
-       WHERE d.installation_id = $1 LIMIT 1`,
-      [installation_id]
+       WHERE d.installation_id = $1
+          OR ($2 != '' AND d.device_fingerprint = $2)
+       ORDER BY CASE WHEN d.installation_id = $1 THEN 0 ELSE 1 END ASC, d.id DESC
+       LIMIT 1`,
+      [installation_id, String(device_fingerprint || '').trim()]
     );
 
     if (existing.rows.length) {
       const dev = existing.rows[0];
+      // Self-healing credential rebind across DB failovers (e.g. DB4 -> DB1):
+      // ONLY allowed for an already active/approved terminal when caller holds a verified staff/admin JWT in the same business.
+      const callerIsAuthedStaff = Boolean(
+        req.user?.id > 0 &&
+        ['super_admin', 'admin', 'business_owner', 'store_admin', 'store_manager', 'cashier', 'employee', 'accountant'].includes(String(req.user.role || '').toLowerCase()) &&
+        (req.user.role === 'super_admin' || !dev.business_id || Number(req.user.business_id) === Number(dev.business_id))
+      );
+      const isActiveDevice = ['active', 'approved'].includes(dev.status);
+      const keyDriftDetected = Boolean(
+        current_key_prefix && dev.api_key_prefix && String(current_key_prefix).trim() !== String(dev.api_key_prefix).trim()
+      );
+      let rotatedRawKey = null;
+      let nextKeyPrefix = dev.api_key_prefix;
+      if (callerIsAuthedStaff && isActiveDevice && (Boolean(rebind_key) || keyDriftDetected || !dev.api_key_hash)) {
+        rotatedRawKey = 'src_dev_' + crypto.randomBytes(32).toString('hex');
+        const newHash = await bcrypt.hash(rotatedRawKey, 12);
+        nextKeyPrefix = rotatedRawKey.slice(0, 10);
+        await client.query(
+          `UPDATE src_pos_devices SET api_key_hash = $1, api_key_prefix = $2, installation_id = $3, updated_at = NOW() WHERE id = $4`,
+          [newHash, nextKeyPrefix, installation_id, dev.id]
+        );
+        await auditPos(client, {
+          businessId: dev.business_id || resolvedBusinessId,
+          deviceId: dev.id,
+          actorId: req.user.id,
+          eventType: 'device.key_rebound',
+          refType: 'device',
+          refId: dev.device_code,
+          detail: keyDriftDetected ? 'Auto-rebound terminal credential after DB failover drift' : 'Rebound terminal credential for active device',
+          ip: callerIp(req),
+        });
+      }
+
       await client.query(
         `UPDATE src_pos_devices
-         SET hostname = COALESCE($1, hostname),
+         SET installation_id = COALESCE(installation_id, $12),
+             hostname = COALESCE($1, hostname),
              os_name = COALESCE($2, os_name),
              os_version = COALESCE($3, os_version),
              cpu_arch = COALESCE($4, cpu_arch),
@@ -886,17 +935,20 @@ const autoRegisterDevice = async (req, res) => {
              last_ip = COALESCE($10, last_ip),
              updated_at = NOW()
          WHERE id = $11`,
-        [hostname, os_name, os_version, cpu_arch, processor_info, ram_gb || null, storage_gb || null, app_version, device_fingerprint, callerIp(req), dev.id]
+        [hostname, os_name, os_version, cpu_arch, processor_info, ram_gb || null, storage_gb || null, app_version, device_fingerprint, callerIp(req), dev.id, installation_id]
       );
       await client.query('COMMIT');
       return res.json({
         is_new: false,
+        key_rebound: Boolean(rotatedRawKey),
         device: {
           id: dev.id,
           device_code: dev.device_code,
-          installation_id: dev.installation_id,
+          installation_id: dev.installation_id || installation_id,
           device_name: dev.device_name,
           status: dev.status,
+          business_id: dev.business_id,
+          api_key_prefix: nextKeyPrefix || null,
           store_id: dev.store_id,
           store_name: dev.store_name,
           store_code: dev.store_code || null,
@@ -919,6 +971,7 @@ const autoRegisterDevice = async (req, res) => {
           required_update_version: dev.required_update_version,
           force_update: dev.force_update,
         },
+        ...(rotatedRawKey ? { device_key: rotatedRawKey } : {}),
       });
     }
 
@@ -941,7 +994,7 @@ const autoRegisterDevice = async (req, res) => {
        VALUES ($1,$2,$3,$4,$5,$6,'pending',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NOW(),NOW(),$17,'online',$18,$19::jsonb,$20,NOW(),NOW())
        RETURNING *`,
       [
-        Number(business_id) || 1,
+        resolvedBusinessId,
         deviceCode,
         installation_id,
         safeFingerprint,

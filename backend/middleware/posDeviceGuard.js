@@ -24,8 +24,9 @@ function verifyPosDevice({ requireApproved = true } = {}) {
     const instId = String(req.headers['x-pos-installation-id'] || '').trim();
     const devCode = String(req.headers['x-pos-device-code'] || '').trim();
     const devKey = String(req.headers['x-pos-device-key'] || '').trim();
+    const devFp = String(req.headers['x-pos-device-fingerprint'] || '').trim();
 
-    if (!instId && !devCode) {
+    if (!instId && !devCode && !devFp) {
       req.posDevice = null;
       return next();
     }
@@ -35,8 +36,14 @@ function verifyPosDevice({ requireApproved = true } = {}) {
         `SELECT * FROM src_pos_devices
          WHERE ($1 != '' AND installation_id = $1)
             OR ($2 != '' AND device_code = $2)
+            OR ($3 != '' AND device_fingerprint = $3)
+         ORDER BY
+           CASE WHEN $1 != '' AND installation_id = $1 THEN 0
+                WHEN $2 != '' AND device_code = $2 THEN 1
+                ELSE 2 END ASC,
+           id DESC
          LIMIT 1`,
-        [instId, devCode]
+        [instId, devCode, devFp]
       );
 
       if (!r.rows.length) {
@@ -47,6 +54,20 @@ function verifyPosDevice({ requireApproved = true } = {}) {
       }
 
       const device = r.rows[0];
+
+      // Cross-tenant safety: non-super_admin users can only operate devices belonging to their own business
+      if (
+        req.user?.id &&
+        req.user.role !== 'super_admin' &&
+        req.user.business_id &&
+        device.business_id &&
+        Number(req.user.business_id) !== Number(device.business_id)
+      ) {
+        return res.status(403).json({
+          code: 'DEVICE_TENANT_MISMATCH',
+          message: 'This POS terminal belongs to a different business account.',
+        });
+      }
 
       // Always verify server-issued credential if device has a key hash configured
       if (device.api_key_hash) {
@@ -60,7 +81,9 @@ function verifyPosDevice({ requireApproved = true } = {}) {
         if (!match) {
           return res.status(401).json({
             code: 'DEVICE_CREDENTIAL_INVALID',
-            message: 'Invalid or reset POS terminal credential. Re-register this device.',
+            message: 'Invalid or out-of-sync POS terminal credential. Re-syncing this terminal automatically.',
+            device_code: device.device_code,
+            status: device.status,
           });
         }
       }

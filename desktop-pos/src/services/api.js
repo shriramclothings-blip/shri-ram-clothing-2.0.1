@@ -9,6 +9,12 @@ let runtimeToken = null;
 let runtimeDeviceCreds = null;
 let onUnauthorizedCb = null;
 let onDeviceBlockedCb = null;
+let onCredentialHealCb = null;
+let healInFlight = null;
+
+export function setCredentialHealHandler(fn) {
+  onCredentialHealCb = fn;
+}
 
 export function setApiBaseUrl(url) {
   runtimeBaseUrl = String(url || DEFAULT_CLOUD_BACKEND).replace(/\/+$/, '');
@@ -76,14 +82,44 @@ api.interceptors.request.use((config) => {
   if (runtimeDeviceCreds?.device_key) {
     config.headers['X-POS-Device-Key'] = runtimeDeviceCreds.device_key;
   }
+  if (runtimeDeviceCreds?.device_fingerprint) {
+    config.headers['X-POS-Device-Fingerprint'] = runtimeDeviceCreds.device_fingerprint;
+  }
   return config;
 });
 
 api.interceptors.response.use(
   (res) => res,
-  (err) => {
+  async (err) => {
     const status = err?.response?.status;
     const code = err?.response?.data?.code;
+    const origCfg = err?.config || {};
+
+    // Transparent 1-shot self-healing credential rebind after DB failover (e.g. DB4 -> DB1)
+    if (
+      status === 401 &&
+      code === 'DEVICE_CREDENTIAL_INVALID' &&
+      runtimeToken &&
+      onCredentialHealCb &&
+      !origCfg._deviceRebindRetried &&
+      !String(origCfg.url || '').includes('/devices/auto-register')
+    ) {
+      origCfg._deviceRebindRetried = true;
+      try {
+        if (!healInFlight) {
+          healInFlight = Promise.resolve(onCredentialHealCb()).finally(() => { healInFlight = null; });
+        }
+        const healed = await healInFlight;
+        if (healed?.device_key) {
+          origCfg.headers = origCfg.headers || {};
+          origCfg.headers['X-POS-Device-Key'] = healed.device_key;
+          if (healed.device_code) origCfg.headers['X-POS-Device-Code'] = healed.device_code;
+          if (healed.installation_id) origCfg.headers['X-POS-Installation-Id'] = healed.installation_id;
+          return api.request(origCfg);
+        }
+      } catch (_) {}
+    }
+
     if (
       status === 401 &&
       !['DEVICE_NOT_REGISTERED', 'DEVICE_KEY_REQUIRED', 'DEVICE_CREDENTIAL_INVALID'].includes(code) &&

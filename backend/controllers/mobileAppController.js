@@ -24,6 +24,7 @@ const { generateInvoicePDF } = require('../services/invoiceGenerator');
 const { generateUniqueProductCode } = require('../utils/productCodeGenerator');
 const { recordSession } = require('../services/sessionService');
 const { resolveVariantPricing } = require('../services/SizeManagementService');
+const { getEffectiveBusinessId } = require('../middleware/tenant');
 const posDesktopCtrl = require('./posDesktopController');
 
 const ACCESS_TTL_SECONDS = 30 * 60; // 30 minutes
@@ -370,6 +371,7 @@ const getStats = async (req, res) => {
     return Math.round(((c - p) / p) * 1000) / 10;
   };
 
+  const businessId = getEffectiveBusinessId(req);
   try {
     const [todayRes, totalsRes, periodCompareRes, productCountRes, lowStockRes, recentRes, seriesRes] = await Promise.all([
       pool.query(`
@@ -382,6 +384,7 @@ const getStats = async (req, res) => {
             pos_sale_id,
             (created_at AT TIME ZONE 'Asia/Kolkata')::date AS ist_date
           FROM src_orders
+          WHERE business_id = $1
         ),
         today_date AS (
           SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS d
@@ -412,15 +415,15 @@ const getStats = async (req, res) => {
               AND status NOT IN ('cancelled', 'refunded')
           )::int AS linked_pos_count_today
         FROM ist_orders
-      `),
+      `, [businessId]),
       pool.query(`
         SELECT
-          (SELECT COUNT(*)::int FROM src_orders WHERE status <> 'cancelled') AS all_orders,
-          (SELECT COALESCE(SUM(total), 0) FROM src_orders WHERE payment_status = 'paid' AND status NOT IN ('cancelled', 'refunded')) AS all_orders_sales,
-          (SELECT COALESCE(SUM(total), 0) FROM src_erp_sales WHERE order_id IS NULL AND payment_status = 'paid' AND status = 'completed') AS standalone_pos_sales,
-          (SELECT COUNT(*)::int FROM src_erp_sales WHERE order_id IS NULL AND status = 'completed') AS standalone_pos_count,
-          (SELECT COUNT(*)::int FROM src_users WHERE role = 'user' AND is_banned = FALSE) AS total_customers
-      `),
+          (SELECT COUNT(*)::int FROM src_orders WHERE business_id = $1 AND status <> 'cancelled') AS all_orders,
+          (SELECT COALESCE(SUM(total), 0) FROM src_orders WHERE business_id = $1 AND payment_status = 'paid' AND status NOT IN ('cancelled', 'refunded')) AS all_orders_sales,
+          (SELECT COALESCE(SUM(total), 0) FROM src_erp_sales WHERE business_id = $1 AND order_id IS NULL AND payment_status = 'paid' AND status = 'completed') AS standalone_pos_sales,
+          (SELECT COUNT(*)::int FROM src_erp_sales WHERE business_id = $1 AND order_id IS NULL AND status = 'completed') AS standalone_pos_count,
+          (SELECT COUNT(*)::int FROM src_users WHERE business_id = $1 AND role = 'user' AND is_banned = FALSE) AS total_customers
+      `, [businessId]),
       pool.query(`
         SELECT
           COALESCE(SUM(total) FILTER (
@@ -434,20 +437,21 @@ const getStats = async (req, res) => {
           ), 0) AS prev_rev,
           COUNT(*) FILTER (WHERE created_at >= NOW() - ($1::int * INTERVAL '1 day') AND status <> 'cancelled')::int AS cur_ord,
           COUNT(*) FILTER (WHERE created_at >= NOW() - ($1::int * 2 * INTERVAL '1 day') AND created_at < NOW() - ($1::int * INTERVAL '1 day') AND status <> 'cancelled')::int AS prev_ord,
-          (SELECT COUNT(*)::int FROM src_users WHERE role = 'user' AND created_at >= NOW() - ($1::int * INTERVAL '1 day')) AS cur_cust,
-          (SELECT COUNT(*)::int FROM src_users WHERE role = 'user' AND created_at >= NOW() - ($1::int * 2 * INTERVAL '1 day') AND created_at < NOW() - ($1::int * INTERVAL '1 day')) AS prev_cust,
-          (SELECT COUNT(*)::int FROM src_products WHERE deleted_at IS NULL AND created_at >= NOW() - ($1::int * INTERVAL '1 day')) AS cur_prod,
-          (SELECT COUNT(*)::int FROM src_products WHERE deleted_at IS NULL AND created_at >= NOW() - ($1::int * 2 * INTERVAL '1 day') AND created_at < NOW() - ($1::int * INTERVAL '1 day')) AS prev_prod
+          (SELECT COUNT(*)::int FROM src_users WHERE business_id = $2 AND role = 'user' AND created_at >= NOW() - ($1::int * INTERVAL '1 day')) AS cur_cust,
+          (SELECT COUNT(*)::int FROM src_users WHERE business_id = $2 AND role = 'user' AND created_at >= NOW() - ($1::int * 2 * INTERVAL '1 day') AND created_at < NOW() - ($1::int * INTERVAL '1 day')) AS prev_cust,
+          (SELECT COUNT(*)::int FROM src_products WHERE business_id = $2 AND deleted_at IS NULL AND created_at >= NOW() - ($1::int * INTERVAL '1 day')) AS cur_prod,
+          (SELECT COUNT(*)::int FROM src_products WHERE business_id = $2 AND deleted_at IS NULL AND created_at >= NOW() - ($1::int * 2 * INTERVAL '1 day') AND created_at < NOW() - ($1::int * INTERVAL '1 day')) AS prev_prod
         FROM src_orders
-      `, [days]),
-      pool.query(`SELECT COUNT(*)::int AS cnt FROM src_products WHERE deleted_at IS NULL`),
+        WHERE business_id = $2
+      `, [days, businessId]),
+      pool.query(`SELECT COUNT(*)::int AS cnt FROM src_products WHERE business_id = $1 AND deleted_at IS NULL`, [businessId]),
       pool.query(`
         SELECT COUNT(DISTINCT p.id)::int AS cnt
         FROM src_products p
         JOIN src_product_variants v ON v.product_id = p.id
-        WHERE p.deleted_at IS NULL
+        WHERE p.business_id = $1 AND p.deleted_at IS NULL
           AND COALESCE(v.stock, 0) <= COALESCE(v.low_stock_threshold, 5)
-      `),
+      `, [businessId]),
       pool.query(`
         SELECT o.id, o.order_id, o.full_name, o.total, o.status, o.payment_status,
                COALESCE(o.sales_channel, o.source, 'WEBSITE') AS channel,
@@ -455,9 +459,10 @@ const getStats = async (req, res) => {
                (SELECT oi.image_url FROM src_order_items oi WHERE oi.order_id = o.id AND oi.image_url IS NOT NULL ORDER BY oi.id ASC LIMIT 1) AS thumb_url,
                (SELECT oi.title FROM src_order_items oi WHERE oi.order_id = o.id ORDER BY oi.id ASC LIMIT 1) AS first_item
         FROM src_orders o
+        WHERE o.business_id = $1
         ORDER BY o.created_at DESC
         LIMIT 5
-      `),
+      `, [businessId]),
       canViewFinancials
         ? pool.query(`
             WITH days_seq AS (
@@ -483,7 +488,8 @@ const getStats = async (req, res) => {
                 ), 0) AS pos_revenue,
                 COUNT(*) FILTER (WHERE o.status NOT IN ('cancelled', 'refunded'))::int AS order_count
               FROM src_orders o
-              WHERE (o.created_at AT TIME ZONE 'Asia/Kolkata')::date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1)
+              WHERE o.business_id = $2
+                AND (o.created_at AT TIME ZONE 'Asia/Kolkata')::date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1)
               GROUP BY 1
             ),
             standalone_erp AS (
@@ -492,7 +498,8 @@ const getStats = async (req, res) => {
                 COALESCE(SUM(s.total) FILTER (WHERE s.payment_status = 'paid' AND s.status = 'completed'), 0) AS pos_rev,
                 COUNT(*) FILTER (WHERE s.status = 'completed')::int AS pos_cnt
               FROM src_erp_sales s
-              WHERE s.order_id IS NULL
+              WHERE s.business_id = $2
+                AND s.order_id IS NULL
                 AND (s.created_at AT TIME ZONE 'Asia/Kolkata')::date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1)
               GROUP BY 1
             )
@@ -507,7 +514,7 @@ const getStats = async (req, res) => {
             LEFT JOIN daily_orders o ON o.day = d.day
             LEFT JOIN standalone_erp e ON e.day = d.day
             ORDER BY d.day ASC
-          `, [days])
+          `, [days, businessId])
         : Promise.resolve({ rows: [] }),
     ]);
 
@@ -516,9 +523,10 @@ const getStats = async (req, res) => {
         COALESCE(SUM(total) FILTER (WHERE payment_status = 'paid' AND status = 'completed'), 0) AS rev,
         COUNT(*) FILTER (WHERE status = 'completed')::int AS cnt
       FROM src_erp_sales
-      WHERE order_id IS NULL
+      WHERE business_id = $1
+        AND order_id IS NULL
         AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date
-    `);
+    `, [businessId]);
 
     const t = todayRes.rows[0] || {};
     const tot = totalsRes.rows[0] || {};
@@ -593,10 +601,11 @@ const getOrders = async (req, res) => {
   const channel = String(req.query.channel || '').trim().toUpperCase();
   const search = String(req.query.search || '').trim();
 
+  const businessId = getEffectiveBusinessId(req);
   try {
-    const conditions = [];
-    const values = [];
-    let idx = 1;
+    const conditions = ['o.business_id = $1'];
+    const values = [businessId];
+    let idx = 2;
 
     if (status && status !== 'all') {
       conditions.push(`o.status = $${idx++}`);
@@ -698,13 +707,14 @@ const updateOrderStatus = async (req, res) => {
     });
   }
 
+  const businessId = getEffectiveBusinessId(req);
   try {
     const existingRes = await pool.query(
       `SELECT id, order_id, user_id, full_name, total, status, payment_status
        FROM src_orders
-       WHERE id::text = $1 OR UPPER(order_id) = UPPER($1)
+       WHERE business_id = $2 AND (id::text = $1 OR UPPER(order_id) = UPPER($1))
        LIMIT 1`,
-      [rawId]
+      [rawId, businessId]
     );
     if (!existingRes.rows.length) {
       return res.status(404).json({ message: 'Order not found' });
@@ -789,10 +799,11 @@ const getProducts = async (req, res) => {
   const search = String(req.query.search || '').trim();
   const filter = String(req.query.filter || 'all').trim().toLowerCase();
 
+  const businessId = getEffectiveBusinessId(req);
   try {
-    const conditions = ['p.deleted_at IS NULL'];
-    const values = [];
-    let idx = 1;
+    const conditions = ['p.business_id = $1', 'p.deleted_at IS NULL'];
+    const values = [businessId];
+    let idx = 2;
 
     if (search) {
       conditions.push(`(
@@ -910,16 +921,17 @@ const createProduct = async (req, res) => {
     return res.status(400).json({ message: 'Valid positive price is required' });
   }
 
+  const businessId = getEffectiveBusinessId(req);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const productCode = await generateUniqueProductCode(client);
     const prodRes = await client.query(
       `INSERT INTO src_products
-         (title, description, price, effective_price, seller_id, status, website_visible, product_code, barcode, created_from_channel)
-       VALUES ($1, $2, $3, $3, $4, 'approved', TRUE, $5, $6, 'mobile')
+         (business_id, title, description, price, effective_price, seller_id, status, website_visible, product_code, barcode, created_from_channel)
+       VALUES ($1, $2, $3, $4, $4, $5, 'approved', TRUE, $6, $7, 'mobile')
        RETURNING id, title, price, product_code, barcode, status`,
-      [title, description, price, req.user.id, productCode, code]
+      [businessId, title, description, price, req.user.id, productCode, code]
     );
     const prod = prodRes.rows[0];
     const variantBarcode = code || productCode;
@@ -992,12 +1004,13 @@ const updateProduct = async (req, res) => {
     return res.status(400).json({ message: 'Stock must be zero or positive' });
   }
 
+  const businessId = getEffectiveBusinessId(req);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const existRes = await client.query(
-      'SELECT id, title, price, discount_percent, product_code, barcode FROM src_products WHERE id = $1 AND deleted_at IS NULL',
-      [productId]
+      'SELECT id, title, price, discount_percent, product_code, barcode FROM src_products WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL',
+      [productId, businessId]
     );
     if (!existRes.rows.length) {
       await client.query('ROLLBACK');
@@ -1116,8 +1129,9 @@ const uploadProductImage = async (req, res) => {
     return res.status(400).json({ message: 'Valid image file (JPG, PNG, WEBP up to 10 MB) is required' });
   }
 
+  const businessId = getEffectiveBusinessId(req);
   try {
-    const prodCheck = await pool.query('SELECT id, title FROM src_products WHERE id = $1 AND deleted_at IS NULL', [productId]);
+    const prodCheck = await pool.query('SELECT id, title FROM src_products WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL', [productId, businessId]);
     if (!prodCheck.rows.length) {
       return res.status(404).json({ message: 'Product not found' });
     }
@@ -1173,10 +1187,11 @@ const getInvoices = async (req, res) => {
   const search = String(req.query.search || '').trim();
   const source = String(req.query.source || 'all').trim().toUpperCase();
 
+  const businessId = getEffectiveBusinessId(req);
   try {
-    const conditions = ['o.invoice_number IS NOT NULL'];
-    const values = [];
-    let idx = 1;
+    const conditions = ['o.business_id = $1', 'o.invoice_number IS NOT NULL'];
+    const values = [businessId];
+    let idx = 2;
 
     if (source === 'POS') {
       conditions.push(`(UPPER(COALESCE(o.sales_channel, o.source, 'WEBSITE')) = 'POS' OR o.pos_sale_id IS NOT NULL)`);
@@ -1258,13 +1273,14 @@ const downloadInvoicePdf = async (req, res) => {
     return res.status(403).json({ message: 'Permission denied' });
   }
   const key = String(req.params.id || '').trim();
+  const businessId = getEffectiveBusinessId(req);
   try {
     const oRes = await pool.query(
       `SELECT id, invoice_number, order_id, full_name
        FROM src_orders
-       WHERE id::text = $1 OR UPPER(invoice_number) = UPPER($1) OR UPPER(order_id) = UPPER($1) OR invoice_token = $1
+       WHERE business_id = $2 AND (id::text = $1 OR UPPER(invoice_number) = UPPER($1) OR UPPER(order_id) = UPPER($1) OR invoice_token = $1)
        LIMIT 1`,
-      [key]
+      [key, businessId]
     );
     if (!oRes.rows.length) {
       return res.status(404).json({ message: 'Invoice not found' });
@@ -1303,10 +1319,11 @@ const getCustomers = async (req, res) => {
   const offset = (page - 1) * limit;
   const search = String(req.query.search || '').trim();
 
+  const businessId = getEffectiveBusinessId(req);
   try {
-    const conditions = [`u.role = 'user'`];
-    const values = [];
-    let idx = 1;
+    const conditions = [`u.business_id = $1`, `u.role = 'user'`];
+    const values = [businessId];
+    let idx = 2;
     if (search) {
       conditions.push(`(u.name ILIKE $${idx} OR COALESCE(u.phone, '') ILIKE $${idx} OR u.email ILIKE $${idx})`);
       values.push(`%${search}%`);
@@ -2177,6 +2194,7 @@ const ciPublishMobileRelease = async (req, res) => {
 };
 
 const getPortalsSummary = async (req, res) => {
+  const businessId = getEffectiveBusinessId(req);
   try {
     const [shipRes, suppRes, waRes, infRes, retRes, emailRes] = await Promise.all([
       pool.query(`
@@ -2184,8 +2202,8 @@ const getPortalsSummary = async (req, res) => {
           COUNT(*)::int AS total,
           COUNT(*) FILTER (WHERE fulfilment_stage IN ('pending','verified','picking','packing','packed') OR status IN ('pending','confirmed','processing'))::int AS pending_action,
           COUNT(*) FILTER (WHERE fulfilment_stage = 'dispatched' OR status = 'shipped')::int AS in_transit
-        FROM src_orders WHERE COALESCE(sales_channel, source, 'WEBSITE') <> 'POS'
-      `).catch(() => ({ rows: [{ total: 0, pending_action: 0, in_transit: 0 }] })),
+        FROM src_orders WHERE business_id = $1 AND COALESCE(sales_channel, source, 'WEBSITE') <> 'POS'
+      `, [businessId]).catch(() => ({ rows: [{ total: 0, pending_action: 0, in_transit: 0 }] })),
       pool.query(`
         SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status IN ('open','pending','in_progress'))::int AS open_tickets
         FROM src_queries
@@ -2242,7 +2260,7 @@ const mobilePosSendEmail = (req, res) => posDesktopCtrl.sendInvoiceEmail(req, re
 // Held bills (using src_erp_pos_holds directly via existing table)
 const mobilePosListHolds = async (req, res) => {
   try {
-    const bizId = req.user?.business_id || 1;
+    const bizId = getEffectiveBusinessId(req);
     const r = await pool.query(
       `SELECT id, hold_code, customer_name, cart_payload, total, held_at
        FROM src_erp_pos_holds
@@ -2262,7 +2280,7 @@ const mobilePosCreateHold = async (req, res) => {
     return res.status(400).json({ message: 'Cannot hold an empty cart' });
   }
   try {
-    const bizId = req.user?.business_id || 1;
+    const bizId = getEffectiveBusinessId(req);
     const holdCode = `HOLD-${Date.now().toString().slice(-6)}`;
     const r = await pool.query(
       `INSERT INTO src_erp_pos_holds (business_id, store_id, hold_code, customer_name, cart_payload, total, held_by)
