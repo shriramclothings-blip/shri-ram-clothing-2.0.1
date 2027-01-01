@@ -120,7 +120,7 @@ export default function PosEmployeeIdPanel() {
     if (!verifyCode.trim()) return;
     setVerifying(true);
     try {
-      const isBarcodeStyle = /^SRCL-|^[A-Z]{2,5}-[0-9]+$/i.test(verifyCode.trim());
+      const isBarcodeStyle = /^SNX-|^SRCL-|^[A-Z]{2,5}-[0-9]+$/i.test(verifyCode.trim());
       const endpoint = isBarcodeStyle ? '/v1/id-cards/verify/barcode' : '/v1/id-cards/verify/qr';
       const payload = isBarcodeStyle
         ? { barcode: verifyCode.trim(), source_platform: 'website_pos' }
@@ -194,7 +194,7 @@ export default function PosEmployeeIdPanel() {
         <input
           value={verifyCode}
           onChange={(e) => setVerifyCode(e.target.value)}
-          placeholder="Scan Barcode (SRCL-00001) or paste QR Token / Verify Link…"
+          placeholder="Scan Barcode (SNX-00001) or paste QR Token / Verify Link…"
           className="flex-1 min-w-[240px] px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none"
         />
         <button

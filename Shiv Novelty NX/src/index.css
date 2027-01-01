@@ -3,24 +3,24 @@
 
 /*  SHIV NOVELTY NX Brand Variables  */
 :root {
-  /*  Shiv Novelty NX Primary Palette  */
-  --src-black:         #0F2142;
-  --src-charcoal:      #1E293B;
-  --src-graphite:      #334155;
-  --src-beige:         #F1F5F9;
-  --src-sand:          #CBD5E1;
-  --src-stone:         #64748B;
-  --src-cream:         #F8FAFC;
-  --src-surface:       #F8FAFC;
-  --src-gold:          #2D0A4E;
-  --src-bronze:        #9D174D;
-  --src-champagne:     #EDE9FE;
+  /*  Shiv Novelty NX Official Logo Palette (#111111 Ink Black + #FBF8F1 Warm Ivory)  */
+  --src-black:         #111111;
+  --src-charcoal:      #2C2A27;
+  --src-graphite:      #4A4640;
+  --src-beige:         #F4EFE6;
+  --src-sand:          #E2DBD0;
+  --src-stone:         #6E6A63;
+  --src-cream:         #FBF8F1;
+  --src-surface:       #FBF8F1;
+  --src-gold:          #111111;
+  --src-bronze:        #2C2A27;
+  --src-champagne:     #EFE9DD;
   --src-sale:          #BE123C;
-  --src-bestseller:    #6B21A8;
+  --src-bestseller:    #111111;
   --src-white:         #FFFFFF;
   --src-pure-white:    #FFFFFF;
-  --src-off-white:     #F8FAFC;
-  --src-light-gray:    #E2E8F0;
+  --src-off-white:     #FBF8F1;
+  --src-light-gray:    #E5DEC9;
   --src-mid-gray:      #8c877e;
   --src-dark-gray:     #5a5750;
 

@@ -1,73 +1,39 @@
 import React from 'react';
-import { ShoppingBag } from 'lucide-react';
 
 /**
- * Unified SHIV NOVELTY NX Brand Logo
- * Renders the crisp shopping-bag emblem + SHIV NOVELTY NX wordmark.
+ * Unified Official SHIV NOVELTY NX Brand Logo
+ * Renders the official serif NX / script Shiv / NOVELTY lockup.
  */
 export default function BrandLogo({
   variant = 'dark', // 'dark' (for light bg) | 'light' (for dark bg)
   size = 'md',      // 'sm' | 'md' | 'lg'
   subtitle = null,
+  showTagline = false,
 }) {
   const isLight = variant === 'light';
-  const primary = isLight ? '#FFFFFF' : '#0F2142';
-  const badgeBg = isLight ? '#FFFFFF' : '#0F2142';
-  const badgeFg = isLight ? '#0F2142' : '#FFFFFF';
-  const subColor = isLight ? '#D4B8FF' : '#5B21B6';
+  const src = isLight ? '/logo-light.png' : '/logo-dark.png';
+  const subColor = isLight ? '#E5DEC9' : '#6E6A63';
 
   const dims = {
-    sm: { box: 32, icon: 18, s: 8, title: 15, sub: 8, gap: 8 },
-    md: { box: 38, icon: 22, s: 9.5, title: 18, sub: 8.5, gap: 10 },
-    lg: { box: 48, icon: 28, s: 11.5, title: 22, sub: 9.5, gap: 12 },
-  }[size] || { box: 38, icon: 22, s: 9.5, title: 18, sub: 8.5, gap: 10 };
+    sm: { imgH: 40, sub: 8 },
+    md: { imgH: 50, sub: 8.5 },
+    lg: { imgH: 64, sub: 9.5 },
+  }[size] || { imgH: 50, sub: 8.5 };
 
   return (
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: dims.gap, userSelect: 'none' }}>
-      <div
+    <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1.05, userSelect: 'none' }}>
+      <img
+        src={src}
+        alt="Shiv Novelty NX"
         style={{
-          width: dims.box,
-          height: dims.box,
-          borderRadius: 10,
-          background: badgeBg,
-          color: badgeFg,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          position: 'relative',
-          flexShrink: 0,
-          boxShadow: '0 2px 8px rgba(15,33,66,0.18)',
+          height: dims.imgH,
+          width: 'auto',
+          maxWidth: size === 'sm' ? 140 : size === 'lg' ? 210 : 170,
+          objectFit: 'contain',
+          display: 'block',
         }}
-      >
-        <ShoppingBag size={dims.icon} strokeWidth={2.2} />
-        <span
-          style={{
-            position: 'absolute',
-            top: '57%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
-            fontFamily: "'Inter', sans-serif",
-            fontWeight: 900,
-            fontSize: dims.s,
-            lineHeight: 1,
-          }}
-        >
-          S
-        </span>
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.05 }}>
-        <span
-          style={{
-            fontFamily: "'Inter', sans-serif",
-            fontWeight: 900,
-            fontSize: dims.title,
-            letterSpacing: '-0.02em',
-            color: primary,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          SHIV NOVELTY NX
-        </span>
+      />
+      {(showTagline || subtitle) && (
         <span
           style={{
             fontFamily: "'Inter', sans-serif",
@@ -82,7 +48,7 @@ export default function BrandLogo({
         >
           {subtitle || 'Shop Smart. Live Better.'}
         </span>
-      </div>
+      )}
     </div>
   );
 }

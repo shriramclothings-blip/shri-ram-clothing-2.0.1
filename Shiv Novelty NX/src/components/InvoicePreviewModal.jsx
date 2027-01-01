@@ -36,7 +36,7 @@ export default function InvoicePreviewModal({ doc, onClose, onEmailSent }) {
   const totals = snap.totals || {};
   const items = Array.isArray(snap.items) ? snap.items : [];
   const gstBreakup = Array.isArray(snap.gst_breakup) ? snap.gst_breakup : [];
-  const accent = biz.accent_color || '#0F2142';
+  const accent = biz.accent_color || '#111111';
   const docType = doc?.doc_type || 'retail_invoice';
   const isPacking = docType === 'packing_slip';
   const isLabel = docType === 'shipping_label';
@@ -178,12 +178,12 @@ export default function InvoicePreviewModal({ doc, onClose, onEmailSent }) {
           <div className="relative px-5 sm:px-8 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             {/* Brand Emblem + Wordmark */}
             <div className="flex items-center gap-3.5 sm:max-w-[60%] min-w-0">
-              <div className="w-12 h-12 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm relative" style={{ backgroundColor: accent }}>
-                <ShoppingBag className="w-7 h-7 stroke-[2.1]" />
-                <span className="absolute text-[10px] font-black top-[54%] left-1/2 -translate-x-1/2 -translate-y-1/2">
-                  {(biz.name || 'S').charAt(0)}
-                </span>
-              </div>
+              <img
+                src={resolveImageUrl(biz.logo_url) || '/logo-dark.png'}
+                alt={biz.name || 'Shiv Novelty NX'}
+                className="h-12 w-auto max-w-[130px] object-contain shrink-0"
+                onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = '/logo-dark.png'; }}
+              />
               <div className="border-l border-slate-300 pl-3.5 min-w-0">
                 <h2 className="text-lg sm:text-xl font-black tracking-tight leading-tight break-words" style={{ color: accent }}>
                   {(biz.name || 'SHIV NOVELTY NX').toUpperCase()}

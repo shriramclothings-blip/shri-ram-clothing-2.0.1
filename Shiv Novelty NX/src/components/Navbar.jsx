@@ -44,7 +44,7 @@ function NotifDropdown({ onClose }) {
       display: 'flex', flexDirection: 'column', overflow: 'hidden',
     }}>
       <div style={{ padding: '12px 16px', borderBottom: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ fontSize: 12, fontWeight: 700, color: '#0F2142' }}>Notifications</span>
+        <span style={{ fontSize: 12, fontWeight: 700, color: '#111111' }}>Notifications</span>
         <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}><X size={15} /></button>
       </div>
       <div style={{ overflowY: 'auto', flex: 1 }}>
@@ -111,7 +111,7 @@ export default function Navbar() {
   return (
     <header style={{ position: 'sticky', top: 0, zIndex: 200, background: '#ffffff' }}>
       {/* Top Announcement Strip */}
-      <div style={{ background: '#0F2142', color: '#f1f5f9', fontSize: 11.5, fontWeight: 500 }}>
+      <div style={{ background: '#111111', color: '#FBF8F1', fontSize: 11.5, fontWeight: 500 }}>
         <div className="wrap" style={{ minHeight: 34, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingTop: 4, paddingBottom: 4 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Truck size={13} color="#fcd34d" /> Free Shipping Above ₹1599</span>
@@ -133,10 +133,10 @@ export default function Navbar() {
         <div className="wrap" style={{ minHeight: 68, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
             <button onClick={() => setMenuOpen(true)} className="show-mobile-only" aria-label="Menu"
-              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: '#0F2142', display: 'flex' }}>
+              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: '#111111', display: 'flex' }}>
               <Menu size={22} />
             </button>
-            <Link to="/" style={{ textDecoration: 'none' }}>
+            <Link to="/" style={{ textDecoration: 'none', display: 'flex', alignItems: 'center' }}>
               <BrandLogo variant="dark" size="sm" />
             </Link>
           </div>
@@ -154,7 +154,7 @@ export default function Navbar() {
               }}
             />
             <button type="submit" aria-label="Search"
-              style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#2D0A4E', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+              style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#111111', color: '#FBF8F1', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
               <Search size={15} />
             </button>
           </form>
@@ -206,16 +206,16 @@ export default function Navbar() {
               )}
             </div>
 
-            <Link to="/wishlist" style={{ position: 'relative', padding: '6px 8px', color: '#0F2142', textDecoration: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+            <Link to="/wishlist" style={{ position: 'relative', padding: '6px 8px', color: '#111111', textDecoration: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
               <Heart size={20} />
               <span className="hide-mobile" style={{ fontSize: 10, fontWeight: 700 }}>Wishlist</span>
-              {wishlistCount > 0 && <span style={{ position: 'absolute', top: 1, right: 2, minWidth: 16, height: 16, borderRadius: 99, background: '#2D0A4E', color: '#fff', fontSize: 9, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px' }}>{wishlistCount}</span>}
+              {wishlistCount > 0 && <span style={{ position: 'absolute', top: 1, right: 2, minWidth: 16, height: 16, borderRadius: 99, background: '#111111', color: '#FBF8F1', fontSize: 9, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px' }}>{wishlistCount}</span>}
             </Link>
 
-            <Link to="/cart" style={{ position: 'relative', padding: '6px 8px', color: '#0F2142', textDecoration: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+            <Link to="/cart" style={{ position: 'relative', padding: '6px 8px', color: '#111111', textDecoration: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
               <ShoppingBag size={20} />
               <span className="hide-mobile" style={{ fontSize: 10, fontWeight: 700 }}>Cart</span>
-              {cartCount > 0 && <span style={{ position: 'absolute', top: 1, right: 2, minWidth: 16, height: 16, borderRadius: 99, background: '#9D174D', color: '#fff', fontSize: 9, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px' }}>{cartCount}</span>}
+              {cartCount > 0 && <span style={{ position: 'absolute', top: 1, right: 2, minWidth: 16, height: 16, borderRadius: 99, background: '#2C2A27', color: '#FBF8F1', fontSize: 9, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px' }}>{cartCount}</span>}
             </Link>
           </div>
         </div>
@@ -230,7 +230,7 @@ export default function Navbar() {
               style={{ width: '100%', height: 38, padding: '0 40px 0 14px', borderRadius: 999, border: '1px solid #e2e8f0', background: '#f8fafc', fontSize: 13, outline: 'none' }}
             />
             <button type="submit" aria-label="Search"
-              style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', width: 30, height: 30, borderRadius: '50%', border: 'none', background: '#2D0A4E', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', width: 30, height: 30, borderRadius: '50%', border: 'none', background: '#111111', color: '#FBF8F1', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Search size={14} />
             </button>
           </div>
@@ -243,12 +243,12 @@ export default function Navbar() {
           <div ref={catMenuRef} style={{ display: 'flex', alignItems: 'center', gap: 20, overflow: 'visible' }}>
             <button
               onClick={() => setAllCatsOpen((o) => !o)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 18px', borderRadius: 999, border: 'none', background: '#2D0A4E', color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 18px', borderRadius: 999, border: 'none', background: '#111111', color: '#FBF8F1', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
             >
               <LayoutGrid size={14} /> All Categories <ChevronDown size={13} />
             </button>
 
-            <Link to="/" style={{ fontSize: 13, fontWeight: pathname === '/' ? 700 : 500, color: pathname === '/' ? '#2D0A4E' : '#334155', textDecoration: 'none', whiteSpace: 'nowrap' }}>Home</Link>
+            <Link to="/" style={{ fontSize: 13, fontWeight: pathname === '/' ? 700 : 500, color: pathname === '/' ? '#111111' : '#334155', textDecoration: 'none', whiteSpace: 'nowrap' }}>Home</Link>
 
             {categories.slice(0, 5).map((cat) => (
               <div
@@ -282,7 +282,7 @@ export default function Navbar() {
               <div style={{ position: 'absolute', left: 0, top: '100%', width: 'min(920px, calc(100vw - 32px))', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, boxShadow: '0 20px 50px rgba(15,33,66,0.16)', padding: 20, zIndex: 450, display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 18 }}>
                 {categories.map((cat) => (
                   <div key={cat.slug}>
-                    <Link to={`/shop?category=${cat.slug}`} style={{ fontSize: 13, fontWeight: 800, color: '#2D0A4E', textDecoration: 'none', display: 'block', marginBottom: 6 }}>
+                    <Link to={`/shop?category=${cat.slug}`} style={{ fontSize: 13, fontWeight: 800, color: '#111111', textDecoration: 'none', display: 'block', marginBottom: 6 }}>
                       {cat.name}
                     </Link>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -299,7 +299,7 @@ export default function Navbar() {
           </div>
 
           <Link to="/shop?featured=true"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '7px 16px', borderRadius: 999, background: '#9D174D', color: '#fff', fontSize: 12, fontWeight: 700, textDecoration: 'none', whiteSpace: 'nowrap' }}>
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '7px 16px', borderRadius: 999, background: '#2C2A27', color: '#FBF8F1', fontSize: 12, fontWeight: 700, textDecoration: 'none', whiteSpace: 'nowrap' }}>
             <Flame size={13} /> Special Deals
           </Link>
         </div>

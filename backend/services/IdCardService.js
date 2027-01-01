@@ -10,6 +10,48 @@ const bwipjs = require('bwip-js');
 const sharp = require('sharp');
 const { pool } = require('../config/db');
 const { getPublicSiteUrl, isLocalUrl } = require('../utils/publicUrls');
+const { getActiveBrand } = require('./tenantBrandContext');
+
+function getCardBrand(card = null) {
+  const active = getActiveBrand();
+  const isNonPrimary = Boolean(
+    (active && !active.isPrimary) ||
+    (card && Number(card.business_id) > 1) ||
+    (card && String(card.card_number || '').toUpperCase().startsWith('SNX-'))
+  );
+  if (isNonPrimary) {
+    return {
+      isNonPrimary: true,
+      name: (active && !active.isPrimary ? active.shortName : 'Shiv Novelty NX'),
+      tagline: (active && !active.isPrimary ? active.tagline : 'Shop Smart. Live Better.'),
+      website: (active && !active.isPrimary ? active.siteHost : 'www.shivnoveltynx.com'),
+      initials: 'SN',
+      defaultCardNo: 'SNX-00001',
+      logoSrc: (active && !active.isPrimary && active.logoUrl) ? active.logoUrl : '/snnx-logo.png',
+      primary: '#111111',
+      cream: '#EFE9DD',
+      gold: '#2C2A27',
+      surface: '#FBF8F1',
+      textDark: '#111111',
+      textMuted: '#6E6A63',
+    };
+  }
+  return {
+    isNonPrimary: false,
+    name: 'Shri Ram Clothings',
+    tagline: 'Fashion • Style • Trust',
+    website: 'www.shriramclothings.in',
+    initials: 'SR',
+    defaultCardNo: 'SRCL-00001',
+    logoSrc: '/logo-dark.png',
+    primary: '#112239',
+    cream: '#E6D5BE',
+    gold: '#C9A96E',
+    surface: '#FCFBF8',
+    textDark: '#111827',
+    textMuted: '#475569',
+  };
+}
 
 const MM_TO_PT = 2.8346456693;
 const CR80_SHORT_MM = 53.98;
@@ -174,9 +216,10 @@ async function buildQrPngBuffer(qrUrl, size = 280) {
 }
 
 async function buildBarcodePngBuffer(barcodeValue) {
+  const cb = getCardBrand();
   return bwipjs.toBuffer({
     bcid: 'code128',
-    text: String(barcodeValue || 'SRCL-00001'),
+    text: String(barcodeValue || cb.defaultCardNo),
     scale: 3,
     height: 11,
     includetext: false,
@@ -189,13 +232,14 @@ async function buildBarcodePngBuffer(barcodeValue) {
  * Evaluate dynamic verification state + GREEN / ORANGE / RED badge for a card row
  */
 function evaluateCardState(card) {
+  const cb = getCardBrand(card);
   if (!card) {
     return {
       valid: false,
       result: 'not_found',
       indicatorColor: 'RED',
       label: 'NOT FOUND / INVALID',
-      message: 'No matching Shri Ram Clothings ID card was found for this code.',
+      message: `No matching ${cb.name} ID card was found for this code.`,
     };
   }
 
@@ -270,7 +314,7 @@ function evaluateCardState(card) {
       result: 'active',
       indicatorColor: 'GREEN',
       label: 'VERIFIED • ACTIVE',
-      message: 'Genuine, active Shri Ram Clothings identification card.',
+      message: `Genuine, active ${cb.name} identification card.`,
     };
   }
 
@@ -287,13 +331,14 @@ function evaluateCardState(card) {
  * Draw one CR80 face onto an open PDFDocument at its current page
  */
 function drawPortraitFrontPdf(doc, W, H, data, assets) {
+  const cb = getCardBrand(data);
   const theme = data.design?.theme || {};
-  const primary = theme.primary || '#112239';
-  const cream = theme.cream || '#E6D5BE';
-  const gold = theme.gold || '#C9A96E';
-  const surface = theme.surface || '#FCFBF8';
-  const textDark = theme.textDark || '#111827';
-  const textMuted = theme.textMuted || '#475569';
+  const primary = (cb.isNonPrimary && (!theme.primary || theme.primary === '#112239')) ? cb.primary : (theme.primary || cb.primary);
+  const cream = (cb.isNonPrimary && (!theme.cream || theme.cream === '#E6D5BE')) ? cb.cream : (theme.cream || cb.cream);
+  const gold = (cb.isNonPrimary && (!theme.gold || theme.gold === '#C9A96E')) ? cb.gold : (theme.gold || cb.gold);
+  const surface = theme.surface || cb.surface;
+  const textDark = theme.textDark || cb.textDark;
+  const textMuted = theme.textMuted || cb.textMuted;
   const frontCfg = data.design?.front || {};
 
   // Background
@@ -330,17 +375,17 @@ function drawPortraitFrontPdf(doc, W, H, data, assets) {
     if (assets.logoBuf) {
       doc.image(assets.logoBuf, W * 0.07, H * 0.045, { fit: [W * 0.21, H * 0.1], align: 'center', valign: 'center' });
     } else {
-      doc.font('Helvetica-Bold').fontSize(15).fillColor(primary).text('SR', W * 0.08, H * 0.055);
+      doc.font('Helvetica-Bold').fontSize(15).fillColor(primary).text(cb.initials, W * 0.08, H * 0.055);
     }
   }
   doc.font('Helvetica-Bold')
     .fontSize(9.5)
     .fillColor(primary)
-    .text(frontCfg.brandTitle || data.company_name || 'Shri Ram Clothings', W * 0.30, H * 0.055, { width: W * 0.62 });
+    .text((cb.isNonPrimary && (!frontCfg.brandTitle || /shri ram/i.test(frontCfg.brandTitle))) ? cb.name : (frontCfg.brandTitle || data.company_name || cb.name), W * 0.30, H * 0.055, { width: W * 0.62 });
   doc.font('Helvetica')
     .fontSize(5.4)
     .fillColor(textMuted)
-    .text(frontCfg.tagline || 'Fashion • Style • Trust', W * 0.30, H * 0.098, { width: W * 0.62 });
+    .text((cb.isNonPrimary && (!frontCfg.tagline || /fashion/i.test(frontCfg.tagline))) ? cb.tagline : (frontCfg.tagline || cb.tagline), W * 0.30, H * 0.098, { width: W * 0.62 });
 
   // Photo rounded box centered
   const photoW = W * 0.43;
@@ -446,17 +491,18 @@ function drawPortraitFrontPdf(doc, W, H, data, assets) {
   doc.font('Helvetica')
     .fontSize(5.5)
     .fillColor('#F8FAFC')
-    .text(frontCfg.websiteFooter || 'www.shriramclothings.in', 8, H * 0.955, { width: W - 16, align: 'center' });
+    .text((cb.isNonPrimary && (!frontCfg.websiteFooter || /shriram/i.test(frontCfg.websiteFooter))) ? cb.website : (frontCfg.websiteFooter || cb.website), 8, H * 0.955, { width: W - 16, align: 'center' });
 }
 
 function drawPortraitBackPdf(doc, W, H, data, assets) {
+  const cb = getCardBrand(data);
   const theme = data.design?.theme || {};
-  const primary = theme.primary || '#112239';
-  const cream = theme.cream || '#E6D5BE';
-  const gold = theme.gold || '#C9A96E';
-  const surface = theme.surface || '#FCFBF8';
-  const textDark = theme.textDark || '#111827';
-  const textMuted = theme.textMuted || '#475569';
+  const primary = (cb.isNonPrimary && (!theme.primary || theme.primary === '#112239')) ? cb.primary : (theme.primary || cb.primary);
+  const cream = (cb.isNonPrimary && (!theme.cream || theme.cream === '#E6D5BE')) ? cb.cream : (theme.cream || cb.cream);
+  const gold = (cb.isNonPrimary && (!theme.gold || theme.gold === '#C9A96E')) ? cb.gold : (theme.gold || cb.gold);
+  const surface = theme.surface || cb.surface;
+  const textDark = theme.textDark || cb.textDark;
+  const textMuted = theme.textMuted || cb.textMuted;
   const backCfg = data.design?.back || {};
 
   doc.rect(0, 0, W, H).fill(surface);
@@ -503,9 +549,9 @@ function drawPortraitBackPdf(doc, W, H, data, assets) {
     .text(backCfg.aboutHeadline || 'Building a better tomorrow together.', W * 0.09, H * 0.352, { width: W * 0.82 });
 
   const bullets = Array.isArray(backCfg.policyBullets) && backCfg.policyBullets.length
-    ? backCfg.policyBullets
+    ? backCfg.policyBullets.map((b) => cb.isNonPrimary ? String(b).replace(/Shri Ram Clothings/gi, cb.name) : b)
     : [
-        'This card is valid only for Shri Ram Clothings.',
+        `This card is valid only for ${cb.name}.`,
         'Misuse of this card is punishable under company policy.',
         'Please return this card if found.',
       ];
@@ -556,13 +602,14 @@ function drawPortraitBackPdf(doc, W, H, data, assets) {
 }
 
 function drawLandscapeFrontPdf(doc, W, H, data, assets) {
+  const cb = getCardBrand(data);
   const theme = data.design?.theme || {};
-  const primary = theme.primary || '#112239';
-  const cream = theme.cream || '#E6D5BE';
-  const gold = theme.gold || '#C9A96E';
-  const surface = theme.surface || '#FCFBF8';
-  const textDark = theme.textDark || '#111827';
-  const textMuted = theme.textMuted || '#475569';
+  const primary = (cb.isNonPrimary && (!theme.primary || theme.primary === '#112239')) ? cb.primary : (theme.primary || cb.primary);
+  const cream = (cb.isNonPrimary && (!theme.cream || theme.cream === '#E6D5BE')) ? cb.cream : (theme.cream || cb.cream);
+  const gold = (cb.isNonPrimary && (!theme.gold || theme.gold === '#C9A96E')) ? cb.gold : (theme.gold || cb.gold);
+  const surface = theme.surface || cb.surface;
+  const textDark = theme.textDark || cb.textDark;
+  const textMuted = theme.textMuted || cb.textMuted;
   const frontCfg = data.design?.front || {};
 
   doc.rect(0, 0, W, H).fill(surface);
@@ -575,9 +622,9 @@ function drawLandscapeFrontPdf(doc, W, H, data, assets) {
     doc.image(assets.logoBuf, 10, 4, { fit: [30, H * 0.18], align: 'center', valign: 'center' });
   }
   doc.font('Helvetica-Bold').fontSize(9.2).fillColor('#FFFFFF')
-    .text(frontCfg.brandTitle || 'Shri Ram Clothings', 44, 7, { width: W - 54 });
+    .text((cb.isNonPrimary && (!frontCfg.brandTitle || /shri ram/i.test(frontCfg.brandTitle))) ? cb.name : (frontCfg.brandTitle || cb.name), 44, 7, { width: W - 54 });
   doc.font('Helvetica').fontSize(5.4).fillColor(cream)
-    .text(`${frontCfg.tagline || 'Fashion • Style • Trust'}  •  ${data.category_name || 'Employee ID'}`, 44, 19, { width: W - 54 });
+    .text(`${(cb.isNonPrimary && (!frontCfg.tagline || /fashion/i.test(frontCfg.tagline))) ? cb.tagline : (frontCfg.tagline || cb.tagline)}  •  ${data.category_name || 'Employee ID'}`, 44, 19, { width: W - 54 });
 
   // Photo on left
   const pW = H * 0.36;
@@ -620,17 +667,18 @@ function drawLandscapeFrontPdf(doc, W, H, data, assets) {
   doc.font('Helvetica').fontSize(4.6).fillColor(textMuted).text(frontCfg.signatureLabel || 'Authorized Signatory', W * 0.71, H * 0.81, { width: W * 0.27, align: 'center' });
 
   doc.font('Helvetica').fontSize(5.2).fillColor('#FFFFFF')
-    .text(frontCfg.websiteFooter || 'www.shriramclothings.in', 10, H * 0.925, { width: W - 20, align: 'center' });
+    .text((cb.isNonPrimary && (!frontCfg.websiteFooter || /shriram/i.test(frontCfg.websiteFooter))) ? cb.website : (frontCfg.websiteFooter || cb.website), 10, H * 0.925, { width: W - 20, align: 'center' });
 }
 
 function drawLandscapeBackPdf(doc, W, H, data, assets) {
+  const cb = getCardBrand(data);
   const theme = data.design?.theme || {};
-  const primary = theme.primary || '#112239';
-  const cream = theme.cream || '#E6D5BE';
-  const gold = theme.gold || '#C9A96E';
-  const surface = theme.surface || '#FCFBF8';
-  const textDark = theme.textDark || '#111827';
-  const textMuted = theme.textMuted || '#475569';
+  const primary = (cb.isNonPrimary && (!theme.primary || theme.primary === '#112239')) ? cb.primary : (theme.primary || cb.primary);
+  const cream = (cb.isNonPrimary && (!theme.cream || theme.cream === '#E6D5BE')) ? cb.cream : (theme.cream || cb.cream);
+  const gold = (cb.isNonPrimary && (!theme.gold || theme.gold === '#C9A96E')) ? cb.gold : (theme.gold || cb.gold);
+  const surface = theme.surface || cb.surface;
+  const textDark = theme.textDark || cb.textDark;
+  const textMuted = theme.textMuted || cb.textMuted;
   const backCfg = data.design?.back || {};
 
   doc.rect(0, 0, W, H).fill(surface);
@@ -639,9 +687,9 @@ function drawLandscapeBackPdf(doc, W, H, data, assets) {
   doc.font('Helvetica-Bold').fontSize(8).fillColor('#FFFFFF').text(backCfg.headerTitle || 'EMPLOYEE ID CARD', 12, H * 0.065);
 
   const bullets = Array.isArray(backCfg.policyBullets) && backCfg.policyBullets.length
-    ? backCfg.policyBullets
+    ? backCfg.policyBullets.map((b) => cb.isNonPrimary ? String(b).replace(/Shri Ram Clothings/gi, cb.name) : b)
     : [
-        'This card is valid only for Shri Ram Clothings.',
+        `This card is valid only for ${cb.name}.`,
         'Misuse of this card is punishable under company policy.',
         'Please return this card if found.',
       ];
@@ -666,7 +714,9 @@ function drawLandscapeBackPdf(doc, W, H, data, assets) {
 }
 
 async function prepareCardAssets(card) {
-  const logoSrc = card.design?.logoUrl || card.template_logo_url || '/logo-dark.png';
+  const cb = getCardBrand(card);
+  const rawLogo = card.design?.logoUrl || card.template_logo_url || '';
+  const logoSrc = (cb.isNonPrimary && (!rawLogo || rawLogo === '/logo-dark.png')) ? cb.logoSrc : (rawLogo || cb.logoSrc);
   const sigSrc = card.design?.signatureUrl || card.template_signature_url || card.default_signature_url || null;
   const frontBgSrc = card.template_front_background_url || null;
   const backBgSrc = card.template_back_background_url || null;
@@ -695,14 +745,15 @@ async function generateCardsPdfBuffer(cards, { mode = 'card' } = {}) {
   const firstDims = getEffectiveDimensions(cardList[0]);
   const isSheet = mode === 'sheet';
 
+  const firstCb = getCardBrand(cardList[0]);
   return new Promise(async (resolve, reject) => {
     try {
       const doc = new PDFDocument({
         size: isSheet ? 'A4' : [firstDims.widthMm * MM_TO_PT, firstDims.heightMm * MM_TO_PT],
         margin: 0,
         info: {
-          Title: `Shri Ram Clothings — ID Card${cardList.length > 1 ? 's' : ` ${cardList[0].card_number}`}`,
-          Author: 'Shri Ram Clothings Enterprise Identity System',
+          Title: `${firstCb.name} — ID Card${cardList.length > 1 ? 's' : ` ${cardList[0].card_number}`}`,
+          Author: `${firstCb.name} Enterprise Identity System`,
         },
       });
       const chunks = [];
@@ -775,17 +826,21 @@ function bufToDataUri(buf) {
  * Generate crisp 300-DPI PNG card output (front, back, or both side-by-side) via SVG + Sharp
  */
 async function generateCardPngBuffer(card, side = 'both') {
+  const cb = getCardBrand(card);
   const dims = getEffectiveDimensions(card);
   const assets = await prepareCardAssets(card);
   const theme = card.design?.theme || {};
-  const primary = theme.primary || '#112239';
-  const cream = theme.cream || '#E6D5BE';
-  const gold = theme.gold || '#C9A96E';
-  const surface = theme.surface || '#FCFBF8';
-  const textDark = theme.textDark || '#111827';
-  const textMuted = theme.textMuted || '#475569';
+  const primary = (cb.isNonPrimary && (!theme.primary || theme.primary === '#112239')) ? cb.primary : (theme.primary || cb.primary);
+  const cream = (cb.isNonPrimary && (!theme.cream || theme.cream === '#E6D5BE')) ? cb.cream : (theme.cream || cb.cream);
+  const gold = (cb.isNonPrimary && (!theme.gold || theme.gold === '#C9A96E')) ? cb.gold : (theme.gold || cb.gold);
+  const surface = theme.surface || cb.surface;
+  const textDark = theme.textDark || cb.textDark;
+  const textMuted = theme.textMuted || cb.textMuted;
   const frontCfg = card.design?.front || {};
   const backCfg = card.design?.back || {};
+  const effectiveBrandTitle = (cb.isNonPrimary && (!frontCfg.brandTitle || /shri ram/i.test(frontCfg.brandTitle))) ? cb.name : (frontCfg.brandTitle || cb.name);
+  const effectiveTagline = (cb.isNonPrimary && (!frontCfg.tagline || /fashion/i.test(frontCfg.tagline))) ? cb.tagline : (frontCfg.tagline || cb.tagline);
+  const effectiveWeb = (cb.isNonPrimary && (!frontCfg.websiteFooter || /shriram/i.test(frontCfg.websiteFooter))) ? cb.website : (frontCfg.websiteFooter || cb.website);
 
   // 300 DPI pixel scale: CR80 portrait 638x1011, landscape 1011x638
   const W = dims.orientation === 'landscape' ? 1011 : 638;
@@ -797,11 +852,11 @@ async function generateCardPngBuffer(card, side = 'both') {
   const qrUri = bufToDataUri(assets.qrBuf);
   const barcodeUri = bufToDataUri(assets.barcodeBuf);
 
-  const initials = escapeXml(String(card.full_name || 'SR').slice(0, 2).toUpperCase());
+  const initials = escapeXml(String(card.full_name || cb.initials).slice(0, 2).toUpperCase());
   const bullets = (Array.isArray(backCfg.policyBullets) && backCfg.policyBullets.length
-    ? backCfg.policyBullets
+    ? backCfg.policyBullets.map((b) => cb.isNonPrimary ? String(b).replace(/Shri Ram Clothings/gi, cb.name) : b)
     : [
-        'This card is valid only for Shri Ram Clothings.',
+        `This card is valid only for ${cb.name}.`,
         'Misuse of this card is punishable under company policy.',
         'Please return this card if found.',
       ]).slice(0, 3);
@@ -816,9 +871,9 @@ async function generateCardPngBuffer(card, side = 'both') {
         <rect x="0" y="0" width="${W}" height="${H}" fill="${surface}" />
         <path d="M290,0 C460,95 585,180 ${W},255 L${W},0 Z" fill="${cream}" opacity="0.45" />
         <path d="M445,0 C540,42 600,90 ${W},132 L${W},0 Z" fill="${primary}" />
-        ${logoUri ? `<image href="${logoUri}" x="42" y="42" width="136" height="92" preserveAspectRatio="xMidYMid meet" />` : `<text x="58" y="102" font-size="48" font-weight="800" fill="${primary}">SR</text>`}
-        <text x="192" y="84" font-family="Arial, sans-serif" font-size="31" font-weight="800" fill="${primary}">${escapeXml(frontCfg.brandTitle || 'Shri Ram Clothings')}</text>
-        <text x="194" y="114" font-family="Arial, sans-serif" font-size="18" fill="${textMuted}">${escapeXml(frontCfg.tagline || 'Fashion • Style • Trust')}</text>
+        ${logoUri ? `<image href="${logoUri}" x="42" y="42" width="136" height="92" preserveAspectRatio="xMidYMid meet" />` : `<text x="58" y="102" font-size="48" font-weight="800" fill="${primary}">${cb.initials}</text>`}
+        <text x="192" y="84" font-family="Arial, sans-serif" font-size="31" font-weight="800" fill="${primary}">${escapeXml(effectiveBrandTitle)}</text>
+        <text x="194" y="114" font-family="Arial, sans-serif" font-size="18" fill="${textMuted}">${escapeXml(effectiveTagline)}</text>
 
         <rect x="178" y="172" width="282" height="298" rx="22" ry="22" fill="#E2E8F0" stroke="${primary}" stroke-width="4" />
         ${photoUri ? `<image href="${photoUri}" x="182" y="176" width="274" height="290" clip-path="url(#photoClipF)" preserveAspectRatio="xMidYMid slice" />` : `<text x="319" y="340" text-anchor="middle" font-size="68" font-weight="800" fill="#94A3B8">${initials}</text>`}
@@ -848,7 +903,7 @@ async function generateCardPngBuffer(card, side = 'both') {
 
         <path d="M0,925 C190,958 460,958 ${W},915 L${W},${H} L0,${H} Z" fill="${primary}" />
         <path d="M0,925 C190,958 460,958 ${W},915" fill="none" stroke="${gold}" stroke-width="4" />
-        <text x="${W / 2}" y="974" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" fill="#F8FAFC">${escapeXml(frontCfg.websiteFooter || 'www.shriramclothings.in')}</text>
+        <text x="${W / 2}" y="974" text-anchor="middle" font-family="Arial, sans-serif" font-size="18" fill="#F8FAFC">${escapeXml(effectiveWeb)}</text>
       </g>
       <rect x="0" y="0" width="${W}" height="${H}" rx="28" ry="28" fill="none" stroke="#CBD5E1" stroke-width="2" />
     </g>
@@ -901,8 +956,8 @@ async function generateCardPngBuffer(card, side = 'both') {
         <rect x="0" y="142" width="${W}" height="5" fill="${gold}" />
         <rect x="708" y="147" width="303" height="421" fill="${cream}" opacity="0.24" />
         ${logoUri ? `<image href="${logoUri}" x="36" y="18" width="118" height="106" preserveAspectRatio="xMidYMid meet" />` : ''}
-        <text x="172" y="68" font-family="Arial, sans-serif" font-size="34" font-weight="800" fill="#FFFFFF">${escapeXml(frontCfg.brandTitle || 'Shri Ram Clothings')}</text>
-        <text x="174" y="106" font-family="Arial, sans-serif" font-size="19" fill="${cream}">${escapeXml(frontCfg.tagline || 'Fashion • Style • Trust')}</text>
+        <text x="172" y="68" font-family="Arial, sans-serif" font-size="34" font-weight="800" fill="#FFFFFF">${escapeXml(effectiveBrandTitle)}</text>
+        <text x="174" y="106" font-family="Arial, sans-serif" font-size="19" fill="${cream}">${escapeXml(effectiveTagline)}</text>
 
         <rect x="40" y="178" width="242" height="286" rx="20" ry="20" fill="#E2E8F0" stroke="${primary}" stroke-width="4" />
         ${photoUri ? `<image href="${photoUri}" x="44" y="182" width="234" height="278" clip-path="url(#photoClipLF)" preserveAspectRatio="xMidYMid slice" />` : `<text x="161" y="340" text-anchor="middle" font-size="64" font-weight="800" fill="#94A3B8">${initials}</text>`}
@@ -920,7 +975,7 @@ async function generateCardPngBuffer(card, side = 'both') {
         <text x="856" y="492" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" fill="${textMuted}">${escapeXml(frontCfg.signatureLabel || 'Authorized Signatory')}</text>
 
         <rect x="0" y="568" width="${W}" height="70" fill="${primary}" />
-        <text x="${W / 2}" y="612" text-anchor="middle" font-family="Arial, sans-serif" font-size="19" fill="#FFFFFF">${escapeXml(frontCfg.websiteFooter || 'www.shriramclothings.in')}</text>
+        <text x="${W / 2}" y="612" text-anchor="middle" font-family="Arial, sans-serif" font-size="19" fill="#FFFFFF">${escapeXml(effectiveWeb)}</text>
       </g>
       <rect x="0" y="0" width="${W}" height="${H}" rx="26" ry="26" fill="none" stroke="#CBD5E1" stroke-width="2" />
     </g>

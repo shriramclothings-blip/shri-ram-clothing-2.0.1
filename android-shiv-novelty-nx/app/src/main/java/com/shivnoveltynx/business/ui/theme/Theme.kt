@@ -15,19 +15,19 @@ import androidx.compose.ui.unit.sp
  * Tuned for WCAG AA/AAA readability on every screen, button, input, dialog, and card.
  */
 object MonoColors {
-    val InkBlack = Color(0xFF0B0B0C)
-    val Charcoal = Color(0xFF1C1C1E)
-    val Graphite = Color(0xFF27272A)
-    val SlateText = Color(0xFF27272A)      // darkened from #52525B for crisp readability
-    val MutedText = Color(0xFF52525B)      // darkened from #71717A for strong contrast on white/grey
-    val Hairline = Color(0xFFD4D4D8)       // clearer card borders
-    val InputBorder = Color(0xFF71717A)    // crisp input & outlined button borders
-    val SoftGrey = Color(0xFFF4F4F5)
+    val InkBlack = Color(0xFF111111)
+    val Charcoal = Color(0xFF2C2A27)
+    val Graphite = Color(0xFF3E3A35)
+    val SlateText = Color(0xFF2C2A27)      // matched to official logo ink charcoal
+    val MutedText = Color(0xFF5C5852)      // warm taupe for strong WCAG contrast on ivory/white
+    val Hairline = Color(0xFFDFD8CA)       // warm ivory card border
+    val InputBorder = Color(0xFF6E6A63)    // crisp input & outlined button border
+    val SoftGrey = Color(0xFFFBF8F1)       // official logo warm ivory cream background
     val Surface = Color(0xFFFFFFFF)
-    val ChipGrey = Color(0xFFE4E4E7)
-    val DarkChip = Color(0xFF18181B)
-    val DarkMuted = Color(0xFFE4E4E7)      // crisp secondary text on dark surfaces
-    val AlertBorder = Color(0xFF3F3F46)
+    val ChipGrey = Color(0xFFEFE9DD)       // soft cream chip surface
+    val DarkChip = Color(0xFF1A1917)
+    val DarkMuted = Color(0xFFE5DEC9)      // warm ivory secondary text on dark surfaces
+    val AlertBorder = Color(0xFF4A4640)
 }
 
 private val MonochromeScheme = lightColorScheme(

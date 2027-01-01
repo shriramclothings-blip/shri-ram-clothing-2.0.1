@@ -90,7 +90,7 @@ export function ScrollToTopBtn() {
 export function FloatingWhatsApp({ phone }) {
   const number = (phone || '917984626447').replace(/\D/g, '');
   return (
-    <a href={`https://wa.me/${number}?text=Hi%20Shri%20Ram%20Clothings!%20I%20need%20help%20with%20my%20order.`}
+    <a href={`https://wa.me/${number}?text=Hi%20Shiv%20Novelty%20NX!%20I%20need%20help%20with%20my%20order.`}
       target="_blank" rel="noopener noreferrer"
       style={{ position: 'fixed', bottom: 24, right: 20, width: 52, height: 52, background: '#25d366', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 20px rgba(37,211,102,0.4)', zIndex: 999, textDecoration: 'none', transition: 'all 0.2s', borderRadius: '50%' }}
       onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.08)'}
@@ -148,8 +148,8 @@ export default function Footer() {
   };
 
   const linkStyle = { fontSize: 13, color: '#9e9a94', textDecoration: 'none', transition: 'color 0.15s' };
-  const hoverGold = (e) => e.currentTarget.style.color = '#c9a96e';
-  const unhover   = (e) => e.currentTarget.style.color = '#9e9a94';
+  const hoverGold = (e) => e.currentTarget.style.color = '#FBF8F1';
+  const unhover   = (e) => e.currentTarget.style.color = '#B5AEA3';
 
   const SOCIALS = [
     { href: settings.footer_instagram || 'https://www.instagram.com/shivnoveltynx', Icon: InstagramIcon, label: 'Instagram', hoverBg: '#e1306c' },
@@ -160,7 +160,7 @@ export default function Footer() {
 
   return (
     <>
-      <footer style={{ background: '#141412', color: '#9e9a94', borderTop: '1px solid rgba(201,169,110,0.16)' }}>
+      <footer style={{ background: '#111111', color: '#B5AEA3', borderTop: '1px solid rgba(251,248,241,0.14)' }}>
 
         {/* Newsletter */}
         <div style={{ borderBottom: '1px solid rgba(250,249,246,0.08)', padding: 'clamp(28px, 5vw, 40px) 0' }}>
@@ -180,7 +180,7 @@ export default function Footer() {
                   style={{ flex: 1, minWidth: 0, padding: '12px 16px', fontSize: 14, background: 'rgba(250,249,246,0.06)', border: '1px solid rgba(250,249,246,0.14)', borderRight: 'none', outline: 'none', color: '#faf9f6', borderRadius: '6px 0 0 6px' }}
                 />
                 <button type="submit" disabled={subscribing}
-                  style={{ flexShrink: 0, padding: '12px 22px', background: '#c9a96e', color: '#1a1a18', border: 'none', fontSize: 12, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', cursor: subscribing ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: 6, borderRadius: '0 6px 6px 0' }}>
+                  style={{ flexShrink: 0, padding: '12px 22px', background: '#FBF8F1', color: '#111111', border: 'none', fontSize: 12, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', cursor: subscribing ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: 6, borderRadius: '0 6px 6px 0' }}>
                   <Send size={13} /> {subscribing ? '...' : 'Subscribe'}
                 </button>
               </form>

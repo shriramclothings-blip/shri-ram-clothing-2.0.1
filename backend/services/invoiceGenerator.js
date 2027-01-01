@@ -15,11 +15,15 @@ const crypto      = require('crypto');
 const https       = require('https');
 const http        = require('http');
 const { pool }    = require('../config/db');
+const { getActiveBrand } = require('./tenantBrandContext');
 
 let OFFICIAL_LOGO_LIGHT_BUF = null;
+let SNNX_LOGO_LIGHT_BUF = null;
 try {
   const logoPath = path.join(__dirname, '../public/logo-light.png');
   if (fs.existsSync(logoPath)) OFFICIAL_LOGO_LIGHT_BUF = fs.readFileSync(logoPath);
+  const snnxLogoPath = path.join(__dirname, '../public/snnx-logo-white.png');
+  if (fs.existsSync(snnxLogoPath)) SNNX_LOGO_LIGHT_BUF = fs.readFileSync(snnxLogoPath);
 } catch { /* ignore */ }
 
 // ─── A4 geometry constants (pt) ───────────────────────────────────────────────
@@ -377,8 +381,11 @@ const generateInvoicePDF = async (orderId) => {
   const inW     = W - PAD - inX; // 269 pt wide
   const addrStr = pdfSafe(co.address, 'Silver Square Link, Near Sravan Choukdi, Bharuch, Gujarat - 392001');
   const coEmail = pdfSafe(co.email, 'support@shriramclothings.in');
-  const coPhone = pdfSafe(co.phone, '+91 79846 26447');
-  const coWeb   = pdfSafe(co.website, 'www.shriramclothings.in');
+  const activeBrand = getActiveBrand();
+  const isNonPrimary = Boolean(activeBrand && !activeBrand.isPrimary);
+  const activeLogoBuf = isNonPrimary ? (SNNX_LOGO_LIGHT_BUF || OFFICIAL_LOGO_LIGHT_BUF) : OFFICIAL_LOGO_LIGHT_BUF;
+  const coPhone = pdfSafe(co.phone, isNonPrimary ? activeBrand.phone : '+91 79846 26447');
+  const coWeb   = pdfSafe(co.website, isNonPrimary ? activeBrand.siteHost : 'www.shriramclothings.in');
   const coGstin = pdfSafe(co.gstin, '');
 
   const addrTextH = measureH(doc, addrStr, 'Helvetica', 7.2, inW, 1.5);
@@ -388,30 +395,38 @@ const generateInvoicePDF = async (orderId) => {
     11 +            // Email | Phone
     11 +            // Website
     (coGstin ? 11 : 0);
-  const leftContentH = OFFICIAL_LOGO_LIGHT_BUF ? 72 : 66;
+  const leftContentH = activeLogoBuf ? 72 : 66;
   const bannerH = Math.max(106, topPad + Math.max(leftContentH, rightContentH) + 14);
 
-  fillRect(doc, 0, 0, W, bannerH, '#1E1B18');
-  fillRect(doc, 0, bannerH, W, 2.5, '#C9A96E');
+  fillRect(doc, 0, 0, W, bannerH, isNonPrimary ? '#111111' : '#1E1B18');
+  fillRect(doc, 0, bannerH, W, 2.5, isNonPrimary ? '#E5DEC9' : '#C9A96E');
 
   // Left brand identity (x = 36 .. 268)
-  if (OFFICIAL_LOGO_LIGHT_BUF) {
-    doc.image(OFFICIAL_LOGO_LIGHT_BUF, PAD, topPad - 2, { fit: [200, 56] });
-    doc.font('Helvetica').fontSize(6.6).fillColor('#C9A96E');
-    put(doc, 'STYLE  |  COMFORT  |  CONFIDENCE  -  OFFICIAL INVOICE', PAD, topPad + 58, { width: 230 });
+  if (activeLogoBuf) {
+    doc.image(activeLogoBuf, PAD, topPad - 2, { fit: [200, 56] });
+    doc.font('Helvetica').fontSize(6.6).fillColor(isNonPrimary ? '#E5DEC9' : '#C9A96E');
+    put(
+      doc,
+      isNonPrimary
+        ? `${String(activeBrand.tagline || 'SHOP SMART. LIVE BETTER.').toUpperCase()}  -  OFFICIAL INVOICE`
+        : 'STYLE  |  COMFORT  |  CONFIDENCE  -  OFFICIAL INVOICE',
+      PAD,
+      topPad + 58,
+      { width: 230 }
+    );
   } else {
-    doc.save().strokeColor('#C9A96E').lineWidth(1.2).rect(PAD, topPad, 34, 34).stroke().restore();
-    doc.font('Helvetica-Bold').fontSize(13.5).fillColor('#C9A96E');
-    put(doc, 'SR', PAD + 7.5, topPad + 10.5);
+    doc.save().strokeColor(isNonPrimary ? '#E5DEC9' : '#C9A96E').lineWidth(1.2).rect(PAD, topPad, 34, 34).stroke().restore();
+    doc.font('Helvetica-Bold').fontSize(13.5).fillColor(isNonPrimary ? '#E5DEC9' : '#C9A96E');
+    put(doc, isNonPrimary ? 'SN' : 'SR', PAD + 7.5, topPad + 10.5);
 
     doc.font('Helvetica-Bold').fontSize(15).fillColor('#FAF7F2');
-    put(doc, 'SHRI RAM CLOTHINGS', PAD + 44, topPad + 3, { width: 192 });
+    put(doc, isNonPrimary ? activeBrand.name : 'SHRI RAM CLOTHINGS', PAD + 44, topPad + 3, { width: 192 });
 
-    doc.font('Helvetica').fontSize(6.6).fillColor('#C9A96E');
-    put(doc, 'STYLE  |  COMFORT  |  CONFIDENCE', PAD + 44, topPad + 22, { width: 192 });
+    doc.font('Helvetica').fontSize(6.6).fillColor(isNonPrimary ? '#E5DEC9' : '#C9A96E');
+    put(doc, isNonPrimary ? String(activeBrand.tagline || 'SHOP SMART. LIVE BETTER.').toUpperCase() : 'STYLE  |  COMFORT  |  CONFIDENCE', PAD + 44, topPad + 22, { width: 192 });
 
     doc.font('Helvetica').fontSize(7).fillColor('#B8A898');
-    put(doc, 'Premium Ethnic & Contemporary Apparel', PAD, topPad + 46, { width: 230 });
+    put(doc, isNonPrimary ? 'Multi-Category Retail Store' : 'Premium Ethnic & Contemporary Apparel', PAD, topPad + 46, { width: 230 });
   }
 
   // Vertical divider
@@ -450,7 +465,7 @@ const generateInvoicePDF = async (orderId) => {
   put(doc, titleLabel, PAD, y, { width: 250 });
 
   doc.font('Helvetica').fontSize(8.2).fillColor('#6D665C');
-  put(doc, 'Thank you for shopping with Shri Ram Clothings', PAD, y + 25, { width: 250 });
+  put(doc, `Thank you for shopping with ${isNonPrimary ? activeBrand.shortName : 'Shri Ram Clothings'}`, PAD, y + 25, { width: 250 });
   const titleBottom = y + 40;
 
   // Right Meta Table

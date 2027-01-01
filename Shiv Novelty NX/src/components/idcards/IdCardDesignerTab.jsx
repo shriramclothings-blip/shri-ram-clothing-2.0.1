@@ -224,7 +224,7 @@ export default function IdCardDesignerTab({ templates = [], categories = [], emp
               <label key={k} className="flex flex-col items-center gap-1 p-2 rounded-lg border border-slate-200 cursor-pointer">
                 <input
                   type="color"
-                  value={design.theme?.[k] || '#112239'}
+                  value={design.theme?.[k] || '#111111'}
                   onChange={(e) => updateTheme(k, e.target.value)}
                   className="w-8 h-6 border-0 bg-transparent cursor-pointer"
                 />
@@ -432,7 +432,7 @@ export default function IdCardDesignerTab({ templates = [], categories = [], emp
             orientation={orientation}
             design={design}
             employee={sampleEmployee}
-            card={{ card_number: 'SRCL-00001', issue_date: '2025-01-01', expiry_date: '2026-12-31' }}
+            card={{ card_number: 'SNX-00001', issue_date: '2025-01-01', expiry_date: '2026-12-31' }}
             logoUrl={logoUrl}
             signatureUrl={signatureUrl}
             frontBackgroundUrl={frontBgUrl}

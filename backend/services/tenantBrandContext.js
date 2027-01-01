@@ -45,8 +45,8 @@ function buildBrandObject(row = {}) {
     website,
     siteHost,
     address: row.address || (isPrimary ? 'Silver Square Link, Near Sravan Choukdi, Bharuch, Gujarat - 392001, India' : `${name} Retail Hub, India`),
-    primaryColor: branding.primaryColor || (isPrimary ? '#1a1a18' : '#0F2142'),
-    accentColor: branding.accentColor || (isPrimary ? '#c9a96e' : '#9D174D'),
+    primaryColor: branding.primaryColor || (isPrimary ? '#1a1a18' : '#111111'),
+    accentColor: branding.accentColor || (isPrimary ? '#c9a96e' : '#2C2A27'),
     logoUrl: row.logo_url || branding.logoUrl || null,
   };
 }

@@ -11,8 +11,8 @@ const fmtDate = (val) => {
  * Deterministic visual Code-128 style bar strip SVG for designer live preview
  * (Backend bwip-js renders true scannable Code-128 on all PDF/PNG outputs)
  */
-function VisualBarcodeSvg({ value = 'SRCL-00001' }) {
-  const str = String(value || 'SRCL-00001');
+function VisualBarcodeSvg({ value = 'SNX-00001' }) {
+  const str = String(value || 'SNX-00001');
   const bars = [];
   let x = 2;
   for (let i = 0; i < Math.max(str.length, 10) * 3; i++) {
@@ -32,7 +32,7 @@ function VisualBarcodeSvg({ value = 'SRCL-00001' }) {
   );
 }
 
-function VisualQrSvg({ seed = 'SRCL' }) {
+function VisualQrSvg({ seed = 'SNX' }) {
   const cells = [];
   for (let r = 0; r < 11; r++) {
     for (let c = 0; c < 11; c++) {
@@ -79,12 +79,12 @@ export default function Cr80CardRenderer({
   const baseH = isLandscape ? 270 : 428;
 
   const theme = design.theme || {};
-  const primary = theme.primary || '#112239';
-  const cream = theme.cream || '#E6D5BE';
-  const gold = theme.gold || '#C9A96E';
-  const surface = theme.surface || '#FCFBF8';
-  const textDark = theme.textDark || '#111827';
-  const textMuted = theme.textMuted || '#475569';
+  const primary = theme.primary || '#111111';
+  const cream = theme.cream || '#EFE9DD';
+  const gold = theme.gold || '#2C2A27';
+  const surface = theme.surface || '#FBF8F1';
+  const textDark = theme.textDark || '#111111';
+  const textMuted = theme.textMuted || '#6E6A63';
   const typo = design.typography || {};
   const frontCfg = design.front || {};
   const backCfg = design.back || {};
@@ -94,7 +94,7 @@ export default function Cr80CardRenderer({
   const department = employee.department || card.department || 'IT & Software';
   const branch = employee.branch_name || card.branch_name || employee.store_name || 'Main Branch';
   const empCode = employee.employee_code || card.employee_code || 'EMP-00001';
-  const cardNo = card.card_number || 'SRCL-00001';
+  const cardNo = card.card_number || 'SNX-00001';
   const photo = employee.photo_url || employee.id_photo_url || employee.avatar_url || card.photo_url;
   const issueDate = card.issue_date || new Date().toISOString().slice(0, 10);
   const expiryDate = card.expiry_date || null;
@@ -248,7 +248,7 @@ export default function Cr80CardRenderer({
               {logoUrl ? (
                 <img src={logoUrl} alt="Logo" className="max-w-full max-h-full object-contain" />
               ) : (
-                <span style={{ color: primary, fontWeight: 900, fontSize: 18 * scale }}>SR</span>
+                <span style={{ color: primary, fontWeight: 900, fontSize: 18 * scale }}>SN</span>
               )}
             </div>
           ))}
@@ -259,7 +259,7 @@ export default function Cr80CardRenderer({
                 {frontCfg.brandTitle || 'Shiv Novelty NX'}
               </div>
               <div style={{ color: isLandscape ? cream : textMuted, fontSize: 7.2 * scale, marginTop: 2 }}>
-                {frontCfg.tagline || 'Fashion • Style • Trust'}
+                {frontCfg.tagline || 'Shop Smart. Live Better.'}
               </div>
             </div>
           ))}
@@ -273,7 +273,7 @@ export default function Cr80CardRenderer({
                 <img src={photo} alt={fullName} className="w-full h-full object-cover" />
               ) : (
                 <span style={{ fontSize: 22 * scale, fontWeight: 800, color: '#94A3B8' }}>
-                  {String(fullName || 'SR').slice(0, 2).toUpperCase()}
+                  {String(fullName || 'SN').slice(0, 2).toUpperCase()}
                 </span>
               )}
             </div>

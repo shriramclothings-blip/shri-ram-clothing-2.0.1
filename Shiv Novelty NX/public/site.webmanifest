@@ -4,8 +4,8 @@
   "description": "Shop Smart. Live Better. Beauty, Jewellery, Hair Accessories, Daily Essentials, Electronics & More.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#faf9f6",
-  "theme_color": "#0F2142",
+  "background_color": "#FBF8F1",
+  "theme_color": "#111111",
   "orientation": "portrait-primary",
   "categories": ["shopping", "lifestyle"],
   "icons": [

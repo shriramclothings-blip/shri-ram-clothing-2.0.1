@@ -262,7 +262,7 @@ export default function PosEmployeeVerifyModal({ open, onClose, onVerified }) {
           {method === 'barcode' && !verifiedData && (
             <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
               <div className="text-xs font-semibold text-slate-700">
-                Scan the Code-128 Barcode printed on the back of the Employee ID Card (e.g. <code>SRCL-00001</code>).
+                Scan the Code-128 Barcode printed on the back of the Employee ID Card (e.g. <code>SNX-00001</code>).
               </div>
               <div className="flex gap-2">
                 <input

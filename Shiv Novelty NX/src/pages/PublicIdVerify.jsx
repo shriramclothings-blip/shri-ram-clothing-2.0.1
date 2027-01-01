@@ -60,11 +60,11 @@ export default function PublicIdVerify() {
     <div className="min-h-screen bg-[#0B1120] text-slate-100 flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl border border-slate-700/60 bg-slate-900/95">
         {/* Top Brand Bar */}
-        <div className="px-6 py-4 bg-[#112239] border-b border-[#C9A96E]/30 flex items-center justify-between">
+        <div className="px-6 py-4 bg-[#111111] border-b border-[#FBF8F1]/25 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <img src="/logo-light.png" alt="Shiv Novelty NX" className="h-9 object-contain" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
             <div>
-              <div className="text-sm font-bold tracking-wide text-[#E6D5BE]">SHIV NOVELTY NX</div>
+              <div className="text-sm font-bold tracking-wide text-[#FBF8F1]">SHIV NOVELTY NX</div>
               <div className="text-[11px] text-slate-300">Official Digital ID Verification</div>
             </div>
           </div>
@@ -114,7 +114,7 @@ export default function PublicIdVerify() {
                       <img src={emp.photo_url} alt={emp.full_name} className="w-full h-full object-cover" />
                     ) : (
                       <span className="text-xl font-extrabold text-[#C9A96E]">
-                        {String(emp.full_name || 'SR').slice(0, 2).toUpperCase()}
+                        {String(emp.full_name || 'SN').slice(0, 2).toUpperCase()}
                       </span>
                     )}
                   </div>

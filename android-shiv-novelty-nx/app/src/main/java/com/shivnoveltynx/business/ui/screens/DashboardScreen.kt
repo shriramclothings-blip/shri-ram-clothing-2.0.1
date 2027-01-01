@@ -1,5 +1,6 @@
 package com.shivnoveltynx.business.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -13,11 +14,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.shivnoveltynx.business.R
 import com.shivnoveltynx.business.SnnxApp
 import com.shivnoveltynx.business.data.model.DashboardResponse
 import com.shivnoveltynx.business.ui.components.*
@@ -56,11 +61,12 @@ fun DashboardScreen(
             title = "SHIV NOVELTY NX",
             subtitle = "Business Control Panel",
             leading = {
-                Surface(color = Color.White, shape = RoundedCornerShape(8.dp), modifier = Modifier.size(34.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("S", color = MonoColors.InkBlack, fontWeight = FontWeight.Black, fontSize = 18.sp)
-                    }
-                }
+                Image(
+                    painter = painterResource(id = R.drawable.snnx_logo),
+                    contentDescription = "Shiv Novelty NX",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(9.dp)),
+                )
             },
             trailing = {
                 Row {

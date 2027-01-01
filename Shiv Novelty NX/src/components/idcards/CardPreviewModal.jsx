@@ -163,11 +163,11 @@ export default function CardPreviewModal({
     <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[93vh] flex flex-col overflow-hidden border border-slate-200">
         {/* Header */}
-        <div className="px-6 py-4 bg-[#112239] text-white flex items-center justify-between gap-4">
+        <div className="px-6 py-4 bg-[#111111] text-white flex items-center justify-between gap-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h3 className="text-base font-bold">{card.full_name}</h3>
-              <span className="font-mono text-xs px-2 py-0.5 rounded bg-white/15 text-[#E6D5BE]">{card.card_number}</span>
+              <span className="font-mono text-xs px-2 py-0.5 rounded bg-white/15 text-[#FBF8F1]">{card.card_number}</span>
               <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border uppercase ${STATUS_BADGE[effStatus] || STATUS_BADGE.draft}`}>
                 {effStatus}
               </span>
@@ -187,9 +187,9 @@ export default function CardPreviewModal({
             <button
               onClick={() => downloadBlob(`/v1/id-cards/${card.id}/pdf?mode=card&source_platform=${sourcePlatform}`, `${card.card_number}-CR80.pdf`, 'pdf')}
               disabled={Boolean(downloading)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#112239] text-white text-xs font-semibold hover:bg-[#1d3557]"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#111111] text-white text-xs font-semibold hover:bg-[#2C2A27]"
             >
-              <Download className="w-3.5 h-3.5 text-[#E6D5BE]" /> CR80 PDF (Front+Back)
+              <Download className="w-3.5 h-3.5 text-[#FBF8F1]" /> CR80 PDF (Front+Back)
             </button>
             <button
               onClick={() => downloadBlob(`/v1/id-cards/${card.id}/pdf?mode=sheet&source_platform=${sourcePlatform}`, `${card.card_number}-PrintSheet.pdf`, 'sheet')}

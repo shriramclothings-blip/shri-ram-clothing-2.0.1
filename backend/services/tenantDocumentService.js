@@ -126,7 +126,7 @@ async function generateQrPng(url) {
     type: 'png',
     width: 180,
     margin: 1,
-    color: { dark: '#0F2142', light: '#FFFFFF' },
+    color: { dark: '#111111', light: '#FFFFFF' },
   });
 }
 
@@ -249,7 +249,7 @@ function computeFinancialSnapshot(order, items, settings, docType = 'invoice') {
       signatory_label: settings.signatory_label,
       footer_note: settings.footer_note,
       terms: Array.isArray(settings.terms_json) ? settings.terms_json : [],
-      accent_color: settings.accent_color || '#0F2142',
+      accent_color: settings.accent_color || '#111111',
     },
     order: {
       id: order.id,
@@ -605,13 +605,24 @@ async function renderDocumentPdfBuffer(docRow, options = {}) {
   const totals = snap.totals || {};
   const items = Array.isArray(snap.items) ? snap.items : [];
   const docType = docRow.doc_type;
-  const accent = biz.accent_color || '#0F2142';
+  const accent = biz.accent_color || '#111111';
   const labelSize = String(options.size || 'a4').toLowerCase();
 
-  const [barcodeBuf, qrBuf, itemImgBufs] = await Promise.all([
+  const localSnnxLogoPath = path.join(__dirname, '..', 'public', 'snnx-logo.png');
+  const [barcodeBuf, qrBuf, itemImgBufs, logoBuf] = await Promise.all([
     generateBarcodePng(docRow.barcode_value || ord.order_id || docRow.doc_number).catch(() => null),
     generateQrPng(docRow.qr_url || docRow.doc_number).catch(() => null),
     Promise.all(items.map((it) => fetchImageBuffer(it.image_url).catch(() => null))),
+    (async () => {
+      if (biz.logo_url) {
+        const remote = await fetchImageBuffer(biz.logo_url).catch(() => null);
+        if (remote) return remote;
+      }
+      if (fs.existsSync(localSnnxLogoPath)) {
+        try { return fs.readFileSync(localSnnxLogoPath); } catch (_) {}
+      }
+      return null;
+    })(),
   ]);
 
   // Thermal 4x6 Shipping Label
@@ -657,14 +668,25 @@ async function renderDocumentPdfBuffer(docRow, options = {}) {
     doc.polygon([RIGHT_PANEL_LEFT_TOP, 0], [W, 0], [W, HDR_H], [RIGHT_PANEL_LEFT_BOT, HDR_H]).fill(accent);
     doc.restore();
 
-    // Shopping bag emblem box
-    doc.roundedRect(M, 20, 42, 42, 8).fill(accent);
-    doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(20)
-      .text(bizName.charAt(0) || 'S', M, 31, { width: 42, align: 'center', lineBreak: false });
+    // Official Brand Logo (or monogram fallback)
+    let brandTextX = M + 54;
+    if (logoBuf) {
+      try {
+        doc.image(logoBuf, M, 17, { fit: [64, 48], valign: 'center' });
+        brandTextX = M + 72;
+      } catch (_) {
+        doc.roundedRect(M, 20, 42, 42, 8).fill(accent);
+        doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(20)
+          .text(bizName.charAt(0) || 'S', M, 31, { width: 42, align: 'center', lineBreak: false });
+      }
+    } else {
+      doc.roundedRect(M, 20, 42, 42, 8).fill(accent);
+      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(20)
+        .text(bizName.charAt(0) || 'S', M, 31, { width: 42, align: 'center', lineBreak: false });
+    }
 
     // Brand name & tagline strictly bounded before x = RIGHT_PANEL_LEFT_BOT - 24
-    const brandTextX = M + 54;
-    const brandMaxW = RIGHT_PANEL_LEFT_BOT - 24 - brandTextX; // ~257pt
+    const brandMaxW = RIGHT_PANEL_LEFT_BOT - 24 - brandTextX;
     const nameSize = fitFontSize(doc, bizName, 'Helvetica-Bold', 17.5, 11, brandMaxW);
     doc.fillColor(accent).font('Helvetica-Bold').fontSize(nameSize)
       .text(bizName, brandTextX, 24, { width: brandMaxW, lineBreak: false });

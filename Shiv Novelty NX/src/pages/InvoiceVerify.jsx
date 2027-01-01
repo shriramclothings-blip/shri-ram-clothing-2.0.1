@@ -23,7 +23,7 @@ export default function InvoiceVerify() {
   }, [token]);
 
   const d = state.data;
-  const accent = d?.accent_color || '#0F2142';
+  const accent = d?.accent_color || '#111111';
   const fmtMoney = (v) => `₹${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
@@ -31,12 +31,15 @@ export default function InvoiceVerify() {
     <main className="min-h-[70vh] bg-[#F5F7FA] py-12 px-4 flex items-center justify-center">
       <div className="w-full max-w-md bg-white rounded-2xl border border-[#E2E8F0] shadow-lg overflow-hidden">
         {/* Brand Header */}
-        <div className="px-6 py-5 text-white flex items-center justify-between" style={{ backgroundColor: accent }}>
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest opacity-80">Official Verification</p>
-            <h1 className="text-lg font-extrabold tracking-tight">{d?.business_name || 'SHIV NOVELTY NX'}</h1>
+        <div className="px-6 py-5 text-white flex items-center justify-between gap-3" style={{ backgroundColor: accent }}>
+          <div className="flex items-center gap-3">
+            <img src="/logo-light.png" alt="Shiv Novelty NX" className="h-10 w-auto object-contain" />
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-widest opacity-80">Official Verification</p>
+              <h1 className="text-base font-extrabold tracking-tight">{d?.business_name || 'SHIV NOVELTY NX'}</h1>
+            </div>
           </div>
-          <ShieldCheck className="w-8 h-8 opacity-90" />
+          <ShieldCheck className="w-8 h-8 opacity-90 shrink-0" />
         </div>
 
         <div className="p-6">

@@ -16,15 +16,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.shivnoveltynx.business.BuildConfig
+import com.shivnoveltynx.business.R
 import com.shivnoveltynx.business.SnnxApp
 import com.shivnoveltynx.business.data.model.*
 import com.shivnoveltynx.business.printing.LabelGenerator50x25
@@ -303,9 +307,12 @@ fun MoreHubScreen(onNavigate: (String) -> Unit, onLogout: () -> Unit) {
             title = "Shiv Novelty NX",
             subtitle = "${app.tokenStore.staffName} · ${app.tokenStore.staffRole.uppercase()}",
             leading = {
-                Surface(color = Color.White, shape = RoundedCornerShape(999.dp), modifier = Modifier.size(36.dp)) {
-                    Box(contentAlignment = Alignment.Center) { Text("S", color = MonoColors.InkBlack, fontWeight = FontWeight.Black, fontSize = 18.sp) }
-                }
+                Image(
+                    painter = painterResource(id = R.drawable.snnx_logo),
+                    contentDescription = "Shiv Novelty NX",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(999.dp)),
+                )
             },
         )
         LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
