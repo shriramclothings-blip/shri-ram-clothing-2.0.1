@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -33,7 +34,10 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ProductsScreen(
+    onAddProduct: () -> Unit,
+    onEditProduct: (VerifiedProduct) -> Unit,
     onOpenLabel: (VerifiedProduct) -> Unit,
+    onOpenTimeline: (VerifiedProduct) -> Unit,
     onOpenScanner: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -44,11 +48,22 @@ fun ProductsScreen(
     var filter by remember { mutableStateOf("ALL") }
     var items by remember { mutableStateOf<List<ProductListItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var selectedItem by remember { mutableStateOf<ProductListItem?>(null) }
 
     fun load(q: String = search) {
         loading = true
+        errorMsg = null
         scope.launch {
-            runCatching { app.api.getProducts(q.ifBlank { null }) }.getOrNull()?.body()?.let { items = it }
+            runCatching { app.api.getProducts(q.ifBlank { null }) }
+                .onSuccess { res ->
+                    if (res.isSuccessful && res.body() != null) {
+                        items = res.body()!!.products
+                    } else {
+                        errorMsg = "HTTP ${res.code()}: Could not load products."
+                    }
+                }
+                .onFailure { errorMsg = "Network error: ${it.message}" }
             loading = false
         }
     }
@@ -56,102 +71,156 @@ fun ProductsScreen(
 
     val filtered = remember(items, filter) {
         when (filter) {
-            "IN_STOCK" -> items.filter { it.displayStock() > 5 }
-            "LOW_STOCK" -> items.filter { it.displayStock() in 1..5 }
-            "OUT" -> items.filter { it.displayStock() <= 0 }
+            "IN_STOCK" -> items.filter { it.availableStock > it.minStockThreshold }
+            "LOW_STOCK" -> items.filter { it.availableStock in 1..it.minStockThreshold }
+            "OUT" -> items.filter { it.availableStock <= 0 }
             else -> items
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(MonoColors.SoftGrey)) {
-        MonoTopBar(
-            title = "Products",
-            subtitle = "${filtered.size} Shiv Novelty NX items",
-            trailing = {
-                IconButton(onClick = onOpenScanner) { Icon(Icons.Outlined.QrCodeScanner, null, tint = Color.White) }
-            },
-        )
-        Column(modifier = Modifier.padding(14.dp)) {
-            OutlinedTextField(
-                value = search,
-                onValueChange = { search = it; load(it) },
-                placeholder = { Text("Search name, SKU, barcode...") },
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                singleLine = true,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(10.dp)),
+    Box(modifier = Modifier.fillMaxSize().background(MonoColors.SoftGrey)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            MonoTopBar(
+                title = "Products",
+                subtitle = "${filtered.size} Shiv Novelty NX items",
+                trailing = {
+                    Row {
+                        IconButton(onClick = { load(search) }) { Icon(Icons.Outlined.Refresh, null, tint = Color.White) }
+                        IconButton(onClick = onOpenScanner) { Icon(Icons.Outlined.QrCodeScanner, null, tint = Color.White) }
+                    }
+                },
             )
-            Spacer(Modifier.height(10.dp))
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("ALL" to "All", "IN_STOCK" to "In Stock", "LOW_STOCK" to "Low Stock", "OUT" to "Out of Stock").forEach { (k, lbl) ->
-                    val sel = filter == k
-                    Surface(
-                        color = if (sel) MonoColors.InkBlack else Color.White,
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.clickable { filter = k },
-                    ) {
-                        Text(lbl, color = if (sel) Color.White else MonoColors.InkBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            Column(modifier = Modifier.padding(14.dp)) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it; load(it) },
+                    placeholder = { Text("Search name, SKU, barcode, category...") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(10.dp)),
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("ALL" to "All (${items.size})", "IN_STOCK" to "In Stock", "LOW_STOCK" to "Low Stock", "OUT" to "Out of Stock").forEach { (k, lbl) ->
+                        val sel = filter == k
+                        Surface(
+                            color = if (sel) MonoColors.InkBlack else Color.White,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.clickable { filter = k },
+                        ) {
+                            Text(lbl, color = if (sel) Color.White else MonoColors.InkBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        }
                     }
                 }
             }
-        }
 
-        if (loading) {
-            MonoLoadingBox("Loading products...")
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(filtered, key = { it.id }) { p ->
-                    val stock = p.displayStock()
-                    val status = when {
-                        stock <= 0 -> "OUT OF STOCK"
-                        stock <= 5 -> "LOW STOCK"
-                        else -> "IN STOCK"
-                    }
-                    MonoCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            AsyncImage(
-                                model = p.displayImage(),
-                                contentDescription = p.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(62.dp).background(MonoColors.SoftGrey, RoundedCornerShape(8.dp)),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(p.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
-                                Text("SKU: ${p.sku ?: p.productCode ?: "SNX-${p.id}"}  •  Stock: $stock", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MonoColors.MutedText)
-                                Spacer(Modifier.height(4.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("₹${p.price.toInt()}", fontWeight = FontWeight.Black, fontSize = 14.sp)
-                                    if (p.mrp != null && p.mrp > p.price) {
-                                        Text("₹${p.mrp.toInt()}", fontSize = 12.sp, color = MonoColors.MutedText, textDecoration = TextDecoration.LineThrough)
-                                    }
-                                    StatusPill(status)
-                                }
-                            }
-                            IconButton(onClick = {
-                                onOpenLabel(
-                                    VerifiedProduct(
-                                        id = p.id, name = p.title, sku = p.sku ?: p.productCode ?: "SNX-${p.id}",
-                                        barcode = p.barcode, productCode = p.productCode ?: "SNX-${p.id}",
-                                        sellingPrice = p.price, mrp = p.mrp ?: p.price,
-                                        availableStock = stock, totalStock = stock, image = p.displayImage(),
-                                    )
+            if (errorMsg != null) {
+                MonoCard(dark = true, modifier = Modifier.padding(horizontal = 14.dp).fillMaxWidth()) {
+                    Text(errorMsg!!, color = Color.White, fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+
+            if (loading) {
+                MonoLoadingBox("Loading products...")
+            } else if (filtered.isEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                    Text("No products found. Tap + to add your first product.", color = MonoColors.MutedText, fontSize = 13.sp)
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(filtered, key = { it.id }) { p ->
+                        MonoCard(modifier = Modifier.fillMaxWidth().clickable { selectedItem = p }) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                AsyncImage(
+                                    model = p.image,
+                                    contentDescription = p.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(64.dp).background(MonoColors.SoftGrey, RoundedCornerShape(8.dp)),
                                 )
-                            }) {
-                                Icon(Icons.Outlined.QrCode2, null, tint = MonoColors.InkBlack)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(p.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+                                    Text("SKU: ${p.sku ?: p.productCode ?: "SNX-${p.id}"}  •  Stock: ${p.availableStock}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MonoColors.MutedText)
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("₹${(if (p.sellingPrice > 0) p.sellingPrice else p.price).toInt()}", fontWeight = FontWeight.Black, fontSize = 14.sp)
+                                        if (p.mrp > p.sellingPrice && p.sellingPrice > 0) {
+                                            Text("₹${p.mrp.toInt()}", fontSize = 12.sp, color = MonoColors.MutedText, textDecoration = TextDecoration.LineThrough)
+                                        }
+                                        StatusPill(p.availabilityStatus)
+                                    }
+                                }
+                                IconButton(onClick = { selectedItem = p }) {
+                                    Icon(Icons.Outlined.MoreVert, null, tint = MonoColors.InkBlack)
+                                }
                             }
                         }
                     }
                 }
             }
         }
+
+        // Signature Monochrome + Add Product FAB (matches mockup!)
+        FloatingActionButton(
+            onClick = onAddProduct,
+            containerColor = MonoColors.InkBlack,
+            contentColor = Color.White,
+            shape = CircleShape,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp).size(58.dp),
+        ) {
+            Icon(Icons.Outlined.Add, contentDescription = "Add Product", modifier = Modifier.size(28.dp))
+        }
+    }
+
+    if (selectedItem != null) {
+        val p = selectedItem!!
+        val vp = p.toVerifiedProduct()
+        AlertDialog(
+            onDismissRequest = { selectedItem = null },
+            title = { Text(p.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("SKU: ${vp.sku}  •  Available: ${p.availableStock}", fontSize = 12.sp, color = MonoColors.MutedText)
+                    HorizontalDivider()
+                    TextButton(onClick = { selectedItem = null; onEditProduct(vp) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Edit Product & Upload Photo", color = MonoColors.InkBlack, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(onClick = { selectedItem = null; onOpenLabel(vp) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Barcode / QR Label (50mm × 25mm)", color = MonoColors.InkBlack, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(onClick = { selectedItem = null; onOpenTimeline(vp) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("View Stock Movement Timeline", color = MonoColors.InkBlack, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(
+                        onClick = {
+                            val delId = p.id
+                            selectedItem = null
+                            scope.launch {
+                                runCatching { app.api.deleteProduct(delId) }
+                                load(search)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Delete Product", color = MonoColors.SlateText, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { selectedItem = null }) { Text("Close", color = MonoColors.InkBlack) } },
+        )
     }
 }
 
 @Composable
-fun InventoryScreen(onOpenScanner: () -> Unit) {
+fun InventoryScreen(
+    onOpenScanner: () -> Unit,
+    onOpenDuplicates: () -> Unit,
+    onOpenAudit: () -> Unit,
+) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as SnnxApp
     val scope = rememberCoroutineScope()
@@ -159,11 +228,15 @@ fun InventoryScreen(onOpenScanner: () -> Unit) {
     var data by remember { mutableStateOf<InventoryOverviewResponse?>(null) }
     var pendingCount by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
 
     fun load() {
         loading = true
+        errorMsg = null
         scope.launch {
-            runCatching { app.api.getInventoryOverview() }.getOrNull()?.body()?.let { data = it }
+            runCatching { app.api.getInventoryOverview() }
+                .onSuccess { r -> if (r.isSuccessful) data = r.body() else errorMsg = "HTTP ${r.code()}: Could not load inventory." }
+                .onFailure { errorMsg = "Network error: ${it.message}" }
             pendingCount = app.offlineDb.pendingActionDao().count()
             loading = false
         }
@@ -181,6 +254,9 @@ fun InventoryScreen(onOpenScanner: () -> Unit) {
                 }
             },
         )
+        if (errorMsg != null) {
+            MonoCard(dark = true, modifier = Modifier.padding(14.dp).fillMaxWidth()) { Text(errorMsg!!, color = Color.White, fontSize = 12.sp) }
+        }
         if (loading && data == null) {
             MonoLoadingBox("Loading live inventory...")
         } else {
@@ -205,6 +281,16 @@ fun InventoryScreen(onOpenScanner: () -> Unit) {
                             trackColor = MonoColors.ChipGrey,
                             modifier = Modifier.fillMaxWidth().height(7.dp),
                         )
+                    }
+                }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onOpenAudit, colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                            Text("Physical Audit", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(onClick = onOpenDuplicates, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                            Text("Duplicate Check", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MonoColors.InkBlack)
+                        }
                     }
                 }
                 item {

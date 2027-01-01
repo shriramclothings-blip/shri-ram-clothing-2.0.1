@@ -57,7 +57,8 @@ private fun MainBusinessShell(onLogout: () -> Unit) {
     }
 
     var currentRoute by remember { mutableStateOf("dashboard") }
-    var labelProduct by remember { mutableStateOf<VerifiedProduct?>(null) }
+    var activeProduct by remember { mutableStateOf<VerifiedProduct?>(null) }
+    var editingProduct by remember { mutableStateOf<VerifiedProduct?>(null) }
 
     val showBottomBar = currentRoute in setOf("dashboard", "scanner", "products", "inventory", "more")
 
@@ -98,17 +99,33 @@ private fun MainBusinessShell(onLogout: () -> Unit) {
                     onOpenAi = { currentRoute = "ai" },
                 )
                 "scanner" -> ScannerScreen(
-                    onOpenLabelStudio = { p -> labelProduct = p; currentRoute = "label" }
+                    onOpenLabelStudio = { p -> activeProduct = p; currentRoute = "label" }
                 )
                 "products" -> ProductsScreen(
-                    onOpenLabel = { p -> labelProduct = p; currentRoute = "label" },
+                    onAddProduct = { editingProduct = null; currentRoute = "product_editor" },
+                    onEditProduct = { p -> editingProduct = p; currentRoute = "product_editor" },
+                    onOpenLabel = { p -> activeProduct = p; currentRoute = "label" },
+                    onOpenTimeline = { p -> activeProduct = p; currentRoute = "timeline" },
                     onOpenScanner = { currentRoute = "scanner" },
                 )
-                "inventory" -> InventoryScreen(onOpenScanner = { currentRoute = "scanner" })
+                "product_editor", "add_product" -> ProductEditorScreen(
+                    existing = if (currentRoute == "add_product") null else editingProduct,
+                    onBack = { currentRoute = "products" },
+                    onSaved = { currentRoute = "products" },
+                )
+                "inventory" -> InventoryScreen(
+                    onOpenScanner = { currentRoute = "scanner" },
+                    onOpenDuplicates = { currentRoute = "duplicates" },
+                    onOpenAudit = { currentRoute = "audit" },
+                )
                 "more" -> MoreHubScreen(onNavigate = { currentRoute = it }, onLogout = onLogout)
                 "label" -> LabelStudioScreen(
-                    product = labelProduct ?: VerifiedProduct(name = "Sample", sku = "SNX-001"),
-                    onBack = { currentRoute = "scanner" },
+                    product = activeProduct ?: VerifiedProduct(name = "Product", sku = "SNX-001"),
+                    onBack = { currentRoute = "products" },
+                )
+                "timeline" -> ProductTimelineScreen(
+                    product = activeProduct ?: VerifiedProduct(name = "Product", sku = "SNX-001"),
+                    onBack = { currentRoute = "products" },
                 )
                 "orders" -> OrdersScreen(onBack = { currentRoute = "more" })
                 "customers" -> CustomersScreen(onBack = { currentRoute = "more" })
@@ -116,6 +133,8 @@ private fun MainBusinessShell(onLogout: () -> Unit) {
                 "alerts" -> AlertsScreen(onBack = { currentRoute = "more" })
                 "ai" -> AiAssistantScreen(onBack = { currentRoute = "more" })
                 "audit" -> AuditModeScreen(onBack = { currentRoute = "more" })
+                "duplicates" -> DuplicatesScreen(onBack = { currentRoute = "inventory" })
+                "staff_activity" -> StaffActivityScreen(onBack = { currentRoute = "more" })
                 "updates" -> UpdatesScreen(onBack = { currentRoute = "more" })
             }
         }

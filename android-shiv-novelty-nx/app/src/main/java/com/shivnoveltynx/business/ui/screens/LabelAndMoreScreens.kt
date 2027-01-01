@@ -4,9 +4,11 @@ import android.content.Intent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -16,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -31,7 +32,10 @@ import com.shivnoveltynx.business.printing.LabelMode
 import com.shivnoveltynx.business.ui.components.*
 import com.shivnoveltynx.business.ui.theme.MonoColors
 import com.shivnoveltynx.business.updater.GitHubReleaseUpdater
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 fun LabelStudioScreen(product: VerifiedProduct, onBack: () -> Unit) {
@@ -81,38 +85,52 @@ fun LabelStudioScreen(product: VerifiedProduct, onBack: () -> Unit) {
                 MonoCard(modifier = Modifier.fillMaxWidth()) {
                     Text("Live Thermal Preview (50 mm × 25 mm)", fontSize = 11.sp, color = MonoColors.MutedText, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(10.dp))
-                    Image(
-                        bitmap = previewBitmap.asImageBitmap(),
-                        contentDescription = "50x25mm Label Preview",
-                        modifier = Modifier.fillMaxWidth().aspectRatio(2f),
-                    )
+                    Image(bitmap = previewBitmap.asImageBitmap(), contentDescription = "50x25mm Label Preview", modifier = Modifier.fillMaxWidth().aspectRatio(2f))
                     Spacer(Modifier.height(8.dp))
                     Text("BC: $barcodeVal  •  QR: $qrVal", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MonoColors.MutedText)
                 }
             }
             item {
                 MonoCard(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(value = barcodeVal, onValueChange = { barcodeVal = it }, label = { Text("Barcode Value") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(value = qrVal, onValueChange = { qrVal = it }, label = { Text("QR Identifier") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(value = copies, onValueChange = { copies = it.filter(Char::isDigit) }, label = { Text("Copies") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = printerMac, onValueChange = { printerMac = it; app.tokenStore.printerMac = it.trim() }, label = { Text("Bluetooth Thermal Printer MAC (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = printerMac, onValueChange = { printerMac = it; app.tokenStore.printerMac = it.trim() }, label = { Text("Bluetooth Thermal Printer MAC") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                runCatching {
-                                    val res = app.api.generateCodes(CodeGenRequest(product.id))
-                                    res.body()?.let {
-                                        if (!it.barcode.isNullOrBlank()) barcodeVal = it.barcode
-                                        if (!it.qrIdentifier.isNullOrBlank()) qrVal = it.qrIdentifier
-                                        statusMsg = "Official unique codes synced from backend."
-                                    }
-                                }.onFailure { statusMsg = "Could not generate codes: ${it.message}" }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = MonoColors.Charcoal),
-                        shape = RoundedCornerShape(10.dp),
-                    ) { Text("Generate / Sync Unique Barcode & QR") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    runCatching {
+                                        val res = app.api.generateCodes(CodeGenRequest(product.id))
+                                        res.body()?.let {
+                                            if (!it.barcode.isNullOrBlank()) barcodeVal = it.barcode
+                                            if (!it.qrIdentifier.isNullOrBlank()) qrVal = it.qrIdentifier
+                                            statusMsg = "Unique barcode & QR synced."
+                                        }
+                                    }.onFailure { statusMsg = "Error: ${it.message}" }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = MonoColors.Charcoal),
+                            shape = RoundedCornerShape(10.dp),
+                        ) { Text("Auto-Generate", fontSize = 12.sp) }
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    runCatching {
+                                        val res = app.api.assignCode(AssignCodeRequest(product.id, "barcode", barcodeVal.trim()))
+                                        statusMsg = if (res.isSuccessful) "Barcode saved & audited." else "Rejected (${res.code()}): duplicate barcode!"
+                                    }.onFailure { statusMsg = "Error: ${it.message}" }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                        ) { Text("Save Barcode", fontSize = 12.sp, color = MonoColors.InkBlack, fontWeight = FontWeight.Bold) }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = {
@@ -125,8 +143,8 @@ fun LabelStudioScreen(product: VerifiedProduct, onBack: () -> Unit) {
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
                                 ctx.startActivity(Intent.createChooser(share, "Print / Share 50×25mm Label PDF"))
-                                statusMsg = "Exact 50×25 mm PDF generated (zero A4 scaling)."
-                            }.onFailure { statusMsg = "PDF export failed: ${it.message}" }
+                                statusMsg = "Exact 50×25 mm PDF exported."
+                            }.onFailure { statusMsg = "PDF error: ${it.message}" }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
@@ -135,20 +153,9 @@ fun LabelStudioScreen(product: VerifiedProduct, onBack: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = {
-                            if (printerMac.isBlank()) {
-                                statusMsg = "Enter paired Bluetooth thermal printer MAC address first."
-                                return@OutlinedButton
-                            }
+                            if (printerMac.isBlank()) { statusMsg = "Enter paired Bluetooth printer MAC first."; return@OutlinedButton }
                             scope.launch {
-                                val tspl = LabelGenerator50x25.buildTspl50x25(
-                                    productName = product.name,
-                                    priceText = "Rs.${product.sellingPrice.toInt()}",
-                                    sku = product.sku.ifBlank { product.productCode },
-                                    barcodeValue = barcodeVal,
-                                    qrValue = qrVal,
-                                    copies = copies.toIntOrNull() ?: 1,
-                                    density = app.tokenStore.printerDensity,
-                                )
+                                val tspl = LabelGenerator50x25.buildTspl50x25(product.name, "Rs.${product.sellingPrice.toInt()}", product.sku.ifBlank { product.productCode }, barcodeVal, qrVal, copies.toIntOrNull() ?: 1, app.tokenStore.printerDensity)
                                 LabelGenerator50x25.sendRawToBluetoothPrinter(ctx, printerMac.trim(), tspl)
                                     .onSuccess { statusMsg = "Sent to thermal printer at 50×25mm." }
                                     .onFailure { statusMsg = "Printer error: ${it.message}" }
@@ -173,19 +180,38 @@ fun OrdersScreen(onBack: () -> Unit) {
     val app = ctx.applicationContext as SnnxApp
     val scope = rememberCoroutineScope()
     var orders by remember { mutableStateOf<List<OrderDto>>(emptyList()) }
+    var statusFilter by remember { mutableStateOf("all") }
     var loading by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
     var packOrder by remember { mutableStateOf<OrderDto?>(null) }
     var packCode by remember { mutableStateOf("") }
     var packMsg by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        runCatching { app.api.getOrders() }.getOrNull()?.body()?.let { orders = it }
-        loading = false
+    fun load(st: String = statusFilter) {
+        loading = true
+        errorMsg = null
+        scope.launch {
+            runCatching { app.api.getOrders(if (st == "all") null else st) }
+                .onSuccess { r -> if (r.isSuccessful) orders = r.body()?.orders ?: emptyList() else errorMsg = "HTTP ${r.code()}: Failed to load orders." }
+                .onFailure { errorMsg = "Network error: ${it.message}" }
+            loading = false
+        }
     }
+    LaunchedEffect(statusFilter) { load(statusFilter) }
 
     Column(modifier = Modifier.fillMaxSize().background(MonoColors.SoftGrey)) {
         MonoTopBar("Orders", "${orders.size} Shiv Novelty NX orders", leading = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, null, tint = Color.White) } })
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("all", "pending", "processing", "packed", "shipped", "delivered", "cancelled").forEach { st ->
+                val sel = statusFilter == st
+                Surface(color = if (sel) MonoColors.InkBlack else Color.White, shape = RoundedCornerShape(999.dp), modifier = Modifier.clickable { statusFilter = st }) {
+                    Text(st.uppercase(), color = if (sel) Color.White else MonoColors.InkBlack, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+                }
+            }
+        }
+        if (errorMsg != null) MonoCard(dark = true, modifier = Modifier.padding(horizontal = 14.dp).fillMaxWidth()) { Text(errorMsg!!, color = Color.White, fontSize = 12.sp) }
         if (loading) MonoLoadingBox("Loading orders...")
+        else if (orders.isEmpty()) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Text("No orders found.", color = MonoColors.MutedText) }
         else LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(orders, key = { it.id }) { o ->
                 MonoCard(modifier = Modifier.fillMaxWidth()) {
@@ -193,18 +219,46 @@ fun OrdersScreen(onBack: () -> Unit) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("#${o.orderId}", fontWeight = FontWeight.Black, fontSize = 14.sp)
                             Text("${o.fullName} · ${o.mobile ?: ""}", fontSize = 12.sp, color = MonoColors.SlateText)
-                            Text("Invoice: ${o.invoiceNumber ?: "Pending"}", fontSize = 11.sp, color = MonoColors.MutedText)
+                            Text("Invoice: ${o.invoiceNumber ?: "Pending"} · ${o.items.size} item(s)", fontSize = 11.sp, color = MonoColors.MutedText)
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text("₹${o.total.toInt()}", fontWeight = FontWeight.Black, fontSize = 15.sp)
                             StatusPill(o.status)
                         }
                     }
+                    if (o.items.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        o.items.forEach { it ->
+                            Text("• ${it.title} × ${it.quantity} (₹${it.price.toInt()})", fontSize = 12.sp, color = MonoColors.SlateText)
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { packOrder = o; packMsg = null; packCode = "" },
-                        shape = RoundedCornerShape(8.dp),
-                    ) { Text("Verify Packing Scan", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MonoColors.InkBlack) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { packOrder = o; packMsg = null; packCode = "" }, shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f)) {
+                            Text("Pack Scan", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MonoColors.InkBlack)
+                        }
+                        val nextStatus = when (o.status.lowercase()) {
+                            "pending" -> "confirmed"
+                            "confirmed" -> "processing"
+                            "processing" -> "packed"
+                            "packed" -> "shipped"
+                            "shipped" -> "delivered"
+                            else -> null
+                        }
+                        if (nextStatus != null) {
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        runCatching { app.api.updateOrderStatus(o.id, mapOf("status" to nextStatus)) }
+                                        load(statusFilter)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Mark ${nextStatus.uppercase()}", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
                 }
             }
         }
@@ -227,9 +281,7 @@ fun OrdersScreen(onBack: () -> Unit) {
                     onClick = {
                         scope.launch {
                             runCatching { app.api.verifyPackItem(ord.id, PackVerifyRequest(packCode.trim())) }
-                                .onSuccess { r ->
-                                    packMsg = if (r.isSuccessful) "VERIFIED (${r.body()?.verifiedQty}/${r.body()?.requiredQty})" else r.body()?.warning ?: "WRONG PRODUCT — does not match this order!"
-                                }
+                                .onSuccess { r -> packMsg = if (r.isSuccessful) "VERIFIED (${r.body()?.verifiedQty}/${r.body()?.requiredQty})" else r.body()?.warning ?: "WRONG PRODUCT — does not match this order!" }
                                 .onFailure { packMsg = "Error: ${it.message}" }
                         }
                     },
@@ -241,13 +293,8 @@ fun OrdersScreen(onBack: () -> Unit) {
 }
 
 @Composable
-fun MoreHubScreen(
-    onNavigate: (String) -> Unit,
-    onLogout: () -> Unit,
-) {
-    val ctx = LocalContext.current
-    val app = ctx.applicationContext as SnnxApp
-
+fun MoreHubScreen(onNavigate: (String) -> Unit, onLogout: () -> Unit) {
+    val app = LocalContext.current.applicationContext as SnnxApp
     Column(modifier = Modifier.fillMaxSize().background(MonoColors.SoftGrey)) {
         MonoTopBar(
             title = "Shiv Novelty NX",
@@ -260,12 +307,15 @@ fun MoreHubScreen(
         )
         LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val menu = listOf(
+                Triple("add_product", "Add New Product & Upload Photo", Icons.Outlined.AddBox),
                 Triple("orders", "Orders & Packing Verification", Icons.Outlined.ShoppingBag),
                 Triple("customers", "Customers", Icons.Outlined.Group),
-                Triple("invoices", "Invoices & Documents", Icons.Outlined.ReceiptLong),
+                Triple("invoices", "Invoices & PDF Download", Icons.Outlined.ReceiptLong),
                 Triple("alerts", "Notifications & Smart Alerts", Icons.Outlined.Notifications),
                 Triple("ai", "AI Business Assistant", Icons.Outlined.AutoAwesome),
-                Triple("audit", "Physical Stock Audit Mode", Icons.Outlined.FactCheck),
+                Triple("audit", "Physical Stock Audit & History", Icons.Outlined.FactCheck),
+                Triple("duplicates", "Duplicate SKU / Barcode Detector", Icons.Outlined.ContentCopy),
+                Triple("staff_activity", "Staff Scan & Stock Activity", Icons.Outlined.History),
                 Triple("updates", "App Updates (GitHub Releases)", Icons.Outlined.SystemUpdate),
             )
             items(menu) { (route, label, icon) ->
@@ -280,11 +330,7 @@ fun MoreHubScreen(
             }
             item {
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onLogout,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
+                OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp)) {
                     Icon(Icons.Outlined.Logout, null, tint = MonoColors.InkBlack, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Logout", color = MonoColors.InkBlack, fontWeight = FontWeight.Bold)
@@ -300,10 +346,16 @@ fun MoreHubScreen(
 fun CustomersScreen(onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext as SnnxApp
     var list by remember { mutableStateOf<List<CustomerDto>>(emptyList()) }
-    LaunchedEffect(Unit) { runCatching { app.api.getCustomers() }.getOrNull()?.body()?.let { list = it } }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        runCatching { app.api.getCustomers().body()?.customers }.getOrNull()?.let { list = it }
+        loading = false
+    }
     Column(Modifier.fillMaxSize().background(MonoColors.SoftGrey)) {
         MonoTopBar("Customers", "${list.size} registered", leading = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, null, tint = Color.White) } })
-        LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (loading) MonoLoadingBox("Loading customers...")
+        else if (list.isEmpty()) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Text("No customers registered yet.", color = MonoColors.MutedText) }
+        else LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(list, key = { it.id }) { c ->
                 MonoCard(Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -321,23 +373,137 @@ fun CustomersScreen(onBack: () -> Unit) {
 
 @Composable
 fun InvoicesScreen(onBack: () -> Unit) {
-    val app = LocalContext.current.applicationContext as SnnxApp
+    val ctx = LocalContext.current
+    val app = ctx.applicationContext as SnnxApp
+    val scope = rememberCoroutineScope()
     var list by remember { mutableStateOf<List<InvoiceDto>>(emptyList()) }
-    LaunchedEffect(Unit) { runCatching { app.api.getInvoices() }.getOrNull()?.body()?.let { list = it } }
+    var loading by remember { mutableStateOf(true) }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        runCatching { app.api.getInvoices().body()?.invoices }.getOrNull()?.let { list = it }
+        loading = false
+    }
     Column(Modifier.fillMaxSize().background(MonoColors.SoftGrey)) {
         MonoTopBar("Invoices", "${list.size} documents", leading = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, null, tint = Color.White) } })
-        LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(list, key = { it.id }) { inv ->
+        if (statusMsg != null) MonoCard(dark = true, modifier = Modifier.padding(14.dp).fillMaxWidth()) { Text(statusMsg!!, color = Color.White, fontSize = 12.sp) }
+        if (loading) MonoLoadingBox("Loading invoices...")
+        else if (list.isEmpty()) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Text("No invoices generated yet.", color = MonoColors.MutedText) }
+        else LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(list, key = { it.dbOrderId }) { inv ->
                 MonoCard(Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(inv.invoiceNumber ?: "Order #${inv.orderId}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text(inv.fullName ?: "—", fontSize = 12.sp, color = MonoColors.MutedText)
+                            Text("${inv.fullName ?: "—"} · #${inv.orderId ?: ""}", fontSize = 12.sp, color = MonoColors.MutedText)
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text("₹${inv.total.toInt()}", fontWeight = FontWeight.Black, fontSize = 14.sp)
-                            StatusPill(inv.paymentStatus ?: "PAID")
+                            StatusPill(inv.paymentStatus ?: "PENDING")
                         }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            statusMsg = "Downloading PDF..."
+                            scope.launch {
+                                runCatching {
+                                    val resp = app.api.downloadInvoicePdf(inv.dbOrderId)
+                                    if (!resp.isSuccessful || resp.body() == null) error("HTTP ${resp.code()}")
+                                    val file = withContext(Dispatchers.IO) {
+                                        val dir = File(ctx.filesDir, "exports").apply { mkdirs() }
+                                        val f = File(dir, "invoice_${inv.dbOrderId}.pdf")
+                                        resp.body()!!.byteStream().use { inp -> f.outputStream().use { out -> inp.copyTo(out) } }
+                                        f
+                                    }
+                                    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+                                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/pdf"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }, "Share Invoice PDF"))
+                                    statusMsg = "PDF ready!"
+                                }.onFailure { statusMsg = "PDF error: ${it.message}" }
+                            }
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                    ) { Text("Download & Share PDF", fontSize = 11.sp, color = MonoColors.InkBlack, fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ProductTimelineScreen(product: VerifiedProduct, onBack: () -> Unit) {
+    val app = LocalContext.current.applicationContext as SnnxApp
+    var txns by remember { mutableStateOf<List<InventoryTxnDto>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(product.id) {
+        runCatching { app.api.getProductTimeline(product.id).body()?.timeline }.getOrNull()?.let { txns = it }
+        loading = false
+    }
+    Column(Modifier.fillMaxSize().background(MonoColors.SoftGrey)) {
+        MonoTopBar("Stock Timeline", product.name, leading = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, null, tint = Color.White) } })
+        if (loading) MonoLoadingBox("Loading movement history...")
+        else if (txns.isEmpty()) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Text("No stock movements recorded yet.", color = MonoColors.MutedText) }
+        else LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(txns, key = { it.id }) { t ->
+                MonoCard(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${t.actionType.uppercase()} (${t.prevAvailable ?: 0} → ${t.newAvailable ?: 0})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("${t.reason ?: ""} · ${t.actorName ?: "Staff"}", fontSize = 11.sp, color = MonoColors.MutedText)
+                        }
+                        Text("${if (t.quantityDelta >= 0) "+" else ""}${t.quantityDelta}", fontWeight = FontWeight.Black, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DuplicatesScreen(onBack: () -> Unit) {
+    val app = LocalContext.current.applicationContext as SnnxApp
+    var data by remember { mutableStateOf<DuplicatesResponse?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        runCatching { app.api.getDuplicates().body() }.getOrNull()?.let { data = it }
+        loading = false
+    }
+    Column(Modifier.fillMaxSize().background(MonoColors.SoftGrey)) {
+        MonoTopBar("Duplicate Check", "SKUs & Barcodes within Shiv Novelty NX", leading = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, null, tint = Color.White) } })
+        if (loading) MonoLoadingBox("Scanning catalog for duplicates...")
+        else LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val all = (data?.duplicateSkus ?: emptyList()) + (data?.duplicateBarcodes ?: emptyList())
+            if (all.isEmpty()) item { MonoCard(Modifier.fillMaxWidth()) { Text("No duplicate SKUs or barcodes found. Catalog is clean!", fontWeight = FontWeight.Bold) } }
+            items(all) { d ->
+                MonoCard(dark = true, modifier = Modifier.fillMaxWidth()) {
+                    Text("${d.code} (${d.cnt} products)", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(d.titles.joinToString(", "), color = Color(0xFFD4D4D8), fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StaffActivityScreen(onBack: () -> Unit) {
+    val app = LocalContext.current.applicationContext as SnnxApp
+    var list by remember { mutableStateOf<List<StaffActivityEntry>>(emptyList()) }
+    LaunchedEffect(Unit) { runCatching { app.api.getStaffActivity().body()?.activity }.getOrNull()?.let { list = it } }
+    Column(Modifier.fillMaxSize().background(MonoColors.SoftGrey)) {
+        MonoTopBar("Staff Activity", "Recent Scans & Inventory Changes", leading = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, null, tint = Color.White) } })
+        LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(list) { a ->
+                MonoCard(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${a.kind}: ${a.ref}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("${a.detail ?: ""} · ${a.actorName ?: "Staff"}", fontSize = 11.sp, color = MonoColors.MutedText)
+                        }
+                        StatusPill(a.kind)
                     }
                 }
             }
@@ -349,7 +515,7 @@ fun InvoicesScreen(onBack: () -> Unit) {
 fun AlertsScreen(onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext as SnnxApp
     var alerts by remember { mutableStateOf<List<AlertDto>>(emptyList()) }
-    LaunchedEffect(Unit) { runCatching { app.api.getAlerts() }.getOrNull()?.body()?.alerts?.let { alerts = it } }
+    LaunchedEffect(Unit) { runCatching { app.api.getAlerts().body()?.alerts }.getOrNull()?.let { alerts = it } }
     Column(Modifier.fillMaxSize().background(MonoColors.SoftGrey)) {
         MonoTopBar("Notifications", "Orders, Inventory & System Alerts", leading = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, null, tint = Color.White) } })
         LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -413,41 +579,65 @@ fun AuditModeScreen(onBack: () -> Unit) {
     var code by remember { mutableStateOf("") }
     var qty by remember { mutableStateOf("1") }
     var counts by remember { mutableStateOf<List<AuditCountItem>>(emptyList()) }
+    var history by remember { mutableStateOf<List<AuditSessionRecord>>(emptyList()) }
     var reportText by remember { mutableStateOf<String?>(null) }
+
+    fun loadHistory() {
+        scope.launch { runCatching { app.api.getAuditHistory().body()?.sessions }.getOrNull()?.let { history = it } }
+    }
+    LaunchedEffect(Unit) { loadHistory() }
 
     Column(Modifier.fillMaxSize().background(MonoColors.SoftGrey)) {
         MonoTopBar("Inventory Audit Mode", "Compare physical count vs system stock", leading = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, null, tint = Color.White) } })
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            MonoCard(Modifier.fillMaxWidth()) {
-                OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Barcode / SKU") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(value = qty, onValueChange = { qty = it.filter(Char::isDigit) }, label = { Text("Physical Count") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            if (code.isNotBlank()) {
-                                counts = counts + AuditCountItem(code.trim(), qty.toIntOrNull() ?: 0)
-                                code = ""; qty = "1"
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MonoColors.Charcoal),
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Add Entry (${counts.size})") }
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                val res = runCatching { app.api.submitAudit(AuditSubmitRequest("Mobile Audit", counts)).body() }.getOrNull()
-                                reportText = if (res?.success == true) "Saved! Scanned: ${res.summary.totalScanned}, Matched: ${res.summary.matched}, Discrepancies: ${res.summary.discrepancy}, Unknown: ${res.summary.unknown}. ${res.note ?: ""}" else "Submit failed."
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
-                        enabled = counts.isNotEmpty(),
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Generate Report") }
+        LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                MonoCard(Modifier.fillMaxWidth()) {
+                    OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Barcode / SKU") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(value = qty, onValueChange = { qty = it.filter(Char::isDigit) }, label = { Text("Physical Count") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { if (code.isNotBlank()) { counts = counts + AuditCountItem(code.trim(), qty.toIntOrNull() ?: 0); code = ""; qty = "1" } },
+                            colors = ButtonDefaults.buttonColors(containerColor = MonoColors.Charcoal),
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Add (${counts.size})") }
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    val res = runCatching { app.api.submitAudit(AuditSubmitRequest("Mobile Audit", counts)).body() }.getOrNull()
+                                    reportText = if (res?.success == true) {
+                                        counts = emptyList()
+                                        loadHistory()
+                                        "Saved! Scanned: ${res.summary.totalScanned}, Matched: ${res.summary.matched}, Discrepancies: ${res.summary.discrepancy}, Unknown: ${res.summary.unknown}."
+                                    } else "Submit failed."
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
+                            enabled = counts.isNotEmpty(),
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Submit Report") }
+                    }
                 }
             }
-            if (reportText != null) MonoCard(dark = true, modifier = Modifier.fillMaxWidth()) { Text(reportText!!, color = Color.White, fontSize = 13.sp) }
+            if (counts.isNotEmpty()) {
+                item { SectionHeader("Pending Audit Entries (${counts.size})") }
+                items(counts) { c ->
+                    MonoCard(Modifier.fillMaxWidth()) {
+                        Row { Text(c.code, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); Text("Count: ${c.physicalQty}") }
+                    }
+                }
+            }
+            if (reportText != null) item { MonoCard(dark = true, modifier = Modifier.fillMaxWidth()) { Text(reportText!!, color = Color.White, fontSize = 13.sp) } }
+            if (history.isNotEmpty()) {
+                item { SectionHeader("Previous Audit Sessions") }
+                items(history, key = { it.id }) { h ->
+                    MonoCard(Modifier.fillMaxWidth()) {
+                        Text(h.sessionName ?: "Audit #${h.id}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Scanned: ${h.totalScanned} · Matched: ${h.matchedCount} · Discrepancies: ${h.discrepancyCount} · Unknown: ${h.unknownCount}", fontSize = 11.sp, color = MonoColors.MutedText)
+                    }
+                }
+            }
         }
     }
 }
@@ -495,10 +685,7 @@ fun UpdatesScreen(onBack: () -> Unit) {
                             status = "Downloading & verifying SHA-256 + signing certificate..."
                             scope.launch {
                                 GitHubReleaseUpdater.downloadAndVerifyApk(ctx, release!!)
-                                    .onSuccess { file ->
-                                        status = "Verified! Opening Android installer..."
-                                        GitHubReleaseUpdater.launchInstaller(ctx, file)
-                                    }
+                                    .onSuccess { file -> status = "Verified! Opening Android installer..."; GitHubReleaseUpdater.launchInstaller(ctx, file) }
                                     .onFailure { status = "Update rejected: ${it.message}" }
                                 downloading = false
                             }

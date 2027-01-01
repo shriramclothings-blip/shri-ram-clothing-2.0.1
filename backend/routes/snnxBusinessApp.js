@@ -14,6 +14,7 @@ const router = require('express').Router();
 const { pool } = require('../config/db');
 const { auth, requireRole } = require('../middleware/auth');
 const { createLimiter } = require('../middleware/rateLimiter');
+const { uploadProduct } = require('../config/cloudinary');
 
 const STAFF_ROLES = [
   'admin', 'super_admin', 'business_owner', 'store_admin',
@@ -1046,6 +1047,450 @@ router.get('/releases/latest', async (_req, res) => {
     });
   } catch (err) {
     return res.json({ success: true, available: false, error: err.message });
+  }
+});
+
+// ── 13. CATEGORIES (STRICTLY SHIV NOVELTY NX) ──────────────────────────────
+router.get('/categories', ...guard, async (req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT id, name, slug, parent_id, is_active, sort_order
+       FROM src_categories
+       WHERE business_id = $1 AND is_active = TRUE
+       ORDER BY COALESCE(parent_id, 0) ASC, sort_order ASC, name ASC`,
+      [req.snnxBizId]
+    );
+    return res.json({ success: true, categories: r.rows });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ── 14. FULL PRODUCT LIST, DETAIL, CREATE, UPDATE, IMAGE UPLOAD & DELETE ────
+router.get('/products', ...guard, async (req, res) => {
+  try {
+    const bizId = req.snnxBizId;
+    const search = String(req.query.search || '').trim();
+    const params = [bizId];
+    let where = `p.business_id = $1 AND p.deleted_at IS NULL`;
+    if (search) {
+      params.push(`%${search}%`);
+      where += ` AND (p.title ILIKE $2 OR COALESCE(p.sku,'') ILIKE $2 OR COALESCE(p.barcode,'') ILIKE $2 OR COALESCE(p.qr_identifier,'') ILIKE $2 OR COALESCE(p.product_code,'') ILIKE $2 OR COALESCE(c.name,'') ILIKE $2)`;
+    }
+    const r = await pool.query(
+      `SELECT p.*, c.name AS category_name,
+              (SELECT image_url FROM src_product_images WHERE product_id = p.id ORDER BY is_primary DESC, sort_order ASC LIMIT 1) AS primary_image,
+              COALESCE((SELECT SUM(GREATEST(v.stock,0)) FROM src_product_variants v WHERE v.product_id = p.id), 0)::int AS available_stock,
+              COALESCE((SELECT SUM(GREATEST(COALESCE(v.reserved_stock,0),0)) FROM src_product_variants v WHERE v.product_id = p.id), 0)::int AS reserved_stock,
+              COALESCE((SELECT SUM(GREATEST(COALESCE(v.damaged_stock,0),0)) FROM src_product_variants v WHERE v.product_id = p.id), 0)::int AS damaged_stock
+       FROM src_products p
+       LEFT JOIN src_categories c ON c.id = p.category_id
+       WHERE ${where}
+       ORDER BY p.updated_at DESC, p.id DESC
+       LIMIT 200`,
+      params
+    );
+    const products = r.rows.map((row) => {
+      const price = Number(row.price || 0);
+      const disc = Number(row.discount_percent || 0);
+      const selling = disc > 0 ? Math.round(price * (1 - disc / 100)) : price;
+      const avail = Number(row.available_stock || 0);
+      const resv = Number(row.reserved_stock || 0);
+      const minThr = Number(row.min_stock_threshold || 5);
+      return {
+        id: row.id,
+        name: row.title,
+        description: row.description || '',
+        product_code: row.product_code || `SNX-${row.id}`,
+        sku: row.sku || row.product_code || `SNX-${row.id}`,
+        barcode: row.barcode || null,
+        qr_identifier: row.qr_identifier || null,
+        category_id: row.category_id,
+        category: row.category_name || 'Uncategorized',
+        selling_price: selling,
+        price,
+        mrp: Number(row.mrp || price || selling),
+        discount_percent: disc,
+        purchase_price: Number(row.purchase_price || 0),
+        gst_rate: Number(row.gst_rate || 0),
+        hsn_code: row.hsn_code || null,
+        available_stock: avail,
+        reserved_stock: resv,
+        damaged_stock: Number(row.damaged_stock || 0),
+        total_stock: avail + resv + Number(row.damaged_stock || 0),
+        warehouse_stock: Number(row.warehouse_stock || 0),
+        store_stock: Number(row.store_stock || 0),
+        min_stock_threshold: minThr,
+        storage_location: row.storage_location || 'Main Store',
+        shelf_code: row.shelf_code || '',
+        rack_code: row.rack_code || '',
+        size_mode: row.size_mode || 'no_size',
+        status: row.status || 'approved',
+        online_visible: row.website_visible !== false && String(row.status) === 'approved',
+        availability_status: computeAvailability({ status: row.status, available: avail, reserved: resv, minThreshold: minThr }),
+        image: row.primary_image || null,
+        updated_at: row.updated_at,
+      };
+    });
+    return res.json({ success: true, products });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.get('/products/:id', ...guard, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const r = await pool.query(`SELECT * FROM src_products WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL`, [id, req.snnxBizId]);
+    if (!r.rows.length) return res.status(404).json({ success: false, message: 'Product not found' });
+    const product = await fetchFullProductCard(req.snnxBizId, r.rows[0]);
+    return res.json({ success: true, product });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.post('/products', writeLimiter, ...guard, async (req, res) => {
+  const b = req.body || {};
+  const title = String(b.name || b.title || '').trim();
+  if (!title) return res.status(400).json({ success: false, message: 'Product name is required' });
+
+  const bizId = req.snnxBizId;
+  const price = Math.max(0, Number(b.mrp || b.price || b.selling_price || 0));
+  const sellingPrice = Math.max(0, Number(b.selling_price || price));
+  const discPct = price > 0 && sellingPrice < price
+    ? Math.round(((price - sellingPrice) / price) * 100)
+    : Math.max(0, Number(b.discount_percent || 0));
+  const sizeMode = ['no_size', 'free_size', 'standard_size', 'multiple_sizes'].includes(b.size_mode)
+    ? b.size_mode
+    : 'no_size';
+  const minThr = Math.max(0, parseInt(b.min_stock_threshold ?? 5, 10) || 5);
+  const whStock = Math.max(0, parseInt(b.warehouse_stock ?? 0, 10) || 0);
+  const stStock = Math.max(0, parseInt(b.store_stock ?? 0, 10) || 0);
+  const variantsInput = Array.isArray(b.variants) && b.variants.length
+    ? b.variants
+    : [{
+        size: sizeMode === 'free_size' ? 'FREE SIZE' : sizeMode === 'standard_size' ? 'STANDARD SIZE' : 'NO SIZE',
+        stock: Math.max(0, parseInt(b.initial_stock ?? b.stock ?? (whStock + stStock), 10) || 0),
+        selling_price: sellingPrice,
+        mrp: price,
+        sku: b.sku || null,
+        barcode: b.barcode || null,
+      }];
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    // Duplicate barcode check before insert
+    const rawBc = b.barcode ? String(b.barcode).trim() : null;
+    if (rawBc) {
+      const dup = await client.query(
+        `SELECT id, title FROM src_products WHERE business_id = $1 AND deleted_at IS NULL AND UPPER(COALESCE(barcode,'')) = UPPER($2) LIMIT 1`,
+        [bizId, rawBc]
+      );
+      if (dup.rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ success: false, message: `Barcode "${rawBc}" already belongs to "${dup.rows[0].title}".` });
+      }
+    }
+
+    const tempCode = `SNX${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const ins = await client.query(
+      `INSERT INTO src_products (
+         business_id, seller_id, title, description, category_id, price, mrp, discount_percent,
+         purchase_price, gst_rate, hsn_code, product_code, sku, barcode, qr_identifier,
+         size_mode, status, website_visible, warehouse_stock, store_stock,
+         storage_location, shelf_code, rack_code, min_stock_threshold, created_from_channel
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,'snnx_android')
+       RETURNING *`,
+      [
+        bizId, req.user.id, title, String(b.description || ''),
+        b.category_id ? parseInt(b.category_id, 10) : null,
+        price, price, discPct,
+        Math.max(0, Number(b.purchase_price || 0)),
+        Math.max(0, Number(b.gst_rate || 0)),
+        b.hsn_code ? String(b.hsn_code).trim() : null,
+        tempCode,
+        b.sku ? String(b.sku).trim() : tempCode,
+        rawBc,
+        b.qr_identifier ? String(b.qr_identifier).trim() : generateQrIdentifier(),
+        sizeMode,
+        b.status || 'approved',
+        b.online_visible !== false,
+        whStock, stStock,
+        b.storage_location || 'Main Store',
+        b.shelf_code || '',
+        b.rack_code || '',
+        minThr,
+      ]
+    );
+    const created = ins.rows[0];
+    const finalBarcode = rawBc || generateBarcodeCode(created.id);
+    if (!rawBc) {
+      await client.query(`UPDATE src_products SET barcode = $1 WHERE id = $2`, [finalBarcode, created.id]);
+      created.barcode = finalBarcode;
+    }
+
+    let totalStock = 0;
+    for (let i = 0; i < variantsInput.length; i++) {
+      const v = variantsInput[i];
+      const vSize = String(v.size || 'NO SIZE').trim() || 'NO SIZE';
+      const vStock = Math.max(0, parseInt(v.stock ?? 0, 10) || 0);
+      totalStock += vStock;
+      const vSku = v.sku ? String(v.sku).trim() : `${created.sku}${variantsInput.length > 1 ? `-${vSize.replace(/\s+/g, '')}` : ''}`;
+      const vBc = v.barcode ? String(v.barcode).trim() : (i === 0 ? finalBarcode : generateBarcodeCode(created.id, i + 1));
+      await client.query(
+        `INSERT INTO src_product_variants (
+           product_id, size, stock, sku, barcode, qr_identifier, variant_label,
+           mrp, selling_price, warehouse_stock, store_stock, is_available, sort_order, low_stock_threshold
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        [
+          created.id, vSize, vStock, vSku, vBc, generateQrIdentifier(),
+          v.variant_label || vSize,
+          Number(v.mrp || price), Number(v.selling_price || sellingPrice),
+          i === 0 ? whStock : 0, i === 0 ? stStock : vStock,
+          vStock > 0, i, minThr,
+        ]
+      );
+    }
+
+    await client.query(
+      `INSERT INTO src_snnx_inventory_txns (business_id, product_id, action_type, quantity_delta, prev_available, new_available, reason, actor_user_id, actor_name)
+       VALUES ($1,$2,'add',$3,0,$3,'Initial stock on product creation',$4,$5)`,
+      [bizId, created.id, totalStock, req.user.id, req.user.name || req.user.email]
+    );
+
+    await client.query('COMMIT');
+    const card = await fetchFullProductCard(bizId, created);
+    return res.status(201).json({ success: true, product: card });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[snnx-app/POST products]', err.message);
+    return res.status(500).json({ success: false, message: err.message });
+  } finally {
+    client.release();
+  }
+});
+
+router.put('/products/:id', writeLimiter, ...guard, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const b = req.body || {};
+  const bizId = req.snnxBizId;
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existingRes = await client.query(`SELECT * FROM src_products WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL FOR UPDATE`, [id, bizId]);
+    if (!existingRes.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ success: false, message: 'Product not found' });
+    }
+    const cur = existingRes.rows[0];
+
+    const newBc = b.barcode !== undefined ? (String(b.barcode || '').trim() || null) : cur.barcode;
+    if (newBc && newBc !== cur.barcode) {
+      const dup = await client.query(
+        `SELECT id, title FROM src_products WHERE business_id = $1 AND deleted_at IS NULL AND UPPER(COALESCE(barcode,'')) = UPPER($2) AND id <> $3 LIMIT 1`,
+        [bizId, newBc, id]
+      );
+      if (dup.rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ success: false, message: `Barcode already assigned to "${dup.rows[0].title}".` });
+      }
+      await client.query(
+        `INSERT INTO src_snnx_code_history (business_id, product_id, code_type, old_value, new_value, reason, actor_user_id, actor_name)
+         VALUES ($1,$2,'barcode',$3,$4,'Edited via Android app',$5,$6)`,
+        [bizId, id, cur.barcode, newBc, req.user.id, req.user.name || req.user.email]
+      );
+    }
+
+    const mrpVal = b.mrp !== undefined ? Math.max(0, Number(b.mrp)) : Number(cur.mrp || cur.price || 0);
+    const sellVal = b.selling_price !== undefined ? Math.max(0, Number(b.selling_price)) : Number(cur.price || mrpVal);
+    const discPct = mrpVal > 0 && sellVal < mrpVal ? Math.round(((mrpVal - sellVal) / mrpVal) * 100) : Math.max(0, Number(b.discount_percent ?? cur.discount_percent ?? 0));
+
+    const upd = await client.query(
+      `UPDATE src_products SET
+         title = COALESCE($1, title),
+         description = COALESCE($2, description),
+         category_id = COALESCE($3, category_id),
+         price = $4,
+         mrp = $5,
+         discount_percent = $6,
+         purchase_price = COALESCE($7, purchase_price),
+         gst_rate = COALESCE($8, gst_rate),
+         hsn_code = COALESCE($9, hsn_code),
+         sku = COALESCE($10, sku),
+         barcode = $11,
+         qr_identifier = COALESCE($12, qr_identifier),
+         size_mode = COALESCE($13, size_mode),
+         status = COALESCE($14, status),
+         website_visible = COALESCE($15, website_visible),
+         warehouse_stock = COALESCE($16, warehouse_stock),
+         store_stock = COALESCE($17, store_stock),
+         storage_location = COALESCE($18, storage_location),
+         shelf_code = COALESCE($19, shelf_code),
+         rack_code = COALESCE($20, rack_code),
+         min_stock_threshold = COALESCE($21, min_stock_threshold),
+         updated_at = NOW()
+       WHERE id = $22 AND business_id = $23
+       RETURNING *`,
+      [
+        b.name || b.title || null,
+        b.description !== undefined ? String(b.description) : null,
+        b.category_id ? parseInt(b.category_id, 10) : null,
+        mrpVal, mrpVal, discPct,
+        b.purchase_price !== undefined ? Math.max(0, Number(b.purchase_price)) : null,
+        b.gst_rate !== undefined ? Math.max(0, Number(b.gst_rate)) : null,
+        b.hsn_code !== undefined ? String(b.hsn_code).trim() : null,
+        b.sku ? String(b.sku).trim() : null,
+        newBc,
+        b.qr_identifier ? String(b.qr_identifier).trim() : null,
+        b.size_mode || null,
+        b.status || null,
+        b.online_visible !== undefined ? Boolean(b.online_visible) : null,
+        b.warehouse_stock !== undefined ? Math.max(0, parseInt(b.warehouse_stock, 10) || 0) : null,
+        b.store_stock !== undefined ? Math.max(0, parseInt(b.store_stock, 10) || 0) : null,
+        b.storage_location !== undefined ? String(b.storage_location) : null,
+        b.shelf_code !== undefined ? String(b.shelf_code) : null,
+        b.rack_code !== undefined ? String(b.rack_code) : null,
+        b.min_stock_threshold !== undefined ? Math.max(0, parseInt(b.min_stock_threshold, 10) || 5) : null,
+        id, bizId,
+      ]
+    );
+
+    await client.query('COMMIT');
+    const card = await fetchFullProductCard(bizId, upd.rows[0]);
+    return res.json({ success: true, product: card });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    return res.status(500).json({ success: false, message: err.message });
+  } finally {
+    client.release();
+  }
+});
+
+router.post('/products/:id/image', writeLimiter, ...guard, uploadProduct.single('image'), async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const bizId = req.snnxBizId;
+    const pRes = await pool.query(`SELECT id FROM src_products WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL`, [id, bizId]);
+    if (!pRes.rows.length) return res.status(404).json({ success: false, message: 'Product not found' });
+    if (!req.file?.path) return res.status(400).json({ success: false, message: 'No image file received' });
+
+    const imageUrl = req.file.path;
+    const existing = await pool.query(`SELECT COUNT(*)::int AS cnt FROM src_product_images WHERE product_id = $1`, [id]);
+    const isPrimary = req.body?.is_primary === 'true' || existing.rows[0].cnt === 0;
+    if (isPrimary) {
+      await pool.query(`UPDATE src_product_images SET is_primary = FALSE WHERE product_id = $1`, [id]);
+    }
+    const ins = await pool.query(
+      `INSERT INTO src_product_images (product_id, image_url, is_primary, sort_order)
+       VALUES ($1, $2, $3, $4) RETURNING id, image_url, is_primary`,
+      [id, imageUrl, isPrimary, existing.rows[0].cnt]
+    );
+    await pool.query(`UPDATE src_products SET updated_at = NOW() WHERE id = $1`, [id]);
+    return res.status(201).json({ success: true, image: ins.rows[0] });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.delete('/products/:id', writeLimiter, ...guard, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const r = await pool.query(
+      `UPDATE src_products SET deleted_at = NOW(), website_visible = FALSE, updated_at = NOW()
+       WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL RETURNING id`,
+      [id, req.snnxBizId]
+    );
+    if (!r.rows.length) return res.status(404).json({ success: false, message: 'Product not found' });
+    return res.json({ success: true, deleted_id: id });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ── 15. ORDERS, STATUS UPDATES, CUSTOMERS & INVOICES ────────────────────────
+router.get('/orders', ...guard, async (req, res) => {
+  try {
+    const statusFilter = String(req.query.status || '').trim().toLowerCase();
+    const params = [req.snnxBizId];
+    let where = `o.business_id = $1`;
+    if (statusFilter && statusFilter !== 'all') {
+      params.push(statusFilter);
+      where += ` AND LOWER(o.status) = $2`;
+    }
+    const r = await pool.query(
+      `SELECT o.id, o.order_id, o.full_name, o.mobile, o.email, o.address, o.city, o.state, o.pincode,
+              o.subtotal, o.discount_amount, o.delivery_charge, o.total, o.status, o.payment_status,
+              o.payment_method, o.invoice_number, o.tracking_id, o.courier_name, o.created_at,
+              COALESCE(
+                (SELECT json_agg(json_build_object('id', oi.id, 'product_id', oi.product_id, 'title', oi.title, 'quantity', oi.quantity, 'price', oi.price, 'sku', oi.sku, 'image_url', oi.image_url))
+                 FROM src_order_items oi WHERE oi.order_id = o.id), '[]'::json
+              ) AS items
+       FROM src_orders o WHERE ${where}
+       ORDER BY o.created_at DESC LIMIT 100`,
+      params
+    );
+    return res.json({ success: true, orders: r.rows });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.patch('/orders/:id/status', writeLimiter, ...guard, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const status = String(req.body?.status || '').trim().toLowerCase();
+    const valid = ['pending', 'confirmed', 'processing', 'packed', 'shipped', 'delivered', 'cancelled', 'returned'];
+    if (!valid.includes(status)) return res.status(400).json({ success: false, message: 'Invalid order status' });
+
+    const r = await pool.query(
+      `UPDATE src_orders SET status = $1, updated_at = NOW(),
+         packed_at = CASE WHEN $1 = 'packed' THEN COALESCE(packed_at, NOW()) ELSE packed_at END,
+         shipped_at = CASE WHEN $1 = 'shipped' THEN COALESCE(shipped_at, NOW()) ELSE shipped_at END,
+         delivered_at = CASE WHEN $1 = 'delivered' THEN COALESCE(delivered_at, NOW()) ELSE delivered_at END
+       WHERE id = $2 AND business_id = $3 RETURNING id, order_id, status`,
+      [status, id, req.snnxBizId]
+    );
+    if (!r.rows.length) return res.status(404).json({ success: false, message: 'Order not found' });
+    return res.json({ success: true, order: r.rows[0] });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.get('/customers', ...guard, async (req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT u.id, u.name, u.email, u.phone, u.created_at,
+              COUNT(o.id)::int AS order_count,
+              COALESCE(SUM(o.total) FILTER (WHERE LOWER(o.status) NOT IN ('cancelled','failed')), 0)::numeric(14,2) AS total_spent
+       FROM src_users u
+       LEFT JOIN src_orders o ON o.user_id = u.id AND o.business_id = $1
+       WHERE u.business_id = $1 AND u.role = 'user'
+       GROUP BY u.id ORDER BY total_spent DESC, u.created_at DESC LIMIT 200`,
+      [req.snnxBizId]
+    );
+    return res.json({ success: true, customers: r.rows });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.get('/invoices', ...guard, async (req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT id AS db_order_id, order_id, invoice_number, full_name, mobile, total, status, payment_status, created_at
+       FROM src_orders
+       WHERE business_id = $1 AND invoice_number IS NOT NULL
+       ORDER BY created_at DESC LIMIT 100`,
+      [req.snnxBizId]
+    );
+    return res.json({ success: true, invoices: r.rows });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
   }
 });
 
