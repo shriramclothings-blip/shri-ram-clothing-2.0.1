@@ -237,7 +237,7 @@ function SectionCard({ sectionKey, label, icon: Icon, color, config, onChange, s
                 <div style={{ ...row2, marginTop: 14 }}>
                   <div>
                     <label style={lbl}>Free Shipping Above (₹)</label>
-                    <input type="number" min="0" value={config.free_above ?? 999} onChange={e => set('free_above', parseFloat(e.target.value) || 0)} style={inp} />
+                    <input type="number" min="0" value={config.free_above ?? 1599} onChange={e => set('free_above', parseFloat(e.target.value) || 0)} style={inp} />
                   </div>
                   <div>
                     <label style={lbl}>Standard Shipping Cost (₹)</label>

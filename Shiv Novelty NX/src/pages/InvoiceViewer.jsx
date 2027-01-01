@@ -520,7 +520,7 @@ export default function InvoiceViewer() {
 
           {/* 4-Pillar Trust Strip */}
           <div style={{ padding: '16px 32px', background: '#faf9f6', borderBottom: '1px solid #e6e0d8', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
-            {['Free Shipping Above Rs.999', 'Trusted Quality & Craft', 'No Return / No Exchanges', 'Dedicated Customer Support'].map((item) => (
+            {['Free Shipping Above Rs.1599', 'Trusted Quality & Craft', 'No Return / No Exchanges', 'Dedicated Customer Support'].map((item) => (
               <div key={item} style={{ padding: '9px 12px', background: '#f5f0e8', border: '1px solid #e6e0d8', borderRadius: 6, textAlign: 'center', fontSize: 12, fontWeight: 600, color: '#1e1b18' }}>
                 {item}
               </div>

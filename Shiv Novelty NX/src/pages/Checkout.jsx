@@ -109,7 +109,7 @@ export default function Checkout() {
 
   // Shiv Novelty NX accepts ONLY online UPI payments via the YouPI-PG open-source gateway.
   const youpiEnabled = Boolean(youpiConfig?.enabled) && flagOn(paySettings?.payment_youpi_enabled, true);
-  const freeThreshold = Number(paySettings?.shipping_free_threshold ?? 499);
+  const freeThreshold = Number(paySettings?.shipping_free_threshold ?? 1599);
   const standardCost = Number(paySettings?.shipping_standard_cost ?? 99);
   const alwaysFree = flagOn(paySettings?.shipping_free_always, false);
   const minOrderAmt = Number(paySettings?.min_order_amount ?? 0);

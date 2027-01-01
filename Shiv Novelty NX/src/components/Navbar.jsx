@@ -114,7 +114,7 @@ export default function Navbar() {
       <div style={{ background: '#0F2142', color: '#f1f5f9', fontSize: 11.5, fontWeight: 500 }}>
         <div className="wrap" style={{ minHeight: 34, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingTop: 4, paddingBottom: 4 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Truck size={13} color="#fcd34d" /> Free Shipping Above ₹499</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Truck size={13} color="#fcd34d" /> Free Shipping Above ₹1599</span>
             <span className="hide-mobile" style={{ opacity: 0.35 }}>|</span>
             <span className="hide-mobile" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><RotateCcw size={13} color="#93c5fd" /> Easy Returns &amp; Exchange</span>
             <span className="hide-mobile" style={{ opacity: 0.35 }}>|</span>

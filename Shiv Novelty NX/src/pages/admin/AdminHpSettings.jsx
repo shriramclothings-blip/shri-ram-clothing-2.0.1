@@ -10,7 +10,7 @@ const FIELDS = [
   { key: 'hero_subheading',   label: 'Hero Subheading',     placeholder: 'e.g. Premium fashion for the modern Indian man', type: 'text' },
   { key: 'hero_cta_text',     label: 'Hero CTA Button',     placeholder: 'e.g. Shop Now',                     type: 'text' },
   { key: 'hero_cta_link',     label: 'Hero CTA Link',       placeholder: 'e.g. /shop',                        type: 'text' },
-  { key: 'announcement_text', label: 'Announcement Bar',    placeholder: 'e.g. Free Shipping on orders above 999', type: 'text' },
+  { key: 'announcement_text', label: 'Announcement Bar',    placeholder: 'e.g. Free Shipping on orders above ₹1599', type: 'text' },
   { key: 'seo_title',         label: 'SEO Page Title',      placeholder: 'e.g. Shiv Novelty NX — Premium Fashion for Men & Women', type: 'text' },
   { key: 'seo_description',   label: 'SEO Meta Description',placeholder: 'e.g. Shop premium men\'s & women\'s clothing...', type: 'textarea' },
   { key: 'seo_keywords',      label: 'SEO Keywords',        placeholder: 'e.g. Shiv Novelty NX, kurtis, shirts, jeans', type: 'text' },

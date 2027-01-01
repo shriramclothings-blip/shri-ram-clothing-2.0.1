@@ -469,7 +469,7 @@ export default function Home() {
         <div className="wrap">
           <div className="snnx-trust-grid">
             {[
-              { Icon: Truck, title: 'Free Shipping', desc: 'On all orders above ₹499' },
+              { Icon: Truck, title: 'Free Shipping', desc: 'On all orders above ₹1599' },
               { Icon: RotateCcw, title: 'Easy 7-Day Returns', desc: 'Hassle-free replacements' },
               { Icon: ShieldCheck, title: '100% Secure Payments', desc: 'UPI, Cards, NetBanking & COD' },
               { Icon: Headphones, title: 'Dedicated Support', desc: '+91 79846 26447', href: 'tel:+917984626447' },

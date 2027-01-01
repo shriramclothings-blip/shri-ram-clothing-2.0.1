@@ -30,8 +30,8 @@ export function ShippingPolicy() {
 
       <Section num="4" title="Shipping Charges">
         <List items={[
-          'Orders above 999: FREE standard shipping',
-          'Orders below 999: Flat shipping fee of 99',
+          'Orders above 1599: FREE standard shipping',
+          'Orders below 1599: Flat shipping fee of 99',
           'Express delivery (where available): Additional charges apply as displayed at checkout',
           'Cash on Delivery orders: Additional COD handling fee may apply',
         ]} />

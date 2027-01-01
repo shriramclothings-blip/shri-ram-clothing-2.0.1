@@ -41,7 +41,7 @@ router.get('/config', async (req, res) => {
       chatbot_config: b.chatbot_config || {},
       seo_config: b.seo_config || {},
       settings: {
-        freeShippingThreshold: b.branding?.freeShippingThreshold ?? 499,
+        freeShippingThreshold: b.branding?.freeShippingThreshold ?? 1599,
         announcementText: b.branding?.announcementText || '',
       },
     });

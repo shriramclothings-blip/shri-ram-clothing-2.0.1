@@ -24,7 +24,7 @@ const defaultSettings = {
   payment_youpi_enabled: 'true',
   payment_cod_enabled: 'false',
   payment_razorpay_enabled: 'false',
-  shipping_free_threshold: '499',
+  shipping_free_threshold: '1599',
   shipping_standard_cost: '99',
   shipping_free_always: 'false',
   cod_extra_charge: '0',

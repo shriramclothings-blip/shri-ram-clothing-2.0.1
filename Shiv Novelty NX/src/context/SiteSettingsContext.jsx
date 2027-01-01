@@ -8,7 +8,7 @@ const DEFAULTS = {
   hero_subheading: 'Discover trending beauty & personal care, imitation jewellery, hair accessories, daily essentials, gadgets & more at the best prices.',
   hero_cta_text: 'Shop Now',
   hero_cta_link: '/shop',
-  announcement_text: 'Free Shipping on Orders Above ₹499 &nbsp;|&nbsp; Easy Returns &amp; Exchange &nbsp;|&nbsp; Trusted by 50K+ Happy Customers',
+  announcement_text: 'Free Shipping on Orders Above ₹1599 &nbsp;|&nbsp; Easy Returns &amp; Exchange &nbsp;|&nbsp; Trusted by 50K+ Happy Customers',
   seo_title: 'SHIV NOVELTY NX — Shop Smart. Live Better. | Beauty, Jewellery, Hair Accessories & Essentials',
   seo_description: 'Shiv Novelty NX is your modern multi-category retail store for Beauty & Personal Care, Jewellery & Imitation Jewellery, Hair Accessories, Daily Essentials, Electronics & Gadgets, and General Purpose Tools.',
   seo_keywords: 'Shiv Novelty NX, beauty products India, hair clips, imitation jewellery, scrunchies, daily essentials, gadgets, online shopping India',

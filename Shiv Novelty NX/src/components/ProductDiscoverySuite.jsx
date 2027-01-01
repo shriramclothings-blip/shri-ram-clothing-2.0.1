@@ -356,7 +356,7 @@ function ComboDealBuilder({ currentProduct, currentVariant, companionItems, comb
             {adding ? 'Adding...' : `Add ${selected.length} Selected to Cart`}
           </button>
           <p style={{ margin: '10px 0 0', fontSize: 11.5, color: '#64748b', textAlign: 'center' }}>
-            Free shipping on orders above ₹499 · Direct UPI Checkout
+            Free shipping on orders above ₹1599 · Direct UPI Checkout
           </p>
         </div>
       </div>

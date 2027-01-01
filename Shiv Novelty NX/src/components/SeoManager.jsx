@@ -17,7 +17,7 @@ const SEO_CONFIG = {
     title:       'Shop Shiv Novelty NX - Premium Fashion for Men & Women India',
     description: 'Shop premium Indian & western fashion at Shiv Novelty NX. Kurtis, Kurta Sets, Anarkali, Salwar Suits, Shirts, T-Shirts, Jeans & more for men & women.',
   },
-  '/cart':             { title: 'Your Bag - Shiv Novelty NX',                             description: 'Review your Shiv Novelty NX selections. Secure checkout with UPI, Card or COD. Free shipping on orders above ₹999.' },
+  '/cart':             { title: 'Your Bag - Shiv Novelty NX',                             description: 'Review your Shiv Novelty NX selections. Secure checkout with UPI. Free shipping on orders above ₹1599.' },
   '/checkout':         { title: 'Secure Checkout - Shiv Novelty NX',                      description: 'Complete your Shiv Novelty NX order. Secure payment via UPI, Card or COD. Fast delivery across India.' },
   '/login':            { title: 'Sign In - Shiv Novelty NX | Your Fashion Account',       description: 'Sign in to your Shiv Novelty NX account. Track orders, manage wishlist and access exclusive new drops.' },
   '/register':         { title: 'Create Account - Shiv Novelty NX | Join Us',             description: 'Create your Shiv Novelty NX account for early access to new drops, festive offers and personalised fashion.' },
@@ -34,7 +34,7 @@ const SEO_CONFIG = {
   '/my-billing/help':  { title: 'Billing & Invoice Help - Shiv Novelty NX',               description: 'Get help with Shiv Novelty NX digital bills, GST invoices and payment receipts.' },
   '/privacy':          { title: 'Privacy Policy - Shiv Novelty NX',                       description: 'How Shiv Novelty NX collects, uses and protects your personal data. Transparent and customer-first.' },
   '/terms':            { title: 'Terms & Conditions - Shiv Novelty NX',                   description: "Shiv Novelty NX' terms of service — shopping, account usage, policies and platform rules." },
-  '/shipping':         { title: 'Shipping Policy - Shiv Novelty NX | Delivery Across India', description: 'Shiv Novelty NX ships across India. Free shipping on orders above ₹999. Read shipping timelines and charges.' },
+  '/shipping':         { title: 'Shipping Policy - Shiv Novelty NX | Delivery Across India', description: 'Shiv Novelty NX ships across India. Free shipping on orders above ₹1599. Read shipping timelines and charges.' },
   '/refund':           { title: 'Refund Policy - Shiv Novelty NX',                        description: 'Shiv Novelty NX refund process — eligibility, timelines and how support handles verified cases.' },
   '/return-policy':    { title: 'Return & Exchange Policy - Shiv Novelty NX',             description: 'Read Shiv Novelty NX return & exchange policy terms and eligibility guidelines.' },
   '/cancellation':     { title: 'Cancellation Policy - Shiv Novelty NX',                  description: 'Cancel your Shiv Novelty NX order — when you can cancel, how to do it and what happens next.' },
@@ -389,9 +389,9 @@ export default function SeoManager() {
         let description;
         if (p.description && p.description.trim().length > 30) {
           const trimmed = p.description.trim().replace(/\s+/g, ' ').slice(0, 110);
-          description = `${trimmed}... Shop at ${BRAND}.${priceStr} Free shipping above ₹999.`;
+          description = `${trimmed}... Shop at ${BRAND}.${priceStr} Free shipping above ₹1599.`;
         } else {
-          description = `Buy ${name} at ${BRAND} - premium ${genderLabel.toLowerCase()}fashion.${cat ? ` ${cat}.` : ''}${priceStr} Free shipping above ₹999.`;
+          description = `Buy ${name} at ${BRAND} - premium ${genderLabel.toLowerCase()}fashion.${cat ? ` ${cat}.` : ''}${priceStr} Free shipping above ₹1599.`;
         }
         if (description.length > 155) description = description.slice(0, 152) + '...';
 
@@ -497,27 +497,27 @@ export default function SeoManager() {
       } else if (gender === 'women' && category) {
         const lbl = category.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
         title       = `${lbl} for Women - ${BRAND} | Buy Online India`;
-        description = `Buy ${lbl} for women online at ${BRAND}. Premium Indian & western wear. Free shipping on orders above ₹999.`;
+        description = `Buy ${lbl} for women online at ${BRAND}. Premium Indian & western wear. Free shipping on orders above ₹1599.`;
       } else if (gender === 'women') {
         title       = `Women's Fashion Online - ${BRAND} | Kurtis, Suits, Western Wear`;
         description = `Shop women's fashion at ${BRAND}. Kurtis, Kurta Sets, Anarkali Suits, Salwar Suits, Dresses & Tops.`;
       } else if (gender === 'men' && category) {
         const lbl = category.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
         title       = `${lbl} for Men - ${BRAND} | Buy Online India`;
-        description = `Buy premium ${lbl} for men at ${BRAND}. Free shipping on orders above ₹999.`;
+        description = `Buy premium ${lbl} for men at ${BRAND}. Free shipping on orders above ₹1599.`;
       } else if (gender === 'men') {
         title       = `Men's Fashion Online - ${BRAND} | Shirts, Polos, Jeans, Kurtas & Blazers`;
         description = `Shop men's fashion at ${BRAND}. Casual & Formal Shirts, Polos, Jeans, Chinos, Jackets & Kurta Sets.`;
       } else if (segMatch) {
         title       = `${segMatch.label} Collection - ${BRAND}`;
-        description = segMatch.description || `Explore ${segMatch.label} fashion at ${BRAND}. Free shipping above ₹999.`;
+        description = segMatch.description || `Explore ${segMatch.label} fashion at ${BRAND}. Free shipping above ₹1599.`;
       } else if (category) {
         const lbl = category.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
         title       = `${lbl} - ${BRAND} | Premium Fashion India`;
-        description = `Shop ${lbl} at ${BRAND} — premium fashion. Free shipping above ₹999.`;
+        description = `Shop ${lbl} at ${BRAND} — premium fashion. Free shipping above ₹1599.`;
       } else {
         title       = `Shop ${BRAND} - Premium Fashion Online India`;
-        description = `Shop premium fashion at ${BRAND}. Discover signature collections. Free shipping above ₹999.`;
+        description = `Shop premium fashion at ${BRAND}. Discover signature collections. Free shipping above ₹1599.`;
       }
       if (description.length > 155) description = description.slice(0, 152) + '...';
       const pageUrl = `${SITE_URL}/shop${search}`;

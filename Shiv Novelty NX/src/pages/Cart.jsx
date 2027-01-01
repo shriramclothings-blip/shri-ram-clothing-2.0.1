@@ -75,7 +75,7 @@ export default function Cart() {
   const couponDiscount = couponBlocked ? 0 : (coupon?.discount || 0);
   const discount = employeeDiscountAmt > 0 ? (employeeDiscountAmt + couponDiscount) : (couponDiscount + comboDiscount);
   const total = Math.max(0, subtotal - discount);
-  const shipping = total >= 999 ? 0 : 99;
+  const shipping = total >= 1599 ? 0 : 99;
   const finalTotal = total + shipping;
 
   if (loading) return (
@@ -217,7 +217,7 @@ export default function Cart() {
                   <span>Shipping</span>
                   <span style={{ fontWeight: 600, color: shipping === 0 ? '#16a34a' : '#111827' }}>{shipping === 0 ? 'FREE' : `₹${shipping}`}</span>
                 </div>
-                {shipping > 0 && <p style={{ fontSize: 11, color: '#c9a96e', background: '#fff7ed', padding: '6px 10px', borderRadius: 8 }}>Add {999 - total} more for free shipping</p>}
+                {shipping > 0 && <p style={{ fontSize: 11, color: '#c9a96e', background: '#fff7ed', padding: '6px 10px', borderRadius: 8 }}>Add ₹{1599 - total} more for free shipping</p>}
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 15, color: '#111827', borderTop: '1px solid #f3f4f6', paddingTop: 12, marginTop: 4 }}>
                   <span>Total</span><span>₹{finalTotal}</span>
                 </div>

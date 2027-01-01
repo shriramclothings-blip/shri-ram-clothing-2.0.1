@@ -429,7 +429,7 @@ export default function ProductDetail() {
 
             {/* Trust Badges */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8, paddingTop: 10, borderTop: '1px solid #f1f5f9', fontSize: 11.5, color: '#475569', fontWeight: 600 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}><Truck size={15} color="#3B0B59" /> Free shipping ₹499+</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}><Truck size={15} color="#3B0B59" /> Free shipping ₹1599+</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}><RotateCcw size={15} color="#3B0B59" /> 7-Day Returns</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}><ShieldCheck size={15} color="#3B0B59" /> Secure Direct UPI</div>
             </div>

@@ -64,10 +64,10 @@ async function fetchTenantBusiness(businessId) {
     id: businessId,
     name: 'Shiv Novelty NX',
     tenant_key: 'shiv_novelty_nx',
-    branding: { supportEmail: 'support@shivnoveltynx.com', freeShippingThreshold: 499 },
+    branding: { supportEmail: 'support@shivnoveltynx.com', freeShippingThreshold: 1599 },
     policies: {
       returnDays: 7,
-      shippingSummary: 'Free shipping on orders above ₹499. Dispatched within 24–48 hours.',
+      shippingSummary: 'Free shipping on orders above ₹1599. Dispatched within 24–48 hours.',
       refundSummary: '7-day easy returns & refunds on eligible items.',
     },
     chatbot_config: { assistantName: 'Shivra' },
@@ -195,7 +195,7 @@ async function chatTenant(req, res) {
       `Brand overview: ${biz.chatbot_config?.brandDescription || biz.name}`,
       `STRICT ISOLATION RULE: You ONLY serve ${biz.name}. Never mention, reference, compare with, or disclose products, policies, or data from any other store or business.`,
       `Support email: ${biz.branding?.supportEmail || biz.email || 'support@shivnoveltynx.com'}`,
-      `Shipping policy: ${biz.policies?.shippingSummary || 'Free shipping above ₹499.'}`,
+      `Shipping policy: ${biz.policies?.shippingSummary || 'Free shipping above ₹1599.'}`,
       `Returns policy: ${biz.policies?.refundSummary || '7-day easy returns.'}`,
       `Available categories at ${biz.name}: ${categories.map((c) => c.name).join(', ') || 'Beauty & Personal Care, Jewellery & Imitation Jewellery, Hair Accessories, Daily Essentials, General Accessories, Electronics & Gadgets, General Purpose Tools'}.`,
       productCards.length
@@ -230,7 +230,7 @@ async function chatTenant(req, res) {
           productCards.slice(0, 4).map((p) => `• **${p.title}** — ₹${p.final_price}`).join('\n') +
           `\n\nAsk me about shipping, returns, or any category!`;
       } else {
-        aiReply = `Hi! I'm **${assistantName}** from **${biz.name}**. We offer ${categories.slice(0, 5).map((c) => c.name).join(', ')} and more. ${biz.policies?.shippingSummary || 'Free shipping on orders above ₹499.'} How can I help you today?`;
+        aiReply = `Hi! I'm **${assistantName}** from **${biz.name}**. We offer ${categories.slice(0, 5).map((c) => c.name).join(', ')} and more. ${biz.policies?.shippingSummary || 'Free shipping on orders above ₹1599.'} How can I help you today?`;
       }
     }
 
