@@ -131,7 +131,7 @@ export default function ProductCard({ product }) {
         >
           <ShoppingBag size={13} color="#c9a96e" />
           <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#faf9f6' }}>
-            Select Size
+            View Details
           </span>
         </div>
       </div>

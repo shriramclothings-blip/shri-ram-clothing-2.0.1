@@ -9,8 +9,9 @@ import api from '../utils/api';
 import toast from 'react-hot-toast';
 import ReviewSection from '../components/ReviewSection';
 import ShareProductButton from '../components/ShareProductButton';
-import RecommendationSections from '../components/RecommendationSections';
+import ProductDiscoverySuite from '../components/ProductDiscoverySuite';
 import { trackFashionEvent } from '../utils/sessionTracking';
+import { recordProductView } from '../utils/recentlyViewed';
 import { getSelectorLabel, ATTRIBUTE_LIBRARY } from '../config/sizeMatrix';
 
 function RetailSizeGuideModal({ guide, categoryName, onClose }) {
@@ -97,7 +98,10 @@ export default function ProductDetail() {
         const firstInStock = vars.find((v) => v.is_available !== false && Number(v.stock) > 0);
         setSelectedVariant(firstInStock || vars[0] || null);
         if (prod?.title) document.title = `${prod.title} | Shiv Novelty NX`;
-        if (prod?.id) trackFashionEvent({ event_type: 'product_view', product_id: Number(prod.id) });
+        if (prod?.id) {
+          recordProductView(prod);
+          trackFashionEvent({ event_type: 'product_view', product_id: Number(prod.id) });
+        }
       })
       .catch(() => navigate('/shop'))
       .finally(() => setLoading(false));
@@ -232,7 +236,7 @@ export default function ProductDetail() {
   ).filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '');
 
   return (
-    <main style={{ background: '#F8FAFC', minHeight: '80vh', padding: '20px 0 56px' }}>
+    <main style={{ background: '#F8FAFC', minHeight: '80vh', padding: '20px 0 56px', overflowX: 'hidden' }}>
       <div className="wrap">
         {/* Breadcrumb */}
         <nav style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#64748b', marginBottom: 18, flexWrap: 'wrap' }}>
@@ -424,7 +428,7 @@ export default function ProductDetail() {
             </div>
 
             {/* Trust Badges */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, paddingTop: 10, borderTop: '1px solid #f1f5f9', fontSize: 11.5, color: '#475569', fontWeight: 600 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8, paddingTop: 10, borderTop: '1px solid #f1f5f9', fontSize: 11.5, color: '#475569', fontWeight: 600 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}><Truck size={15} color="#3B0B59" /> Free shipping ₹499+</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}><RotateCcw size={15} color="#3B0B59" /> 7-Day Returns</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}><ShieldCheck size={15} color="#3B0B59" /> Secure Direct UPI</div>
@@ -455,13 +459,15 @@ export default function ProductDetail() {
           </div>
         </div>
 
-        {/* Reviews & Recommendations */}
+        {/* Reviews & Multi-Layout Discovery Suite */}
         <div style={{ marginTop: 28 }}>
           <ReviewSection productId={product.id} reviews={product.reviews || []} onReviewAdded={loadProduct} />
         </div>
-        <div style={{ marginTop: 28 }}>
-          <RecommendationSections productId={product.id} />
-        </div>
+        <ProductDiscoverySuite
+          product={product}
+          selectedVariant={selectedVariant}
+          onCartUpdated={fetchCart}
+        />
       </div>
 
       {showGuide && product.size_guide && (
