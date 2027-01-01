@@ -220,10 +220,22 @@ async function tryRecoverToPrimary() {
     const client = await pools[0].connect();
     await client.query('SELECT 1');
     client.release();
-    console.log(`✅ Primary DB1 is back — switching from DB${primaryIndex + 1} to DB1`);
+    const oldPrimary = primaryIndex;
+    markNodeHealthy(0);
+    // CRITICAL: Replicate any writes made on the active backup DB BACK into DB1
+    // (non-destructively, upsert-only) BEFORE flipping primary traffic back to DB1!
+    if (oldPrimary > 0) {
+      try {
+        console.log(`🔄 DB1 is back — running additive catch-up sync DB${oldPrimary + 1} -> DB1 before failback...`);
+        const { syncDatabases: runFullSync } = require('../sync-databases');
+        await runFullSync(oldPrimary, [0], { allowDeletes: false });
+      } catch (syncErr) {
+        console.warn(`⚠️  Pre-failback sync DB${oldPrimary + 1} -> DB1 warning:`, syncErr.message);
+      }
+    }
+    console.log(`✅ Primary DB1 is back — switching from DB${oldPrimary + 1} to DB1`);
     primaryIndex = 0;
     activeReadIndex = 0;
-    markNodeHealthy(0);
   } catch (err) {
     await pools[0].end().catch(() => {});
     pools[0] = makePool(0);

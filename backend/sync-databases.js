@@ -134,7 +134,7 @@ function encodeParamValue(val, dataType) {
   return val;
 }
 
-async function syncTable(sourcePool, targetPool, tableName) {
+async function syncTable(sourcePool, targetPool, tableName, { allowDeletes = false } = {}) {
   const srcClient = await sourcePool.connect();
   const dstClient = await targetPool.connect();
 
@@ -160,7 +160,8 @@ async function syncTable(sourcePool, targetPool, tableName) {
     const totalRows = countRes.rows[0]?.cnt || 0;
 
     if (totalRows === 0) {
-      if (pkCols.length) {
+      // NEVER wipe target rows during failover sync unless explicitly requested
+      if (allowDeletes && pkCols.length) {
         await dstClient.query(`DELETE FROM "${tableName}"`).catch(() => {});
       }
       return { synced: true, rowsCopied: 0 };
@@ -181,13 +182,18 @@ async function syncTable(sourcePool, targetPool, tableName) {
     let copiedRows = 0;
     let offset = 0;
 
-    // For append-only/no-PK tables, skip rewriting if exact same count unless empty
+    // For append-only/no-PK tables, skip rewriting if exact same count or unless allowDeletes is true
     if (!pkCols.length) {
       const dstCnt = await dstClient.query(`SELECT COUNT(*)::int AS cnt FROM "${tableName}"`);
       if (dstCnt.rows[0]?.cnt === totalRows) {
         return { synced: true, rowsCopied: 0 };
       }
-      await dstClient.query(`DELETE FROM "${tableName}"`).catch(() => {});
+      if (!allowDeletes && dstCnt.rows[0]?.cnt > 0) {
+        return { synced: false, skipped: true, reason: 'no_pk_non_destructive_skip' };
+      }
+      if (allowDeletes) {
+        await dstClient.query(`DELETE FROM "${tableName}"`).catch(() => {});
+      }
     }
 
     while (offset < totalRows) {
@@ -217,8 +223,10 @@ async function syncTable(sourcePool, targetPool, tableName) {
       offset += rowsRes.rows.length;
     }
 
-    // Remove deleted rows from target safely when single integer PK 'id' exists
-    if (pkCols.length === 1 && pkCols[0] === 'id') {
+    // Remove deleted rows ONLY when allowDeletes is explicitly opted in.
+    // Default failover sync is strictly additive/upsert-only so writes made on a backup
+    // DB during a primary outage (e.g. Shiv Novelty NX products/orders) are NEVER wiped!
+    if (allowDeletes && pkCols.length === 1 && pkCols[0] === 'id') {
       const srcIds = await srcClient.query(`SELECT id FROM "${tableName}"`);
       const idArr = srcIds.rows.map((r) => r.id);
       if (idArr.length) {
@@ -248,7 +256,8 @@ async function syncTable(sourcePool, targetPool, tableName) {
   }
 }
 
-async function syncDatabases(sourceIndex = 0, targetIndices = null) {
+async function syncDatabases(sourceIndex = 0, targetIndices = null, options = {}) {
+  const { allowDeletes = false } = options;
   const urls = getDatabaseUrls();
   const resolvedTargets = Array.isArray(targetIndices) && targetIndices.length > 0
     ? targetIndices
@@ -292,7 +301,7 @@ async function syncDatabases(sourceIndex = 0, targetIndices = null) {
         const deferred = [];
 
         for (const tableName of orderedTables) {
-          const r = await syncTable(sourcePool, targetPool, tableName);
+          const r = await syncTable(sourcePool, targetPool, tableName, { allowDeletes });
           if (r.synced) {
             results.success++;
             results.totalRows += r.rowsCopied || 0;
