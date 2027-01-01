@@ -532,6 +532,8 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
         <option value="2">Source: DB3</option>
         <option value="3">Source: DB4</option>
         <option value="4">Source: DB5</option>
+        <option value="5">Source: DB6</option>
+        <option value="6">Source: DB7</option>
       </select>
       <button class="btn green" onclick="triggerManualSync()">🔄 Sync Selected → All</button>
       <button class="btn" onclick="loadDbCompare()">⚖️ Compare Data</button>
@@ -596,6 +598,26 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
         Last Sync: <span id="db5-sync">—</span>
       </div>
     </div>
+    <div class="dbnode">
+      <div class="dnn">DB6 (Backup)</div>
+      <div class="dns standby">STANDBY</div>
+      <div class="dnl">
+        Users: <span id="db6-users">—</span><br>
+        Orders: <span id="db6-orders">—</span><br>
+        Products: <span id="db6-products">—</span><br>
+        Last Sync: <span id="db6-sync">—</span>
+      </div>
+    </div>
+    <div class="dbnode">
+      <div class="dnn">DB7 (Backup)</div>
+      <div class="dns standby">STANDBY</div>
+      <div class="dnl">
+        Users: <span id="db7-users">—</span><br>
+        Orders: <span id="db7-orders">—</span><br>
+        Products: <span id="db7-products">—</span><br>
+        Last Sync: <span id="db7-sync">—</span>
+      </div>
+    </div>
   </div>
   <div class="card" style="margin-bottom:14px">
     <div class="ch"><span class="ct">Connection Info</span><button class="btn" onclick="loadDB()">↻ Ping Active</button></div>
@@ -613,6 +635,8 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
         <option value="3">DB3 — Tertiary</option>
         <option value="4">DB4 — Quaternary</option>
         <option value="5">DB5 — Quinary</option>
+        <option value="6">DB6 — Senary</option>
+        <option value="7">DB7 — Septenary</option>
       </select>
       <button class="btn gold lg" style="width:100%" onclick="openSwitchModal()">⚡ Switch Now</button>
     </div>
@@ -642,6 +666,8 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
           <option value="3">DB3 — Tertiary</option>
           <option value="4">DB4 — Quaternary</option>
           <option value="5">DB5 — Quinary</option>
+          <option value="6">DB6 — Senary</option>
+          <option value="7">DB7 — Septenary</option>
         </select>
       </div>
       <div style="font-size:20px;color:var(--cyan);padding-bottom:10px">→</div>
@@ -653,6 +679,8 @@ body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(
           <option value="3">DB3 — Tertiary</option>
           <option value="4">DB4 — Quaternary</option>
           <option value="5">DB5 — Quinary</option>
+          <option value="6">DB6 — Senary</option>
+          <option value="7">DB7 — Septenary</option>
         </select>
       </div>
       <button class="btn gold lg" onclick="openCopyModal()" style="flex-shrink:0;margin-bottom:1px">📋 Start Copy</button>
@@ -1303,7 +1331,7 @@ function appendActivity(ev){const log=qs('act-log');if(!log)return;const e=log.q
 <div class="ats">${fmtTime(ev.ts)}</div></div>`;log.insertBefore(row,log.firstChild);actCnt++;qs('act-cnt').textContent=fmt(actCnt)+' events';while(log.children.length>100)log.removeChild(log.lastChild);if(ev.type==='db_switch'||ev.type==='db_copy'||ev.type==='shutdown'){const cl=qs('ctrl-log');if(cl){const ce=cl.querySelector('.empty');if(ce)ce.remove();cl.insertBefore(row.cloneNode(true),cl.firstChild)}}}
 function appendError(ev){const log=qs('err-log');if(!log)return;const e=log.querySelector('.empty');if(e)e.remove();const row=document.createElement('div');row.className='ee';row.innerHTML=`<div class="et"><span class="es">${ev.status}</span><span class="em">${ev.method}</span><span class="ep">${ev.path}</span><span class="ei">${ev.ms!=null?ev.ms+'ms':''}</span></div><span class="ei">${fmtTime(ev.ts)} · IP: ${ev.ip||'—'}</span>`;log.insertBefore(row,log.firstChild);errCnt++;qs('err-badge').textContent=errCnt+' errors';qs('err-badge').style.color=errCnt>0?'var(--red)':'var(--dim)';while(log.children.length>60)log.removeChild(log.lastChild)}
 function connectSocket(){socket=io('/monitor',{transports:['websocket','polling']});socket.on('connect',()=>setLive(true));socket.on('disconnect',()=>setLive(false));socket.on('snapshot',applySnapshot);socket.on('heartbeat',applyHeartbeat);socket.on('req',appendLog);socket.on('err',appendError);socket.on('activity',appendActivity);socket.on('db_switched',d=>toast(`DB switched to DB${d.to}`,'ok'));socket.on('server_shutdown',()=>{toast('Server shutting down','err');setTimeout(()=>location.reload(),4000)})}
-async function loadDB(){try{const r=await fetch('/api/monitor/db');const d=await r.json();const ng=qs('db-nodes-grid');if(ng&&d.nodes){ng.innerHTML=d.nodes.map(n=>`<div class="dbnode ${n.active?'active-node':''} ${n.status==='error'?'error-node':''}"><div class="dnn">${n.active?'<span class="dna">ACTIVE</span>':''}DB${n.node}</div><div class="dns ${n.status}">${n.status.toUpperCase()}${n.latencyMs!=null?' · '+n.latencyMs+'ms':''}</div></div>`).join('')}const meta=qs('db-meta');if(meta){meta.innerHTML=`Active: <span>DB${d.activeNode}</span> | Latency: <span>${d.latencyMs!=null?d.latencyMs+'ms':'—'}</span> | Server Time: <span>${d.serverTime?new Date(d.serverTime).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—'}</span> | PG: <span>${d.pgVersion||'—'}</span>`}if(d.latencyMs!=null){const dot=qs('bd-db'),lat=qs('bd-db-l');if(dot)dot.className='bd ok';if(lat)lat.textContent=d.latencyMs+'ms'}}catch(e){const dot=qs('bd-db');if(dot)dot.className='bd error';toast(e.message,'err')}}
+async function loadDB(){try{const r=await fetch('/api/monitor/db');const d=await r.json();const labels=['Primary','Secondary','Tertiary','Quaternary','Quinary','Senary','Septenary','Octonary'];const ng=qs('db-nodes-grid');if(ng&&d.nodes){ng.innerHTML=d.nodes.map(n=>`<div class="dbnode ${n.active?'active-node':''} ${n.status==='error'||n.status==='quota'?'error-node':''}"><div class="dnn">${n.active?'<span class="dna">ACTIVE</span>':''}DB${n.node} <span style="font-size:10px;color:var(--dim)">(${labels[n.node-1]||'Backup'})</span></div><div class="dns ${n.status}">${n.status.toUpperCase()}${n.latencyMs!=null?' · '+n.latencyMs+'ms':''}</div>${n.error?`<div style="font-size:10px;color:#ff6b6b;margin-top:4px;word-break:break-word">${n.error.slice(0,80)}</div>`:''}</div>`).join('');const syncSel=qs('sync-source-sel'),swSel=qs('sw-target'),cfSel=qs('copy-from'),ctSel=qs('copy-to');if(syncSel&&d.nodes.length){const cur=syncSel.value;syncSel.innerHTML=d.nodes.map(n=>`<option value="${n.node-1}">Source: DB${n.node}</option>`).join('');if(cur)syncSel.value=cur}if(swSel&&d.nodes.length){const cur=swSel.value;swSel.innerHTML=d.nodes.map(n=>`<option value="${n.node}">DB${n.node} — ${labels[n.node-1]||'Backup'}</option>`).join('');if(cur)swSel.value=cur}if(cfSel&&d.nodes.length){const cur=cfSel.value;cfSel.innerHTML=d.nodes.map(n=>`<option value="${n.node}">DB${n.node} — ${labels[n.node-1]||'Backup'}</option>`).join('');if(cur)cfSel.value=cur}if(ctSel&&d.nodes.length){const cur=ctSel.value;ctSel.innerHTML=d.nodes.map(n=>`<option value="${n.node}">DB${n.node} — ${labels[n.node-1]||'Backup'}</option>`).join('');if(cur)ctSel.value=cur}}const meta=qs('db-meta');if(meta){meta.innerHTML=`Active: <span>DB${d.activeNode}</span> | Total Configured: <span>${d.totalNodes||d.nodes?.length||0} DBs</span> | Latency: <span>${d.latencyMs!=null?d.latencyMs+'ms':'—'}</span> | Server Time: <span>${d.serverTime?new Date(d.serverTime).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—'}</span> | PG: <span>${d.pgVersion||'—'}</span>`}if(d.latencyMs!=null){const dot=qs('bd-db'),lat=qs('bd-db-l');if(dot)dot.className='bd ok';if(lat)lat.textContent=d.latencyMs+'ms'}}catch(e){const dot=qs('bd-db');if(dot)dot.className='bd error';toast(e.message,'err')}}
 async function loadServices(){try{const r=await fetch('/api/monitor/services');const d=await r.json();const svcMap={'Cloudinary CDN':['bd-cloud','bd-cloud-l'],'Resend Email':['bd-email','bd-email-l'],'Web Push (VAPID)':['bd-push','bd-push-l'],'Delhivery Shipping':['bd-ship','bd-ship-l'],'Paytm Payments':['bd-pay','bd-pay-l'],'Redis Cache':['bd-redis','bd-redis-l'],'Groq AI (ADITI)':['bd-ai','bd-ai-l']};d.services?.forEach(svc=>{const ids=svcMap[svc.name];if(ids){const [dot,lat]=[qs(ids[0]),qs(ids[1])],cls=svc.status==='ok'||svc.status==='configured'?'ok':svc.status==='error'?'error':'warn';if(dot)dot.className='bd '+cls;if(lat)lat.textContent=svc.latencyMs!=null?svc.latencyMs+'ms':svc.status}});const grid=qs('svc-grid');if(grid&&d.services?.length){grid.innerHTML=d.services.map(s=>`<div class="sc"><span class="scd ${s.status}"></span><span class="scn">${s.name}${s.detail?`<br><small style="color:var(--muted);font-size:9px">${s.detail}</small>`:''}</span><span class="scs ${s.status}">${s.status.toUpperCase()}${s.latencyMs!=null?' '+s.latencyMs+'ms':''}</span></div>`).join('')}}catch(e){toast(e.message,'err')}}
 async function loadStats(){try{const r=await fetch('/api/monitor/stats');const d=await r.json();if(d.orders){qs('s-ord-today').textContent=fmt(d.orders.today);qs('s-rev-today').textContent=fmtINR(d.orders.todayRevenue);qs('s-ord-pend').textContent=fmt(d.orders.pending)+' pending'}if(d.users){qs('s-users').textContent=fmt(d.users.total);qs('s-users-today').textContent=fmt(d.users.newToday)}if(d.products){qs('s-prods').textContent=fmt(d.products.active);qs('s-prods-pend').textContent=fmt(d.products.pending)}if(d.sellers)qs('s-sellers').textContent=fmt(d.sellers.active);if(d.queries)qs('s-queries').textContent=fmt(d.queries.pending);if(qs('s-shipments'))qs('s-shipments').textContent=fmt(d.shipments?.total);if(qs('s-ship-active'))qs('s-ship-active').textContent=fmt(d.shipments?.active);if(qs('s-returns'))qs('s-returns').textContent=fmt(d.returns?.pending);if(qs('s-inventory'))qs('s-inventory').textContent=fmt(d.inventory?.total);if(qs('s-low-stock'))qs('s-low-stock').textContent=fmt(d.inventory?.lowStock);if(qs('s-employees'))qs('s-employees').textContent=fmt(d.employees?.total);if(qs('s-pos-bills'))qs('s-pos-bills').textContent=fmt(d.pos?.bills);if(qs('s-pos-rev'))qs('s-pos-rev').textContent=fmtINR(d.pos?.todayRevenue);if(qs('s-active-db'))qs('s-active-db').textContent='DB'+(d.db?.activeNode||'1');if(qs('s-notif-unread'))qs('s-notif-unread').textContent=fmt(d.notifications?.unread);if(qs('s-newsletter'))qs('s-newsletter').textContent=fmt(d.newsletter?.subscribers);if(d.server)applyHeartbeat(d.server);if(d.orders?.recent?.length){const tb=qs('orders-tb');tb.innerHTML=d.orders.recent.map(o=>`<tr><td style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--cyan)">${o.order_id}</td><td>${o.full_name}</td><td style="font-family:'JetBrains Mono',monospace">${fmtINR(o.total)}</td><td><span class="badge ${o.status}">${o.status}</span></td><td><span class="badge ${o.payment_status}">${o.payment_status}</span></td><td style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--dim)">${fmtRel(o.created_at)}</td></tr>`).join('')}else{qs('orders-tb').innerHTML='<tr><td colspan="6" class="empty">No orders yet</td></tr>'}const dbS=d.db?.status==='connected'?'ok':'error';const dbD=qs('bd-db');if(dbD)dbD.className='bd '+dbS}catch(e){toast(e.message,'err')}}
 function hardRefresh(){loadStats();loadDB();loadServices();loadHealth();loadAppHealth();loadPoolStats();updateSecretBadge()}

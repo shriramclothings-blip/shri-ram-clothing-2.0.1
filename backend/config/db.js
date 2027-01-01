@@ -50,7 +50,7 @@ try {
   if (RAW_URLS.length === 0) {
     console.warn('⚠️  WARNING: No DATABASE_URL_1/2/3/4/5 environment variables found');
     console.warn('⚠️  Server will start but database operations will fail');
-    console.warn('⚠️  Set DATABASE_URL_1..DATABASE_URL_5 to enable database');
+    console.warn('⚠️  Set DATABASE_URL_1..DATABASE_URL_7 (or more) to enable database');
   } else {
     pools = RAW_URLS.map((_, i) => makePool(i));
     dbHealthStatus = RAW_URLS.map(() => ({

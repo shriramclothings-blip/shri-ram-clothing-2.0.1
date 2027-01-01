@@ -230,24 +230,36 @@ router.get('/stats', async (req, res) => {
 //  GET /api/monitor/db
 //  Live database failover status
 // ────────────────────────────────────────────────────────────────────────────
-router.get('/db', async (req, res) => {
-  const dbModule = require('../config/db');
-  const activeIndex = dbModule.activeIndex ?? 0;
+const { getConfiguredDatabaseEntries } = require('../config/dbUrls');
 
-  // Ping each configured DB node
-  const RAW = RAW_URLS;
+router.get('/db', async (req, res) => {
+  const dbStatus = typeof pool.getStatus === 'function' ? pool.getStatus() : null;
+  const activeIndex = dbStatus?.primaryIndex ?? 0;
+
+  // Ping active DB and return real health for every configured DB node (DB1..DB7+)
+  const entries = getConfiguredDatabaseEntries();
 
   const checks = await Promise.all(
-    RAW.map(async (_, i) => {
+    entries.map(async (entry, i) => {
       const start = Date.now();
+      const health = dbStatus?.health?.[i];
       try {
         if (i === activeIndex) {
           await pool.query('SELECT 1');
-          return { node: i + 1, status: 'ok', latencyMs: Date.now() - start, active: true };
+          return { node: i + 1, label: entry.label, envKey: entry.key, status: 'ok', latencyMs: Date.now() - start, active: true, quotaExceeded: false };
         }
-        return { node: i + 1, status: 'standby', latencyMs: null, active: false };
+        return {
+          node: i + 1,
+          label: entry.label,
+          envKey: entry.key,
+          status: health?.quotaExceeded ? 'quota' : (health?.healthy === false ? 'error' : 'standby'),
+          error: health?.lastError || null,
+          quotaExceeded: Boolean(health?.quotaExceeded),
+          latencyMs: null,
+          active: false,
+        };
       } catch (e) {
-        return { node: i + 1, status: 'error', error: e.message, latencyMs: Date.now() - start, active: false };
+        return { node: i + 1, label: entry.label, envKey: entry.key, status: 'error', error: e.message, latencyMs: Date.now() - start, active: false };
       }
     })
   );
@@ -260,6 +272,7 @@ router.get('/db', async (req, res) => {
   res.json({
     ts:          new Date().toISOString(),
     activeNode:  activeIndex + 1,
+    totalNodes:  entries.length,
     latencyMs:   queryMs,
     serverTime:  testQuery?.[0]?.server_time || null,
     pgVersion:   testQuery?.[0]?.pg_version?.split(' ').slice(0, 2).join(' ') || null,
@@ -625,11 +638,8 @@ router.get('/system/health', async (req, res) => {
   // Check which env vars are configured (boolean only — no values)
   const aditiService = require('../services/aditiService');
   const envChecks = {
-    DATABASE_URL_1:      !!process.env.DATABASE_URL_1,
-    DATABASE_URL_2:      !!process.env.DATABASE_URL_2,
-    DATABASE_URL_3:      !!process.env.DATABASE_URL_3,
-    DATABASE_URL_4:      !!process.env.DATABASE_URL_4,
-    DATABASE_URL_5:      !!process.env.DATABASE_URL_5,
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [`DATABASE_URL_${n}`, !!process.env[`DATABASE_URL_${n}`]])),
+    ...Object.fromEntries(getConfiguredDatabaseEntries().map((e) => [e.key, true])),
     REDIS_URL:           !!process.env.REDIS_URL,
     JWT_SECRET:          !!process.env.JWT_SECRET,
     ADMIN_SECRET_KEY:    !!process.env.ADMIN_SECRET_KEY,
