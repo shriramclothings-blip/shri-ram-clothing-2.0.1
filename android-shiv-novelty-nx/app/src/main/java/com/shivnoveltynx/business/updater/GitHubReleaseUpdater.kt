@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
+import android.net.Uri
 import androidx.core.content.FileProvider
 import com.shivnoveltynx.business.BuildConfig
 import com.shivnoveltynx.business.data.model.ReleaseInfo
@@ -11,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import java.io.File
 import java.security.MessageDigest
 
@@ -69,7 +72,72 @@ object GitHubReleaseUpdater {
         }
     }
 
-    fun launchInstaller(context: Context, apkFile: File) {
+    /**
+     * Direct GitHub Releases fallback so live updates still work even if Render hits GitHub rate limits.
+     */
+    suspend fun fetchLatestDirectlyFromGitHub(): ReleaseInfo? = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = OkHttpClient()
+            val req = Request.Builder()
+                .url("https://api.github.com/repos/${BuildConfig.GITHUB_REPO}/releases")
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "ShivNoveltyNX-Android/${BuildConfig.VERSION_NAME}")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                val arr = JSONArray(resp.body?.string().orEmpty())
+                for (i in 0 until arr.length()) {
+                    val rel = arr.getJSONObject(i)
+                    val tag = rel.optString("tag_name")
+                    if (!tag.lowercase().startsWith("snnx-v") || rel.optBoolean("draft", false)) continue
+                    val assets = rel.optJSONArray("assets") ?: continue
+                    var apkUrl: String? = null
+                    var apkSize = 0L
+                    var shaUrl: String? = null
+                    for (j in 0 until assets.length()) {
+                        val a = assets.getJSONObject(j)
+                        val name = a.optString("name").lowercase()
+                        if (name.endsWith(".apk")) {
+                            apkUrl = a.optString("browser_download_url")
+                            apkSize = a.optLong("size", 0L)
+                        } else if (name.endsWith(".sha256")) {
+                            shaUrl = a.optString("browser_download_url")
+                        }
+                    }
+                    if (apkUrl.isNullOrBlank()) continue
+                    val sha256 = shaUrl?.let { sUrl ->
+                        runCatching {
+                            client.newCall(Request.Builder().url(sUrl).build()).execute().use { sr ->
+                                if (sr.isSuccessful) sr.body?.string()?.trim()?.split(Regex("\\s+"))?.firstOrNull() else null
+                            }
+                        }.getOrNull()
+                    }
+                    return@withContext ReleaseInfo(
+                        success = true,
+                        available = true,
+                        version = tag.removePrefix("snnx-v").removePrefix("SNNX-V"),
+                        tag = tag,
+                        releaseNotes = rel.optString("body"),
+                        publishedAt = rel.optString("published_at"),
+                        apkUrl = apkUrl,
+                        apkSize = apkSize,
+                        sha256 = sha256,
+                    )
+                }
+                null
+            }
+        }.getOrNull()
+    }
+
+    fun launchInstaller(context: Context, apkFile: File): Result<Unit> = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(permIntent)
+            error("Enable 'Allow from this source' in Settings, then tap Install Update again.")
+        }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")

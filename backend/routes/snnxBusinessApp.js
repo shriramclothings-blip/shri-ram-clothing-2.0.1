@@ -1012,14 +1012,18 @@ router.post('/ai/ask', ...guard, async (req, res) => {
   }
 });
 
-// ── 12. GITHUB RELEASES UPDATE CHECK (PUBLIC READ, SIGNED APK VERIFIED CLIENT-SIDE) ──
+// ── 12. GITHUB RELEASES UPDATE CHECK (CACHED 5 MIN, AUTH-OPTIONAL, SAFE) ────
+let _relCache = { data: null, ts: 0 };
 router.get('/releases/latest', async (_req, res) => {
   try {
+    if (_relCache.data && Date.now() - _relCache.ts < 5 * 60_000) {
+      return res.json(_relCache.data);
+    }
     const repo = process.env.GITHUB_REPO || 'shriramclothings-blip/shri-ram-clothing-2.0.1';
-    const r = await fetch(`https://api.github.com/repos/${repo}/releases`, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'ShivNoveltyNX-Updater/1.0' },
-    });
-    if (!r.ok) return res.json({ success: true, available: false, message: 'No releases published yet' });
+    const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'ShivNoveltyNX-Updater/1.2' };
+    if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+    const r = await fetch(`https://api.github.com/repos/${repo}/releases`, { headers });
+    if (!r.ok) return res.json({ success: true, available: false, message: `GitHub API HTTP ${r.status}` });
     const releases = await r.json();
     const snnxRel = (Array.isArray(releases) ? releases : []).find((rel) =>
       String(rel.tag_name || '').toLowerCase().startsWith('snnx-v') && !rel.draft
@@ -1034,7 +1038,7 @@ router.get('/releases/latest', async (_req, res) => {
         if (s.ok) sha256 = (await s.text()).trim().split(/\s+/)[0];
       } catch (_) {}
     }
-    return res.json({
+    const payload = {
       success: true,
       available: Boolean(apk),
       version: String(snnxRel.tag_name || '').replace(/^snnx-v/i, ''),
@@ -1044,7 +1048,9 @@ router.get('/releases/latest', async (_req, res) => {
       apk_url: apk?.browser_download_url || null,
       apk_size: apk?.size || 0,
       sha256,
-    });
+    };
+    _relCache = { data: payload, ts: Date.now() };
+    return res.json(payload);
   } catch (err) {
     return res.json({ success: true, available: false, error: err.message });
   }

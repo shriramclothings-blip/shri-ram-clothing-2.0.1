@@ -98,7 +98,18 @@ fun ProductsScreen(
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(10.dp)),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = MonoColors.InkBlack,
+                        unfocusedTextColor = MonoColors.InkBlack,
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White,
+                        focusedBorderColor = MonoColors.InkBlack,
+                        unfocusedBorderColor = MonoColors.InputBorder,
+                        focusedPlaceholderColor = MonoColors.MutedText,
+                        unfocusedPlaceholderColor = MonoColors.MutedText,
+                        cursorColor = MonoColors.InkBlack,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -181,6 +192,9 @@ fun ProductsScreen(
         val vp = p.toVerifiedProduct()
         AlertDialog(
             onDismissRequest = { selectedItem = null },
+            containerColor = Color.White,
+            titleContentColor = MonoColors.InkBlack,
+            textContentColor = MonoColors.InkBlack,
             title = { Text(p.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

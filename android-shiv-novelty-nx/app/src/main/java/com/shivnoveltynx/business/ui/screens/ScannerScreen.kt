@@ -293,8 +293,15 @@ fun ScannerScreen(
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                     colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = MonoColors.InkBlack,
+                        unfocusedTextColor = MonoColors.InkBlack,
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
                         focusedBorderColor = Color.Transparent,
                         unfocusedBorderColor = Color.Transparent,
+                        focusedPlaceholderColor = MonoColors.MutedText,
+                        unfocusedPlaceholderColor = MonoColors.MutedText,
+                        cursorColor = MonoColors.InkBlack,
                     ),
                 )
                 Button(
@@ -440,6 +447,9 @@ fun ScannerScreen(
         val prod = activeProduct!!
         AlertDialog(
             onDismissRequest = { showActionDialog = null },
+            containerColor = Color.White,
+            titleContentColor = MonoColors.InkBlack,
+            textContentColor = MonoColors.InkBlack,
             title = { Text("Confirm Stock ${action.replace('_', ' ').uppercase()}", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

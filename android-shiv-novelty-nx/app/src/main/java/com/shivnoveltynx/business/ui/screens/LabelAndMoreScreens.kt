@@ -268,6 +268,9 @@ fun OrdersScreen(onBack: () -> Unit) {
         val ord = packOrder!!
         AlertDialog(
             onDismissRequest = { packOrder = null },
+            containerColor = Color.White,
+            titleContentColor = MonoColors.InkBlack,
+            textContentColor = MonoColors.InkBlack,
             title = { Text("Pack Verification #${ord.orderId}", fontWeight = FontWeight.Bold, fontSize = 15.sp) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -665,10 +668,11 @@ fun UpdatesScreen(onBack: () -> Unit) {
                     onClick = {
                         scope.launch {
                             status = "Checking GitHub Releases..."
-                            val rel = runCatching { app.api.checkLatestRelease().body() }.getOrNull()
+                            val backendRel = runCatching { app.api.checkLatestRelease().body() }.getOrNull()
+                            val rel = if (backendRel?.available == true) backendRel else GitHubReleaseUpdater.fetchLatestDirectlyFromGitHub()
                             release = rel
                             status = when {
-                                rel == null || !rel.available -> "No newer signed release published yet."
+                                rel == null || !rel.available -> "No newer release published yet on GitHub (tag format: snnx-v*)."
                                 GitHubReleaseUpdater.isNewerVersion(rel.version) -> "Update available: v${rel.version}\n${rel.releaseNotes.orEmpty()}"
                                 else -> "You are up to date (v${BuildConfig.VERSION_NAME})."
                             }
@@ -685,7 +689,11 @@ fun UpdatesScreen(onBack: () -> Unit) {
                             status = "Downloading & verifying SHA-256 + signing certificate..."
                             scope.launch {
                                 GitHubReleaseUpdater.downloadAndVerifyApk(ctx, release!!)
-                                    .onSuccess { file -> status = "Verified! Opening Android installer..."; GitHubReleaseUpdater.launchInstaller(ctx, file) }
+                                    .onSuccess { file ->
+                                        GitHubReleaseUpdater.launchInstaller(ctx, file)
+                                            .onSuccess { status = "Verified! Opening Android installer..." }
+                                            .onFailure { status = it.message ?: "Enable 'Allow from this source' in Settings." }
+                                    }
                                     .onFailure { status = "Update rejected: ${it.message}" }
                                 downloading = false
                             }

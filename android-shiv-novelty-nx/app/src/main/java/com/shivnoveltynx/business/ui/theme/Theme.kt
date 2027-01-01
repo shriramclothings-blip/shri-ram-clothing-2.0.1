@@ -1,6 +1,7 @@
 package com.shivnoveltynx.business.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -10,21 +11,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * Strictly monochromatic industrial design system for Shiv Novelty NX Business Control Panel.
- * Zero neon colours, zero colourful gradients, zero decorative clutter.
+ * High-contrast monochromatic industrial design system for Shiv Novelty NX Business Control Panel.
+ * Tuned for WCAG AA/AAA readability on every screen, button, input, dialog, and card.
  */
 object MonoColors {
     val InkBlack = Color(0xFF0B0B0C)
     val Charcoal = Color(0xFF1C1C1E)
-    val Graphite = Color(0xFF3A3A3C)
-    val SlateText = Color(0xFF52525B)
-    val MutedText = Color(0xFF71717A)
-    val Hairline = Color(0xFFE4E4E7)
+    val Graphite = Color(0xFF27272A)
+    val SlateText = Color(0xFF27272A)      // darkened from #52525B for crisp readability
+    val MutedText = Color(0xFF52525B)      // darkened from #71717A for strong contrast on white/grey
+    val Hairline = Color(0xFFD4D4D8)       // clearer card borders
+    val InputBorder = Color(0xFF71717A)    // crisp input & outlined button borders
     val SoftGrey = Color(0xFFF4F4F5)
     val Surface = Color(0xFFFFFFFF)
-    val ChipGrey = Color(0xFFECECEF)
+    val ChipGrey = Color(0xFFE4E4E7)
     val DarkChip = Color(0xFF18181B)
-    val AlertBorder = Color(0xFF27272A)
+    val DarkMuted = Color(0xFFE4E4E7)      // crisp secondary text on dark surfaces
+    val AlertBorder = Color(0xFF3F3F46)
 }
 
 private val MonochromeScheme = lightColorScheme(
@@ -42,8 +45,13 @@ private val MonochromeScheme = lightColorScheme(
     onSurface = MonoColors.InkBlack,
     surfaceVariant = MonoColors.SoftGrey,
     onSurfaceVariant = MonoColors.SlateText,
-    outline = MonoColors.Hairline,
-    outlineVariant = Color(0xFFEEEEF0),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color.White,
+    surfaceContainer = Color.White,
+    surfaceContainerHigh = Color.White,
+    surfaceContainerHighest = MonoColors.SoftGrey,
+    outline = MonoColors.InputBorder,
+    outlineVariant = MonoColors.Hairline,
     error = MonoColors.InkBlack,
     onError = Color.White,
 )
@@ -58,6 +66,21 @@ private val SnnxTypography = Typography(
     labelLarge = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp),
     labelMedium = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp, color = MonoColors.MutedText),
     labelSmall = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, color = MonoColors.MutedText),
+)
+
+@Composable
+fun monoInputColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = MonoColors.InkBlack,
+    unfocusedTextColor = MonoColors.InkBlack,
+    focusedContainerColor = Color.White,
+    unfocusedContainerColor = Color.White,
+    focusedBorderColor = MonoColors.InkBlack,
+    unfocusedBorderColor = MonoColors.InputBorder,
+    focusedLabelColor = MonoColors.InkBlack,
+    unfocusedLabelColor = MonoColors.MutedText,
+    focusedPlaceholderColor = MonoColors.MutedText,
+    unfocusedPlaceholderColor = MonoColors.MutedText,
+    cursorColor = MonoColors.InkBlack,
 )
 
 @Composable

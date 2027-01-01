@@ -60,6 +60,7 @@ fun MonoCard(
     Surface(
         modifier = modifier,
         color = if (dark) MonoColors.InkBlack else MonoColors.Surface,
+        contentColor = if (dark) Color.White else MonoColors.InkBlack,
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, if (dark) MonoColors.AlertBorder else MonoColors.Hairline),
     ) {

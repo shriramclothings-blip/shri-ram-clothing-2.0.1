@@ -18,6 +18,10 @@ import com.shivnoveltynx.business.data.model.VerifiedProduct
 import com.shivnoveltynx.business.ui.screens.*
 import com.shivnoveltynx.business.ui.theme.MonoColors
 import com.shivnoveltynx.business.ui.theme.SnnxTheme
+import com.shivnoveltynx.business.updater.GitHubReleaseUpdater
+import com.shivnoveltynx.business.data.model.ReleaseInfo
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 
 private data class NavTab(val key: String, val label: String, val icon: ImageVector)
 
@@ -46,6 +50,10 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun MainBusinessShell(onLogout: () -> Unit) {
+    val ctx = LocalContext.current
+    val app = ctx.applicationContext as SnnxApp
+    val scope = rememberCoroutineScope()
+
     val tabs = remember {
         listOf(
             NavTab("dashboard", "Dashboard", Icons.Outlined.Home),
@@ -59,6 +67,18 @@ private fun MainBusinessShell(onLogout: () -> Unit) {
     var currentRoute by remember { mutableStateOf("dashboard") }
     var activeProduct by remember { mutableStateOf<VerifiedProduct?>(null) }
     var editingProduct by remember { mutableStateOf<VerifiedProduct?>(null) }
+    var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var updateInstalling by remember { mutableStateOf(false) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+
+    // Automatic live update check on launch (Backend + Direct GitHub Releases fallback)
+    LaunchedEffect(Unit) {
+        val backendRel = runCatching { app.api.checkLatestRelease().body() }.getOrNull()
+        val rel = if (backendRel?.available == true) backendRel else GitHubReleaseUpdater.fetchLatestDirectlyFromGitHub()
+        if (rel?.available == true && GitHubReleaseUpdater.isNewerVersion(rel.version)) {
+            availableUpdate = rel
+        }
+    }
 
     val showBottomBar = currentRoute in setOf("dashboard", "scanner", "products", "inventory", "more")
 
@@ -138,5 +158,54 @@ private fun MainBusinessShell(onLogout: () -> Unit) {
                 "updates" -> UpdatesScreen(onBack = { currentRoute = "more" })
             }
         }
+    }
+
+    if (availableUpdate != null) {
+        val rel = availableUpdate!!
+        AlertDialog(
+            onDismissRequest = { if (!updateInstalling) availableUpdate = null },
+            containerColor = Color.White,
+            titleContentColor = MonoColors.InkBlack,
+            textContentColor = MonoColors.InkBlack,
+            title = { Text("Update Available: v${rel.version}", fontWeight = FontWeight.Black, fontSize = 17.sp) },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    Text(
+                        rel.releaseNotes?.takeIf { it.isNotBlank() } ?: "A new version of Shiv Novelty NX Business is ready to install.",
+                        fontSize = 13.sp,
+                        color = MonoColors.SlateText,
+                    )
+                    if (updateError != null) {
+                        androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.padding(top = 8.dp))
+                        Text(updateError!!, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MonoColors.InkBlack)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !updateInstalling,
+                    colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack, contentColor = Color.White),
+                    onClick = {
+                        updateInstalling = true
+                        updateError = null
+                        scope.launch {
+                            GitHubReleaseUpdater.downloadAndVerifyApk(ctx, rel)
+                                .onSuccess { file ->
+                                    GitHubReleaseUpdater.launchInstaller(ctx, file)
+                                        .onFailure { updateError = it.message }
+                                        .onSuccess { availableUpdate = null }
+                                }
+                                .onFailure { updateError = it.message }
+                            updateInstalling = false
+                        }
+                    },
+                ) { Text(if (updateInstalling) "Downloading..." else "Install Update", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(enabled = !updateInstalling, onClick = { availableUpdate = null }) {
+                    Text("Later", color = MonoColors.InkBlack, fontWeight = FontWeight.Bold)
+                }
+            },
+        )
     }
 }
