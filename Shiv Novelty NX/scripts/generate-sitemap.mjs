@@ -112,7 +112,7 @@ function wrapUrlset(entries) {
 // ── Static-only sitemaps (fallback) ──────────────────────────────────────────
 function buildStaticMain() {
   const homeImages = [
-    { url: `${SITE}/og-image.jpg`,   title: 'Shiv Novelty NX - Shop Smart. Live Better.', caption: 'Official Shiv Novelty NX store for Men and Women in India' },
+    { url: `${SITE}/og-image.jpg`,   title: 'Shiv Novelty NX - Shop Smart. Live Better.', caption: 'Beauty, Jewellery, Hair Accessories, Daily Essentials & More in India' },
     { url: `${SITE}/logo-light.png`, title: 'Shiv Novelty NX Official Logo',       caption: 'Official emblem of Shiv Novelty NX' },
     { url: `${SITE}/logo.png`,       title: 'Shiv Novelty NX Logo',                 caption: 'Official logo of Shiv Novelty NX' },
   ];
@@ -132,7 +132,7 @@ function buildStaticImages() {
     urlEntry({
       loc: `${SITE}/`,
       images: [
-        { url: `${SITE}/og-image.jpg`,   title: 'Shiv Novelty NX',            caption: 'Flagship fashion store for Men & Women' },
+        { url: `${SITE}/og-image.jpg`,   title: 'Shiv Novelty NX',            caption: 'Multi-category retail store for Beauty, Jewellery, Hair Accessories & Essentials' },
         { url: `${SITE}/logo-light.png`, title: 'Shiv Novelty NX Official Logo', caption: 'Official brand logo' },
         { url: `${SITE}/logo.png`,       title: 'Shiv Novelty NX Badge Logo',   caption: 'Official badge logo' },
       ],
@@ -190,8 +190,7 @@ async function fetchProducts() {
 // ── Build product entries from raw API rows ───────────────────────────────────
 function buildProductEntries(products) {
   return products.map(p => {
-    const gender = p.gender === 'women' ? "Women's" : p.gender === 'men' ? "Men's" : 'Unisex';
-    const cat    = p.category_name || 'Fashion';
+    const cat    = p.category_name || 'Lifestyle & Retail';
 
     // Collect all images: primary first
     const rawImgs = Array.isArray(p.images)
@@ -203,8 +202,8 @@ function buildProductEntries(products) {
       .slice(0, 10)
       .map((i, idx) => ({
         url:     https(i.url || i),
-        title:   `${p.title} – ${gender} ${cat} | Shiv Novelty NX${idx > 0 ? ` (Photo ${idx + 1})` : ''}`,
-        caption: `${p.title} by Shiv Novelty NX – ${gender} ${cat}${p.description ? '. ' + p.description.slice(0, 100).replace(/\s+/g, ' ').trim() : ''}`,
+        title:   `${p.title} – ${cat} | Shiv Novelty NX${idx > 0 ? ` (Photo ${idx + 1})` : ''}`,
+        caption: `${p.title} by Shiv Novelty NX – ${cat}${p.description ? '. ' + p.description.slice(0, 100).replace(/\s+/g, ' ').trim() : ''}`,
       }));
 
     return urlEntry({
@@ -222,7 +221,7 @@ function buildImageEntries(products) {
   const homeEntry = urlEntry({
     loc: `${SITE}/`,
     images: [
-      { url: `${SITE}/og-image.jpg`,   title: 'Shiv Novelty NX',               caption: 'Premium fashion store for Men & Women in India' },
+      { url: `${SITE}/og-image.jpg`,   title: 'Shiv Novelty NX',               caption: 'Multi-category retail store for Beauty, Jewellery, Hair Accessories & Essentials' },
       { url: `${SITE}/logo-light.png`, title: 'Shiv Novelty NX Official Logo', caption: 'Official brand emblem' },
       { url: `${SITE}/logo.png`,       title: 'Shiv Novelty NX Logo',          caption: 'Official brand logo' },
     ],
@@ -234,8 +233,7 @@ function buildImageEntries(products) {
       return imgs.length > 0;
     })
     .map(p => {
-      const gender = p.gender === 'women' ? "Women's" : p.gender === 'men' ? "Men's" : 'Unisex';
-      const cat    = p.category_name || 'Fashion';
+      const cat    = p.category_name || 'Lifestyle & Retail';
       const rawImgs = Array.isArray(p.images)
         ? p.images
         : [p.primary_image || p.image_url].filter(Boolean).map(u => ({ url: u }));
@@ -245,8 +243,8 @@ function buildImageEntries(products) {
         .slice(0, 10)
         .map((i, idx) => ({
           url:     https(i.url || i),
-          title:   `${p.title} – ${gender} ${cat} | Shiv Novelty NX${idx > 0 ? ` (Photo ${idx + 1})` : ''}`,
-          caption: `${p.title} by Shiv Novelty NX – ${gender} ${cat}`,
+          title:   `${p.title} – ${cat} | Shiv Novelty NX${idx > 0 ? ` (Photo ${idx + 1})` : ''}`,
+          caption: `${p.title} by Shiv Novelty NX – ${cat}`,
         }));
 
       return urlEntry({ loc: `${SITE}/product/${p.id}`, images });

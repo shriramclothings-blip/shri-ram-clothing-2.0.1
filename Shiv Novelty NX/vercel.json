@@ -37,6 +37,14 @@
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
       ]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" }
+      ]
     }
   ],
   "rewrites": [
@@ -49,15 +57,15 @@
           "value": "(?i).*(whatsapp|facebookexternalhit|facebot|meta-external|instagram|threads|twitterbot|telegrambot|linkedinbot|slackbot|discordbot|pinterest|snapchat|googlebot|adsbot-google|mediapartners-google|bingbot|bingpreview|applebot|vkshare|w3c_validator|redditbot|embedly|iframely|skypeuripreview|signal|viber|kakaotalk|curl|wget|okhttp).*"
         }
       ],
-      "destination": "https://shri-ram-clothing-2-0-1.onrender.com/og/product/:id"
+      "destination": "https://shri-ram-clothing-2-0-1.onrender.com/og/product/:id?tenant=shiv_novelty_nx"
     },
     {
       "source": "/inf/r/:refCode",
-      "destination": "https://shri-ram-clothing-2-0-1.onrender.com/inf/r/:refCode"
+      "destination": "https://shri-ram-clothing-2-0-1.onrender.com/inf/r/:refCode?tenant=shiv_novelty_nx"
     },
     {
       "source": "/p/:id",
-      "destination": "https://shri-ram-clothing-2-0-1.onrender.com/og/product/:id"
+      "destination": "https://shri-ram-clothing-2-0-1.onrender.com/og/product/:id?tenant=shiv_novelty_nx"
     },
     { "source": "/(.*)", "destination": "/index.html" }
   ]

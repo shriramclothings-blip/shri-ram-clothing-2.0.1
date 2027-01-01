@@ -3,7 +3,7 @@
    Handles background push notifications even when browser is closed
    ============================================================ */
 
-const SW_VERSION = 'src-sw-v1';
+const SW_VERSION = 'snnx-sw-v1';
 
 // ── Install: skip waiting so new SW activates immediately ──────────────────
 self.addEventListener('install', (event) => {
@@ -34,7 +34,7 @@ async function handlePush(event) {
     icon: '/logo.png',
     badge: '/logo.png',
     data: { url: '/' },
-    tag: 'src-default',
+    tag: 'snnx-default',
   };
 
   if (event.data) {
@@ -47,7 +47,7 @@ async function handlePush(event) {
         badge: parsed.badge || '/logo.png',
         image: parsed.image || undefined,
         data: parsed.data || { url: '/' },
-        tag: parsed.tag || 'src-notif',
+        tag: parsed.tag || 'snnx-notif',
         vibrate: parsed.vibrate || [200, 100, 200],
         requireInteraction: false,
         actions: [
@@ -107,9 +107,12 @@ self.addEventListener('pushsubscriptionchange', (event) => {
       .subscribe(event.oldSubscription.options)
       .then((newSubscription) => {
         // Notify backend about new subscription
-        return fetch('/api/notifications/subscribe', {
+        return fetch('https://shri-ram-clothing-2-0-1.onrender.com/api/notifications/subscribe', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Tenant-Key': 'shiv_novelty_nx',
+          },
           body: JSON.stringify(newSubscription.toJSON()),
         });
       })

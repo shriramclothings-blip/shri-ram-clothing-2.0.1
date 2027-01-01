@@ -1,11 +1,11 @@
 {
   "name": "Shiv Novelty NX",
   "short_name": "Shiv Novelty NX",
-  "description": "Premium fashion for every occasion. For Men & Women. Beauty, Jewellery, Essentials & More.",
+  "description": "Shop Smart. Live Better. Beauty, Jewellery, Hair Accessories, Daily Essentials, Electronics & More.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#faf9f6",
-  "theme_color": "#1a1a18",
+  "theme_color": "#0F2142",
   "orientation": "portrait-primary",
   "categories": ["shopping", "lifestyle"],
   "icons": [

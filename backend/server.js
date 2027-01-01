@@ -726,6 +726,23 @@ app.get(['/og/product/:id', '/p/:id', '/api/og/product/:id'], async (req, res) =
       return res.status(400).send('Invalid product identifier');
     }
 
+    const qTenant = String(req.query.tenant || '').trim().toLowerCase();
+    const isSnnx = qTenant === 'shiv_novelty_nx' || qTenant === 'shiv-novelty-nx' || req.tenant?.tenant_key === 'shiv_novelty_nx';
+    let ogBizId = isSnnx ? null : 1;
+    if (isSnnx) {
+      if (req.tenant?.tenant_key === 'shiv_novelty_nx' && req.tenant?.business_id) {
+        ogBizId = req.tenant.business_id;
+      } else {
+        const bRes = await pool.query(
+          `SELECT id FROM src_businesses WHERE tenant_key = 'shiv_novelty_nx' OR slug = 'shiv-novelty-nx' LIMIT 1`
+        );
+        ogBizId = bRes.rows[0]?.id || 179;
+      }
+    }
+    const ogBrandName = isSnnx ? 'Shiv Novelty NX' : 'Shri Ram Clothings';
+    const ogSiteUrl = isSnnx ? 'https://shivnoveltynx.com' : SITE_URL;
+    const ogDefaultCat = isSnnx ? 'Lifestyle & Retail' : 'Menswear';
+
     const r = await pool.query(`
       SELECT
         p.id, p.product_code, p.title, p.description, p.price, p.discount_percent, p.gender,
@@ -748,33 +765,34 @@ app.get(['/og/product/:id', '/p/:id', '/api/og/product/:id'], async (req, res) =
       FROM src_products p
       LEFT JOIN src_categories c ON c.id = p.category_id
       WHERE (CASE WHEN $1 ~ '^[0-9]+$' THEN p.id = $1::int ELSE UPPER(p.product_code) = UPPER($1) END)
+        AND p.business_id = $2
         AND p.deleted_at IS NULL
         AND p.status = 'approved'
       LIMIT 1
-    `, [rawParam]);
+    `, [rawParam, ogBizId]);
 
     if (!r.rows.length) {
       if (req.query.format === 'json') return res.status(404).json({ message: 'Product not found' });
-      return res.redirect(302, `${SITE_URL}/shop`);
+      return res.redirect(302, `${ogSiteUrl}/shop`);
     }
     const p = r.rows[0];
 
     const price      = parseFloat(p.price || 0);
     const disc       = parseFloat(p.discount_percent || 0);
     const finalPrice = disc > 0 ? Math.round(price * (1 - disc / 100)) : Math.round(price);
-    const genderLabel = p.gender === 'women' ? "Women's " : p.gender === 'men' ? "Men's " : '';
+    const genderLabel = isSnnx ? '' : (p.gender === 'women' ? "Women's " : p.gender === 'men' ? "Men's " : '');
     const rawPrimary  = p.primary_image || p.first_image || '';
-    const ogImage     = rawPrimary ? toOgImageUrl(rawPrimary) : `${SITE_URL}/og-image.jpg`;
+    const ogImage     = rawPrimary ? toOgImageUrl(rawPrimary) : `${ogSiteUrl}/og-image.jpg`;
     const allOgImages = (Array.isArray(p.all_images) ? p.all_images : []).map(toOgImageUrl).filter(Boolean);
     const publicCode  = p.product_code || String(p.id);
-    const productUrl  = `${SITE_URL}/product/${publicCode}`;
-    const sizeInfo    = p.available_sizes ? ` · Sizes: ${p.available_sizes}` : '';
+    const productUrl  = `${ogSiteUrl}/product/${publicCode}`;
+    const sizeInfo    = !isSnnx && p.available_sizes ? ` · Sizes: ${p.available_sizes}` : '';
     const discInfo    = disc > 0 ? ` (${Math.round(disc)}% OFF, MRP Rs.${Math.round(price)})` : '';
     const shortBody   = p.description && p.description.trim().length > 10
       ? p.description.trim().replace(/\s+/g, ' ').slice(0, 100)
-      : `${genderLabel}${p.category_name || 'Menswear'} at Shri Ram Clothings`;
+      : `${genderLabel}${p.category_name || ogDefaultCat} at ${ogBrandName}`;
     const fullDesc    = `Rs.${finalPrice}${discInfo}${sizeInfo} · ID: ${publicCode} · ${shortBody}`.slice(0, 190);
-    const pageTitle   = `${p.title} - Rs.${finalPrice} | Shri Ram Clothings`;
+    const pageTitle   = `${p.title} - Rs.${finalPrice} | ${ogBrandName}`;
 
     if (req.query.format === 'json') {
       return res.json({
@@ -797,7 +815,7 @@ app.get(['/og/product/:id', '/p/:id', '/api/og/product/:id'], async (req, res) =
           image:       ogImage,
           url:         productUrl,
           type:        'product',
-          site_name:   'Shri Ram Clothings',
+          site_name:   ogBrandName,
         },
       });
     }
@@ -813,8 +831,8 @@ app.get(['/og/product/:id', '/p/:id', '/api/og/product/:id'], async (req, res) =
       mpn: publicCode,
       image: allOgImages.length ? allOgImages : [ogImage],
       description: fullDesc,
-      brand: { '@type': 'Brand', name: 'Shri Ram Clothings' },
-      category: p.category_name || 'Clothing',
+      brand: { '@type': 'Brand', name: ogBrandName },
+      category: p.category_name || (isSnnx ? 'Retail' : 'Clothing'),
       color: p.primary_colour || undefined,
       material: p.fabric || undefined,
       offers: {
@@ -823,7 +841,7 @@ app.get(['/og/product/:id', '/p/:id', '/api/og/product/:id'], async (req, res) =
         priceCurrency: 'INR',
         price: String(finalPrice),
         availability: Number(p.total_stock || 0) > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-        seller: { '@type': 'Organization', name: 'Shri Ram Clothings' },
+        seller: { '@type': 'Organization', name: ogBrandName },
       },
       ...(Number(p.review_count || 0) > 0 ? {
         aggregateRating: {
@@ -843,7 +861,7 @@ app.get(['/og/product/:id', '/p/:id', '/api/og/product/:id'], async (req, res) =
   <link rel="canonical" href="${escapeXml(productUrl)}" />
 
   <meta property="og:type" content="product" />
-  <meta property="og:site_name" content="Shri Ram Clothings" />
+  <meta property="og:site_name" content="${escapeXml(ogBrandName)}" />
   <meta property="og:title" content="${escapeXml(pageTitle)}" />
   <meta property="og:description" content="${escapeXml(fullDesc)}" />
   <meta property="og:url" content="${escapeXml(productUrl)}" />
@@ -852,7 +870,7 @@ app.get(['/og/product/:id', '/p/:id', '/api/og/product/:id'], async (req, res) =
   <meta property="og:image:type" content="image/jpeg" />
   <meta property="og:image:width" content="1080" />
   <meta property="og:image:height" content="1080" />
-  <meta property="og:image:alt" content="${escapeXml(p.title + ' - Shri Ram Clothings')}" />
+  <meta property="og:image:alt" content="${escapeXml(p.title + ' - ' + ogBrandName)}" />
   <meta property="product:price:amount" content="${finalPrice}" />
   <meta property="product:price:currency" content="INR" />
   <meta property="product:retailer_item_id" content="${escapeXml(publicCode)}" />
@@ -869,7 +887,7 @@ app.get(['/og/product/:id', '/p/:id', '/api/og/product/:id'], async (req, res) =
   <h1 style="font-size:22px;margin:16px 0 6px">${escapeXml(p.title)}</h1>
   <p style="font-size:18px;font-weight:700;margin:0 0 8px">Rs. ${finalPrice} <span style="font-size:13px;color:#6b7280">· Product ID: ${escapeXml(publicCode)}</span></p>
   <p style="font-size:14px;color:#4b5563;line-height:1.5">${escapeXml(fullDesc)}</p>
-  <p style="margin-top:18px"><a href="${escapeXml(productUrl)}" style="display:inline-block;background:#111827;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">View Product on Shri Ram Clothings</a></p>
+  <p style="margin-top:18px"><a href="${escapeXml(productUrl)}" style="display:inline-block;background:#111827;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">View Product on ${escapeXml(ogBrandName)}</a></p>
   ${isCrawler ? '' : `<script>window.location.replace(${JSON.stringify(productUrl)});</script>`}
 </body>
 </html>`;

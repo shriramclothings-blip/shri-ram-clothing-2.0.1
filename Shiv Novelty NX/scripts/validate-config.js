@@ -29,11 +29,16 @@ const envContent = fs.readFileSync(envPath, 'utf8');
 if (!envContent.includes(REQUIRED_API_URL)) {
   console.error('❌ ERROR: .env.production does not contain correct API URL!');
   console.error(`   Expected: ${REQUIRED_API_URL}`);
-  console.error(`   Please check frontend/.env.production file`);
+  console.error(`   Please check Shiv Novelty NX/.env.production file`);
   process.exit(1);
 }
 
-console.log('✅ .env.production contains correct API URL');
+if (!envContent.includes('VITE_TENANT_KEY=shiv_novelty_nx')) {
+  console.error('❌ ERROR: .env.production is missing VITE_TENANT_KEY=shiv_novelty_nx!');
+  process.exit(1);
+}
+
+console.log('✅ .env.production contains correct API URL and tenant key');
 
 // Check vite.config.js
 const viteConfigPath = path.join(__dirname, '..', 'vite.config.js');
