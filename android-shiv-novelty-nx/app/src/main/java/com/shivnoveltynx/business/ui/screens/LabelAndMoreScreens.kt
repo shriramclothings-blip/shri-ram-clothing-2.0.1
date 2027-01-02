@@ -35,6 +35,11 @@ import com.shivnoveltynx.business.printing.LabelGenerator50x25
 import com.shivnoveltynx.business.printing.LabelMode
 import com.shivnoveltynx.business.ui.components.*
 import com.shivnoveltynx.business.ui.theme.MonoColors
+import com.shivnoveltynx.business.ui.theme.monoInputColors
+import com.shivnoveltynx.business.ui.theme.monoOutlinedBorder
+import com.shivnoveltynx.business.ui.theme.monoOutlinedButtonColors
+import com.shivnoveltynx.business.ui.theme.monoPrimaryButtonColors
+import com.shivnoveltynx.business.ui.theme.monoSecondaryButtonColors
 import com.shivnoveltynx.business.updater.GitHubReleaseUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -96,13 +101,13 @@ fun LabelStudioScreen(product: VerifiedProduct, onBack: () -> Unit) {
             }
             item {
                 MonoCard(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(value = barcodeVal, onValueChange = { barcodeVal = it }, label = { Text("Barcode Value") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = barcodeVal, onValueChange = { barcodeVal = it }, label = { Text("Barcode Value") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = qrVal, onValueChange = { qrVal = it }, label = { Text("QR Identifier") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = qrVal, onValueChange = { qrVal = it }, label = { Text("QR Identifier") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = copies, onValueChange = { copies = it.filter(Char::isDigit) }, label = { Text("Copies") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = copies, onValueChange = { copies = it.filter(Char::isDigit) }, label = { Text("Copies") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = printerMac, onValueChange = { printerMac = it; app.tokenStore.printerMac = it.trim() }, label = { Text("Bluetooth Thermal Printer MAC") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = printerMac, onValueChange = { printerMac = it; app.tokenStore.printerMac = it.trim() }, label = { Text("Bluetooth Thermal Printer MAC") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -119,9 +124,9 @@ fun LabelStudioScreen(product: VerifiedProduct, onBack: () -> Unit) {
                                 }
                             },
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = MonoColors.Charcoal),
+                            colors = monoSecondaryButtonColors(),
                             shape = RoundedCornerShape(10.dp),
-                        ) { Text("Auto-Generate", fontSize = 12.sp) }
+                        ) { Text("Auto-Generate", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                         OutlinedButton(
                             onClick = {
                                 scope.launch {
@@ -131,6 +136,8 @@ fun LabelStudioScreen(product: VerifiedProduct, onBack: () -> Unit) {
                                     }.onFailure { statusMsg = "Error: ${it.message}" }
                                 }
                             },
+                            colors = monoOutlinedButtonColors(),
+                            border = monoOutlinedBorder(),
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp),
                         ) { Text("Save Barcode", fontSize = 12.sp, color = MonoColors.InkBlack, fontWeight = FontWeight.Bold) }
@@ -151,9 +158,9 @@ fun LabelStudioScreen(product: VerifiedProduct, onBack: () -> Unit) {
                             }.onFailure { statusMsg = "PDF error: ${it.message}" }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
+                        colors = monoPrimaryButtonColors(),
                         shape = RoundedCornerShape(10.dp),
-                    ) { Text("Download & Print 50×25mm PDF") }
+                    ) { Text("Download & Print 50×25mm PDF", fontWeight = FontWeight.Bold) }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = {
@@ -165,6 +172,8 @@ fun LabelStudioScreen(product: VerifiedProduct, onBack: () -> Unit) {
                                     .onFailure { statusMsg = "Printer error: ${it.message}" }
                             }
                         },
+                        colors = monoOutlinedButtonColors(),
+                        border = monoOutlinedBorder(),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
                     ) { Text("Print via Bluetooth Thermal (TSPL2)", color = MonoColors.InkBlack, fontWeight = FontWeight.Bold) }
@@ -238,7 +247,7 @@ fun OrdersScreen(onBack: () -> Unit) {
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = { packOrder = o; packMsg = null; packCode = "" }, shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { packOrder = o; packMsg = null; packCode = "" }, colors = monoOutlinedButtonColors(), border = monoOutlinedBorder(), shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f)) {
                             Text("Pack Scan", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MonoColors.InkBlack)
                         }
                         val nextStatus = when (o.status.lowercase()) {
@@ -257,7 +266,7 @@ fun OrdersScreen(onBack: () -> Unit) {
                                         load(statusFilter)
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
+                                colors = monoPrimaryButtonColors(),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.weight(1f),
                             ) { Text("Mark ${nextStatus.uppercase()}", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
@@ -278,13 +287,13 @@ fun OrdersScreen(onBack: () -> Unit) {
             title = { Text("Pack Verification #${ord.orderId}", fontWeight = FontWeight.Bold, fontSize = 15.sp) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = packCode, onValueChange = { packCode = it }, label = { Text("Scan / Enter Barcode or SKU") }, singleLine = true)
-                    if (packMsg != null) Text(packMsg!!, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(value = packCode, onValueChange = { packCode = it }, label = { Text("Scan / Enter Barcode or SKU") }, colors = monoInputColors(), singleLine = true)
+                    if (packMsg != null) Text(packMsg!!, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MonoColors.InkBlack)
                 }
             },
             confirmButton = {
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
+                    colors = monoPrimaryButtonColors(),
                     onClick = {
                         scope.launch {
                             runCatching { app.api.verifyPackItem(ord.id, PackVerifyRequest(packCode.trim())) }
@@ -340,7 +349,7 @@ fun MoreHubScreen(onNavigate: (String) -> Unit, onLogout: () -> Unit) {
             }
             item {
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp)) {
+                OutlinedButton(onClick = onLogout, colors = monoOutlinedButtonColors(), border = monoOutlinedBorder(), modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp)) {
                     Icon(Icons.Outlined.Logout, null, tint = MonoColors.InkBlack, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Logout", color = MonoColors.InkBlack, fontWeight = FontWeight.Bold)
@@ -436,6 +445,8 @@ fun InvoicesScreen(onBack: () -> Unit) {
                                 }.onFailure { statusMsg = "PDF error: ${it.message}" }
                             }
                         },
+                        colors = monoOutlinedButtonColors(),
+                        border = monoOutlinedBorder(),
                         shape = RoundedCornerShape(8.dp),
                     ) { Text("Download & Share PDF", fontSize = 11.sp, color = MonoColors.InkBlack, fontWeight = FontWeight.Bold) }
                 }
@@ -491,7 +502,7 @@ fun DuplicatesScreen(onBack: () -> Unit) {
             items(all) { d ->
                 MonoCard(dark = true, modifier = Modifier.fillMaxWidth()) {
                     Text("${d.code} (${d.cnt} products)", color = Color.White, fontWeight = FontWeight.Bold)
-                    Text(d.titles.joinToString(", "), color = Color(0xFFD4D4D8), fontSize = 12.sp)
+                    Text(d.titles.joinToString(", "), color = MonoColors.DarkMuted, fontSize = 12.sp)
                 }
             }
         }
@@ -556,17 +567,17 @@ fun AiAssistantScreen(onBack: () -> Unit) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(messages) { (role, text) ->
                 MonoCard(dark = role == "USER", modifier = Modifier.fillMaxWidth()) {
-                    Text(if (role == "USER") "You" else "Assistant", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (role == "USER") Color(0xFFA1A1AA) else MonoColors.MutedText)
+                    Text(if (role == "USER") "You" else "Assistant", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (role == "USER") MonoColors.DarkMuted else MonoColors.MutedText)
                     Spacer(Modifier.height(2.dp))
                     Text(text, fontSize = 13.sp, color = if (role == "USER") Color.White else MonoColors.InkBlack)
                 }
             }
         }
         Row(Modifier.fillMaxWidth().background(Color.White).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text("Ask business question...") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text("Ask business question...") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             Button(
-                colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
+                colors = monoPrimaryButtonColors(),
                 onClick = {
                     val q = query.trim()
                     if (q.isBlank()) return@Button
@@ -602,16 +613,16 @@ fun AuditModeScreen(onBack: () -> Unit) {
         LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 MonoCard(Modifier.fillMaxWidth()) {
-                    OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Barcode / SKU") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Barcode / SKU") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(value = qty, onValueChange = { qty = it.filter(Char::isDigit) }, label = { Text("Physical Count") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = qty, onValueChange = { qty = it.filter(Char::isDigit) }, label = { Text("Physical Count") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { if (code.isNotBlank()) { counts = counts + AuditCountItem(code.trim(), qty.toIntOrNull() ?: 0); code = ""; qty = "1" } },
-                            colors = ButtonDefaults.buttonColors(containerColor = MonoColors.Charcoal),
+                            colors = monoSecondaryButtonColors(),
                             modifier = Modifier.weight(1f),
-                        ) { Text("Add (${counts.size})") }
+                        ) { Text("Add (${counts.size})", fontWeight = FontWeight.Bold) }
                         Button(
                             onClick = {
                                 scope.launch {
@@ -623,10 +634,10 @@ fun AuditModeScreen(onBack: () -> Unit) {
                                     } else "Submit failed."
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
+                            colors = monoPrimaryButtonColors(),
                             enabled = counts.isNotEmpty(),
                             modifier = Modifier.weight(1f),
-                        ) { Text("Submit Report") }
+                        ) { Text("Submit Report", fontWeight = FontWeight.Bold) }
                     }
                 }
             }
@@ -660,18 +671,32 @@ fun UpdatesScreen(onBack: () -> Unit) {
     var release by remember { mutableStateOf<ReleaseInfo?>(null) }
     var status by remember { mutableStateOf("Tap Check for Updates to query GitHub Releases.") }
     var downloading by remember { mutableStateOf(false) }
+    var progressPct by remember { mutableStateOf(0) }
 
     Column(Modifier.fillMaxSize().background(MonoColors.SoftGrey)) {
         MonoTopBar("App Updates", "Current Version: v${BuildConfig.VERSION_NAME}", leading = { IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, null, tint = Color.White) } })
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             MonoCard(Modifier.fillMaxWidth()) {
-                Text("GitHub Releases Signed Updater", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("GitHub Releases Signed Updater", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MonoColors.InkBlack)
                 Spacer(Modifier.height(6.dp))
                 Text(status, fontSize = 13.sp, color = MonoColors.SlateText)
+                if (downloading) {
+                    Spacer(Modifier.height(10.dp))
+                    LinearProgressIndicator(
+                        progress = { (progressPct / 100f).coerceIn(0f, 1f) },
+                        color = MonoColors.InkBlack,
+                        trackColor = MonoColors.ChipGrey,
+                        modifier = Modifier.fillMaxWidth().height(7.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text("$progressPct% downloaded", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MonoColors.InkBlack)
+                }
                 Spacer(Modifier.height(12.dp))
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
-                    modifier = Modifier.fillMaxWidth(),
+                    colors = monoPrimaryButtonColors(),
+                    enabled = !downloading,
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(10.dp),
                     onClick = {
                         scope.launch {
                             status = "Checking GitHub Releases..."
@@ -685,27 +710,33 @@ fun UpdatesScreen(onBack: () -> Unit) {
                             }
                         }
                     },
-                ) { Text("Check for Updates") }
+                ) { Text("Check for Updates", fontWeight = FontWeight.Bold) }
                 if (release?.available == true && GitHubReleaseUpdater.isNewerVersion(release?.version)) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         enabled = !downloading,
-                        modifier = Modifier.fillMaxWidth(),
+                        colors = monoOutlinedButtonColors(),
+                        border = monoOutlinedBorder(),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
                         onClick = {
                             downloading = true
+                            progressPct = 0
                             status = "Downloading & verifying SHA-256 + signing certificate..."
                             scope.launch {
-                                GitHubReleaseUpdater.downloadAndVerifyApk(ctx, release!!)
+                                GitHubReleaseUpdater.downloadAndVerifyApk(ctx, release!!) { pct, _, _ ->
+                                    progressPct = pct
+                                }
                                     .onSuccess { file ->
                                         GitHubReleaseUpdater.launchInstaller(ctx, file)
                                             .onSuccess { status = "Verified! Opening Android installer..." }
                                             .onFailure { status = it.message ?: "Enable 'Allow from this source' in Settings." }
                                     }
-                                    .onFailure { status = "Update rejected: ${it.message}" }
+                                    .onFailure { status = "Update error: ${it.message}" }
                                 downloading = false
                             }
                         },
-                    ) { Text(if (downloading) "Verifying..." else "Download & Install Update", color = MonoColors.InkBlack, fontWeight = FontWeight.Bold) }
+                    ) { Text(if (downloading) "Downloading ($progressPct%)..." else "Download & Install Update", color = MonoColors.InkBlack, fontWeight = FontWeight.Bold) }
                 }
             }
         }

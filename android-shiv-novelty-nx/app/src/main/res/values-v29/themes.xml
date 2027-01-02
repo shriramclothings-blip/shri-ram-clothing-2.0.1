@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.SnnxBusiness" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#111111</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:colorBackground">#FBF8F1</item>
+        <item name="android:textColorPrimary">#111111</item>
+        <item name="android:textColorSecondary">#54504A</item>
+    </style>
+</resources>

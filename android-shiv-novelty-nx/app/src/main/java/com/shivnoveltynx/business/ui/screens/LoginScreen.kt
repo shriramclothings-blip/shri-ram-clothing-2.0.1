@@ -25,6 +25,8 @@ import com.shivnoveltynx.business.SnnxApp
 import com.shivnoveltynx.business.data.model.LoginRequest
 import com.shivnoveltynx.business.ui.components.MonoCard
 import com.shivnoveltynx.business.ui.theme.MonoColors
+import com.shivnoveltynx.business.ui.theme.monoInputColors
+import com.shivnoveltynx.business.ui.theme.monoPrimaryButtonColors
 import kotlinx.coroutines.launch
 
 @Composable
@@ -70,6 +72,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                 onValueChange = { email = it; error = null },
                 label = { Text("Email") },
                 singleLine = true,
+                colors = monoInputColors(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -79,6 +82,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                 onValueChange = { password = it; error = null },
                 label = { Text("Password") },
                 singleLine = true,
+                colors = monoInputColors(),
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -118,7 +122,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                 enabled = !loading,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
+                colors = monoPrimaryButtonColors(),
             ) {
                 Text(if (loading) "Signing In..." else "Sign In", fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }

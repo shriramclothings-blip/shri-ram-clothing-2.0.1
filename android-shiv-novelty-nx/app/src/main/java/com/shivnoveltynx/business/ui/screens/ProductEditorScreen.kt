@@ -30,6 +30,11 @@ import com.shivnoveltynx.business.data.model.*
 import com.shivnoveltynx.business.ui.components.MonoCard
 import com.shivnoveltynx.business.ui.components.MonoTopBar
 import com.shivnoveltynx.business.ui.theme.MonoColors
+import com.shivnoveltynx.business.ui.theme.monoInputColors
+import com.shivnoveltynx.business.ui.theme.monoOutlinedBorder
+import com.shivnoveltynx.business.ui.theme.monoOutlinedButtonColors
+import com.shivnoveltynx.business.ui.theme.monoPrimaryButtonColors
+import com.shivnoveltynx.business.ui.theme.monoSwitchColors
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -116,7 +121,7 @@ fun ProductEditorScreen(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Button(
                                 onClick = { imagePicker.launch("image/*") },
-                                colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
+                                colors = monoPrimaryButtonColors(),
                                 shape = RoundedCornerShape(8.dp),
                             ) {
                                 Icon(Icons.Outlined.AddPhotoAlternate, null, modifier = Modifier.size(16.dp))
@@ -134,23 +139,29 @@ fun ProductEditorScreen(
                 MonoCard(Modifier.fillMaxWidth()) {
                     Text("Basic Information", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Product Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Product Name *") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") }, maxLines = 3, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") }, colors = monoInputColors(), maxLines = 3, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
                     Box {
                         OutlinedButton(
                             onClick = { catMenuExpanded = true },
+                            colors = monoOutlinedButtonColors(),
+                            border = monoOutlinedBorder(),
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(8.dp),
                         ) {
-                            Text("Category: $selectedCatName", color = MonoColors.InkBlack, modifier = Modifier.weight(1f))
+                            Text("Category: $selectedCatName", color = MonoColors.InkBlack, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                             Icon(Icons.Outlined.ArrowDropDown, null, tint = MonoColors.InkBlack)
                         }
-                        DropdownMenu(expanded = catMenuExpanded, onDismissRequest = { catMenuExpanded = false }) {
+                        DropdownMenu(
+                            expanded = catMenuExpanded,
+                            onDismissRequest = { catMenuExpanded = false },
+                            containerColor = Color.White,
+                        ) {
                             categories.take(60).forEach { cat ->
                                 DropdownMenuItem(
-                                    text = { Text(cat.name) },
+                                    text = { Text(cat.name, color = MonoColors.InkBlack, fontWeight = FontWeight.Medium) },
                                     onClick = {
                                         selectedCatId = cat.id
                                         selectedCatName = cat.name
@@ -169,14 +180,14 @@ fun ProductEditorScreen(
                     Text("Pricing & Tax", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = mrp, onValueChange = { mrp = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("MRP (₹) *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = sellingPrice, onValueChange = { sellingPrice = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Selling (₹) *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = mrp, onValueChange = { mrp = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("MRP (₹) *") }, colors = monoInputColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = sellingPrice, onValueChange = { sellingPrice = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Selling (₹) *") }, colors = monoInputColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = purchasePrice, onValueChange = { purchasePrice = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Cost (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = hsnCode, onValueChange = { hsnCode = it }, label = { Text("HSN") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = gstRate, onValueChange = { gstRate = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("GST %") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = purchasePrice, onValueChange = { purchasePrice = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Cost (₹)") }, colors = monoInputColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = hsnCode, onValueChange = { hsnCode = it }, label = { Text("HSN") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = gstRate, onValueChange = { gstRate = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("GST %") }, colors = monoInputColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -187,11 +198,11 @@ fun ProductEditorScreen(
                     Text("SKU, Barcode & QR Code", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Text("Leave Barcode/QR blank to auto-generate unique codes.", fontSize = 11.sp, color = MonoColors.MutedText)
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = sku, onValueChange = { sku = it }, label = { Text("SKU") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = sku, onValueChange = { sku = it }, label = { Text("SKU") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = barcode, onValueChange = { barcode = it }, label = { Text("Barcode (Code 128 / EAN)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = barcode, onValueChange = { barcode = it }, label = { Text("Barcode (Code 128 / EAN)") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = qrId, onValueChange = { qrId = it }, label = { Text("QR Identifier") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = qrId, onValueChange = { qrId = it }, label = { Text("QR Identifier") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             }
 
@@ -217,9 +228,11 @@ fun ProductEditorScreen(
                             SIZE_PRESETS.forEach { (presetName, list) ->
                                 OutlinedButton(
                                     onClick = { customSizesText = list.joinToString(", ") },
+                                    colors = monoOutlinedButtonColors(),
+                                    border = monoOutlinedBorder(),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                ) { Text(presetName, fontSize = 11.sp, color = MonoColors.InkBlack) }
+                                ) { Text(presetName, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MonoColors.InkBlack) }
                             }
                         }
                         Spacer(Modifier.height(6.dp))
@@ -227,6 +240,7 @@ fun ProductEditorScreen(
                             value = customSizesText,
                             onValueChange = { customSizesText = it },
                             label = { Text("Sizes (comma separated, e.g. 2.2, 2.4, 2.6)") },
+                            colors = monoInputColors(),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -240,24 +254,24 @@ fun ProductEditorScreen(
                     Text("Stock & Location", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = initialStock, onValueChange = { initialStock = it.filter(Char::isDigit) }, label = { Text("Stock Qty") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = minThreshold, onValueChange = { minThreshold = it.filter(Char::isDigit) }, label = { Text("Min Alert") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = initialStock, onValueChange = { initialStock = it.filter(Char::isDigit) }, label = { Text("Stock Qty") }, colors = monoInputColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = minThreshold, onValueChange = { minThreshold = it.filter(Char::isDigit) }, label = { Text("Min Alert") }, colors = monoInputColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = whStock, onValueChange = { whStock = it.filter(Char::isDigit) }, label = { Text("Warehouse") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = storeStock, onValueChange = { storeStock = it.filter(Char::isDigit) }, label = { Text("Store") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = whStock, onValueChange = { whStock = it.filter(Char::isDigit) }, label = { Text("Warehouse") }, colors = monoInputColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = storeStock, onValueChange = { storeStock = it.filter(Char::isDigit) }, label = { Text("Store") }, colors = monoInputColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = storageLocation, onValueChange = { storageLocation = it }, label = { Text("Location") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = shelfCode, onValueChange = { shelfCode = it }, label = { Text("Shelf") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = rackCode, onValueChange = { rackCode = it }, label = { Text("Rack") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = storageLocation, onValueChange = { storageLocation = it }, label = { Text("Location") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = shelfCode, onValueChange = { shelfCode = it }, label = { Text("Shelf") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = rackCode, onValueChange = { rackCode = it }, label = { Text("Rack") }, colors = monoInputColors(), singleLine = true, modifier = Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Visible on Website", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Switch(checked = onlineVisible, onCheckedChange = { onlineVisible = it })
+                        Text("Visible on Website", color = MonoColors.InkBlack, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Switch(checked = onlineVisible, onCheckedChange = { onlineVisible = it }, colors = monoSwitchColors())
                     }
                 }
             }
@@ -272,7 +286,7 @@ fun ProductEditorScreen(
                     enabled = !saving,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
+                    colors = monoPrimaryButtonColors(),
                     onClick = {
                         if (name.isBlank()) { msg = "Product name is required."; return@Button }
                         val mrpD = mrp.toDoubleOrNull() ?: sellingPrice.toDoubleOrNull() ?: 0.0

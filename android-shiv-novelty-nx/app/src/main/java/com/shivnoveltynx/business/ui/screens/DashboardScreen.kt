@@ -94,6 +94,7 @@ fun DashboardScreen(
                             Surface(
                                 color = if (active) MonoColors.InkBlack else MonoColors.Surface,
                                 shape = RoundedCornerShape(999.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, if (active) MonoColors.InkBlack else MonoColors.Hairline),
                                 modifier = Modifier.clickable { range = key },
                             ) {
                                 Text(label, color = if (active) Color.White else MonoColors.InkBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
@@ -143,7 +144,7 @@ fun DashboardScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("AI Business Assistant", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                                 Spacer(Modifier.height(2.dp))
-                                Text("Ask live stock, order & revenue questions", color = Color(0xFFD4D4D8), fontSize = 12.sp)
+                                Text("Ask live stock, order & revenue questions", color = MonoColors.DarkMuted, fontSize = 12.sp)
                                 Spacer(Modifier.height(10.dp))
                                 Surface(color = Color.White, shape = RoundedCornerShape(8.dp)) {
                                     Text("Open Assistant", color = MonoColors.InkBlack, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))

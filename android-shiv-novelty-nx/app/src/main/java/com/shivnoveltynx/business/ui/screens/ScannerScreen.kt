@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,6 +52,10 @@ import com.shivnoveltynx.business.data.model.VerifiedProduct
 import com.shivnoveltynx.business.ui.components.MonoCard
 import com.shivnoveltynx.business.ui.components.StatusPill
 import com.shivnoveltynx.business.ui.theme.MonoColors
+import com.shivnoveltynx.business.ui.theme.monoInputColors
+import com.shivnoveltynx.business.ui.theme.monoOutlinedBorder
+import com.shivnoveltynx.business.ui.theme.monoOutlinedButtonColors
+import com.shivnoveltynx.business.ui.theme.monoPrimaryButtonColors
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -114,8 +119,13 @@ fun ScannerScreen(
         isOfflineResult = false
 
         runCatching {
-            val vib = ctx.getSystemService(Vibrator::class.java)
-            vib?.vibrate(VibrationEffect.createOneShot(45, VibrationEffect.DEFAULT_AMPLITUDE))
+            val vib = ctx.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib?.vibrate(VibrationEffect.createOneShot(45, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vib?.vibrate(45)
+            }
         }
 
         scope.launch {
@@ -235,8 +245,12 @@ fun ScannerScreen(
             }
         } else {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Button(onClick = { permLauncher.launch(Manifest.permission.CAMERA) }) {
-                    Text("Grant Camera Permission")
+                Button(
+                    onClick = { permLauncher.launch(Manifest.permission.CAMERA) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = MonoColors.InkBlack),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text("Grant Camera Permission", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -306,7 +320,7 @@ fun ScannerScreen(
                 )
                 Button(
                     onClick = { verifyCode(manualCode); manualCode = "" },
-                    colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
+                    colors = monoPrimaryButtonColors(),
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 ) { Text("Verify", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
@@ -337,6 +351,7 @@ fun ScannerScreen(
                 val p = activeProduct!!
                 Surface(
                     color = Color.White,
+                    contentColor = MonoColors.InkBlack,
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, MonoColors.Hairline),
                     modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
@@ -369,7 +384,7 @@ fun ScannerScreen(
                                     Text(p.name, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 2)
                                     Text("SKU: ${p.sku}  •  ID: ${p.productCode}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MonoColors.MutedText)
                                 }
-                                IconButton(onClick = { activeProduct = null }) { Icon(Icons.Outlined.Close, null) }
+                                IconButton(onClick = { activeProduct = null }) { Icon(Icons.Outlined.Close, null, tint = MonoColors.InkBlack) }
                             }
                         }
                         item {
@@ -403,6 +418,8 @@ fun ScannerScreen(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 OutlinedButton(
                                     onClick = { onOpenLabelStudio(p) },
+                                    colors = monoOutlinedButtonColors(),
+                                    border = monoOutlinedBorder(),
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(8.dp),
                                 ) { Text("Print 50×25mm", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MonoColors.InkBlack) }
@@ -411,6 +428,8 @@ fun ScannerScreen(
                                         val url = "${BuildConfig.WEBSITE_URL}/product/${p.productCode.ifBlank { p.id.toString() }}"
                                         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                     },
+                                    colors = monoOutlinedButtonColors(),
+                                    border = monoOutlinedBorder(),
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(8.dp),
                                 ) { Text("Open Website", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MonoColors.InkBlack) }
@@ -454,13 +473,13 @@ fun ScannerScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${prod.name} (Current: ${prod.availableStock})", fontSize = 13.sp, color = MonoColors.SlateText)
-                    OutlinedTextField(value = actionQty, onValueChange = { actionQty = it.filter(Char::isDigit) }, label = { Text("Quantity") }, singleLine = true)
-                    OutlinedTextField(value = actionReason, onValueChange = { actionReason = it }, label = { Text("Reason / Note") }, singleLine = true)
+                    OutlinedTextField(value = actionQty, onValueChange = { actionQty = it.filter(Char::isDigit) }, label = { Text("Quantity") }, colors = monoInputColors(), singleLine = true)
+                    OutlinedTextField(value = actionReason, onValueChange = { actionReason = it }, label = { Text("Reason / Note") }, colors = monoInputColors(), singleLine = true)
                 }
             },
             confirmButton = {
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
+                    colors = monoPrimaryButtonColors(),
                     onClick = {
                         val qty = actionQty.toIntOrNull() ?: 0
                         val clientTxnId = UUID.randomUUID().toString()
@@ -524,7 +543,7 @@ private fun QuickBtn(label: String, modifier: Modifier, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         modifier = modifier,
-        colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack),
+        colors = monoPrimaryButtonColors(),
         shape = RoundedCornerShape(8.dp),
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
     ) { Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1) }

@@ -30,6 +30,9 @@ import com.shivnoveltynx.business.data.model.ProductListItem
 import com.shivnoveltynx.business.data.model.VerifiedProduct
 import com.shivnoveltynx.business.ui.components.*
 import com.shivnoveltynx.business.ui.theme.MonoColors
+import com.shivnoveltynx.business.ui.theme.monoOutlinedBorder
+import com.shivnoveltynx.business.ui.theme.monoOutlinedButtonColors
+import com.shivnoveltynx.business.ui.theme.monoPrimaryButtonColors
 import kotlinx.coroutines.launch
 
 @Composable
@@ -220,7 +223,7 @@ fun ProductsScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Delete Product", color = MonoColors.SlateText, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
+                        Text("Delete Product", color = MonoColors.ErrorRed, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
                     }
                 }
             },
@@ -299,10 +302,10 @@ fun InventoryScreen(
                 }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onOpenAudit, colors = ButtonDefaults.buttonColors(containerColor = MonoColors.InkBlack), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                        Button(onClick = onOpenAudit, colors = monoPrimaryButtonColors(), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
                             Text("Physical Audit", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
-                        OutlinedButton(onClick = onOpenDuplicates, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                        OutlinedButton(onClick = onOpenDuplicates, colors = monoOutlinedButtonColors(), border = monoOutlinedBorder(), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
                             Text("Duplicate Check", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MonoColors.InkBlack)
                         }
                     }

@@ -1,11 +1,12 @@
 package com.shivnoveltynx.business.updater
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.net.Uri
 import androidx.core.content.FileProvider
 import com.shivnoveltynx.business.BuildConfig
 import com.shivnoveltynx.business.data.model.ReleaseInfo
@@ -16,20 +17,34 @@ import okhttp3.Request
 import org.json.JSONArray
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 /**
- * Verified GitHub Releases APK updater.
- * - Compares remote semantic version against BuildConfig.VERSION_NAME
- * - Downloads APK into private app storage
- * - Verifies SHA-256 digest (when published)
- * - Verifies APK signing certificate matches currently installed app (prevents tampered APKs!)
- * - Launches official Android installer (requires user confirmation, never silent install)
+ * Verified GitHub Releases APK updater — compatible with Android 7.0 (API 24) through Android 15/16+ (API 35+).
+ * - Dedicated OkHttp client with generous timeouts and full HTTPS redirect support (GitHub -> CDN)
+ * - Streams to .part temp file with live percentage progress callback
+ * - Cleans stale APKs before downloading
+ * - Verifies SHA-256 digest and permanent signing certificate (including key-rotation history on API 28+)
+ * - Explicitly grants FileProvider URI + ClipData permissions to package installer activities across all OEMs
  */
 object GitHubReleaseUpdater {
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
     fun isNewerVersion(remote: String?, current: String = BuildConfig.VERSION_NAME): Boolean {
         if (remote.isNullOrBlank()) return false
-        val rParts = remote.trim().removePrefix("v").removePrefix("snnx-v").split(".").map { it.toIntOrNull() ?: 0 }
-        val cParts = current.trim().removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
+        val rParts = remote.trim().removePrefix("snnx-v").removePrefix("SNNX-V").removePrefix("v").removePrefix("V")
+            .split(".").map { it.toIntOrNull() ?: 0 }
+        val cParts = current.trim().removePrefix("v").removePrefix("V")
+            .split(".").map { it.toIntOrNull() ?: 0 }
         val maxLen = maxOf(rParts.size, cParts.size)
         for (i in 0 until maxLen) {
             val rv = rParts.getOrElse(i) { 0 }
@@ -39,36 +54,92 @@ object GitHubReleaseUpdater {
         return false
     }
 
-    suspend fun downloadAndVerifyApk(context: Context, release: ReleaseInfo): Result<File> = withContext(Dispatchers.IO) {
+    suspend fun downloadAndVerifyApk(
+        context: Context,
+        release: ReleaseInfo,
+        onProgress: ((percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit)? = null,
+    ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val url = release.apkUrl ?: error("No APK download URL in release")
+            val url = release.apkUrl ?: error("No APK download URL found in release.")
             val dir = File(context.filesDir, "updates").apply { mkdirs() }
-            val apkFile = File(dir, "shiv-novelty-nx-${release.version ?: "latest"}.apk")
 
-            val req = Request.Builder().url(url).build()
-            OkHttpClient().newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("Download failed (HTTP ${resp.code})")
-                resp.body?.byteStream()?.use { input ->
-                    apkFile.outputStream().use { output -> input.copyTo(output) }
-                } ?: error("Empty APK response")
+            // Clean stale previous downloads to avoid wasting storage or serving corrupt partial APKs
+            dir.listFiles()?.forEach { old ->
+                runCatching { if (old.isFile) old.delete() }
+            }
+
+            val safeVer = (release.version ?: "latest").replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val partFile = File(dir, "shiv-novelty-nx-$safeVer.apk.part")
+            val finalFile = File(dir, "shiv-novelty-nx-$safeVer.apk")
+
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "ShivNoveltyNX-Android/${BuildConfig.VERSION_NAME}")
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("Download failed (HTTP ${resp.code}). Please check your internet connection.")
+                val body = resp.body ?: error("Empty APK response from server.")
+                val totalBytes = if (body.contentLength() > 0L) body.contentLength() else release.apkSize
+                var downloaded = 0L
+                var lastPct = -1
+
+                body.byteStream().use { input ->
+                    partFile.outputStream().use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            output.write(buf, 0, read)
+                            downloaded += read
+                            if (totalBytes > 0L) {
+                                val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    if (onProgress != null) {
+                                        withContext(Dispatchers.Main) {
+                                            onProgress(pct, downloaded, totalBytes)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+            }
+
+            if (!partFile.exists() || partFile.length() < 1024L * 1024L) {
+                partFile.delete()
+                error("Downloaded APK looks incomplete (${partFile.length()} bytes). Please retry.")
             }
 
             // 1. Verify SHA-256 integrity
             if (!release.sha256.isNullOrBlank()) {
-                val actual = sha256Of(apkFile)
+                val actual = sha256Of(partFile)
                 if (!actual.equals(release.sha256.trim(), ignoreCase = true)) {
-                    apkFile.delete()
-                    error("APK integrity check failed (SHA-256 mismatch). Update aborted.")
+                    partFile.delete()
+                    error("APK integrity check failed (SHA-256 mismatch). Update aborted for safety.")
                 }
             }
 
-            // 2. Verify signing identity matches installed app (skip only on debug builds)
-            if (!BuildConfig.DEBUG && !signaturesMatch(context, apkFile)) {
-                apkFile.delete()
-                error("Signing key mismatch: this device has an older build signed with a different key. Uninstall it once, then install the latest signed release from GitHub — all future updates will install automatically.")
+            // 2. Verify signing identity matches installed app (prevents Android package conflict error!)
+            if (!BuildConfig.DEBUG && !signaturesMatch(context, partFile)) {
+                partFile.delete()
+                error("Signing key mismatch: this phone has an older build signed with a different key. Uninstall it once and install v${release.version} from GitHub — all future updates will install automatically.")
             }
 
-            apkFile
+            if (finalFile.exists()) finalFile.delete()
+            if (!partFile.renameTo(finalFile)) {
+                partFile.copyTo(finalFile, overwrite = true)
+                partFile.delete()
+            }
+
+            if (onProgress != null) {
+                withContext(Dispatchers.Main) { onProgress(100, finalFile.length(), finalFile.length()) }
+            }
+
+            finalFile
         }
     }
 
@@ -77,13 +148,12 @@ object GitHubReleaseUpdater {
      */
     suspend fun fetchLatestDirectlyFromGitHub(): ReleaseInfo? = withContext(Dispatchers.IO) {
         runCatching {
-            val client = OkHttpClient()
             val req = Request.Builder()
                 .url("https://api.github.com/repos/${BuildConfig.GITHUB_REPO}/releases")
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "ShivNoveltyNX-Android/${BuildConfig.VERSION_NAME}")
                 .build()
-            client.newCall(req).execute().use { resp ->
+            httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext null
                 val arr = JSONArray(resp.body?.string().orEmpty())
                 for (i in 0 until arr.length()) {
@@ -107,7 +177,7 @@ object GitHubReleaseUpdater {
                     if (apkUrl.isNullOrBlank()) continue
                     val sha256 = shaUrl?.let { sUrl ->
                         runCatching {
-                            client.newCall(Request.Builder().url(sUrl).build()).execute().use { sr ->
+                            httpClient.newCall(Request.Builder().url(sUrl).build()).execute().use { sr ->
                                 if (sr.isSuccessful) sr.body?.string()?.trim()?.split(Regex("\\s+"))?.firstOrNull() else null
                             }
                         }.getOrNull()
@@ -129,27 +199,58 @@ object GitHubReleaseUpdater {
         }.getOrNull()
     }
 
+    /**
+     * Opens the official Android package installer cleanly across Android 7.0 (API 24) through Android 15/16+ (API 35+).
+     */
     fun launchInstaller(context: Context, apkFile: File): Result<Unit> = runCatching {
+        if (!apkFile.exists() || apkFile.length() == 0L) {
+            error("Update file missing. Tap Download & Install to retry.")
+        }
+
+        // Android 8.0+ (API 26+): check per-app "Install unknown apps" permission
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
             val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                 data = Uri.parse("package:${context.packageName}")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(permIntent)
-            error("Enable 'Allow from this source' in Settings, then tap Install Update again.")
+            error("Enable 'Allow from this source' in Settings, return here, and tap Install Update.")
         }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+
+        val authority = "${context.packageName}.fileprovider"
+        val uri = FileProvider.getUriForFile(context, authority, apkFile)
+
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            clipData = ClipData.newRawUri("APK Update", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
+
+        // Explicit grant for strict OEM installers (Xiaomi/HyperOS, Vivo, Oppo, Realme, Samsung) & Android 7.0/7.1
+        val matches = context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        for (info in matches) {
+            runCatching {
+                context.grantUriPermission(
+                    info.activityInfo.packageName,
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+        }
+
+        if (matches.isEmpty() && intent.resolveActivity(context.packageManager) == null) {
+            error("No APK installer found on this device. Open the release link in your browser to install.")
+        }
+
         context.startActivity(intent)
     }
 
     private fun sha256Of(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
-            val buf = ByteArray(8192)
+            val buf = ByteArray(16 * 1024)
             while (true) {
                 val read = input.read(buf)
                 if (read <= 0) break
@@ -162,22 +263,33 @@ object GitHubReleaseUpdater {
     @Suppress("DEPRECATION")
     private fun signaturesMatch(context: Context, apkFile: File): Boolean {
         val pm = context.packageManager
-        val installedSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-                .signingInfo?.apkContentsSigners?.map { it.toByteArray() }
-        } else {
-            pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-                .signatures?.map { it.toByteArray() }
-        } ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val installedInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                val installedSigs = (installedInfo.signingInfo?.apkContentsSigners?.toList().orEmpty() +
+                    installedInfo.signingInfo?.signingCertificateHistory?.toList().orEmpty())
+                    .map { it.toByteArray() }
+                if (installedSigs.isEmpty()) return false
 
-        val archiveSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
-                ?.signingInfo?.apkContentsSigners?.map { it.toByteArray() }
-        } else {
-            pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
-                ?.signatures?.map { it.toByteArray() }
-        } ?: return false
+                val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+                    ?: return false
+                val archiveSigs = (archiveInfo.signingInfo?.apkContentsSigners?.toList().orEmpty() +
+                    archiveInfo.signingInfo?.signingCertificateHistory?.toList().orEmpty())
+                    .map { it.toByteArray() }
+                if (archiveSigs.isEmpty()) return false
 
-        return archiveSigs.any { a -> installedSigs.any { i -> a.contentEquals(i) } }
+                archiveSigs.any { a -> installedSigs.any { i -> a.contentEquals(i) } }
+            } else {
+                // Android 7.0 – 8.1 (API 24 – 27)
+                val installedSigs = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+                    .signatures?.map { it.toByteArray() }.orEmpty()
+                val archiveSigs = pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
+                    ?.signatures?.map { it.toByteArray() }.orEmpty()
+                if (installedSigs.isEmpty() || archiveSigs.isEmpty()) return false
+                archiveSigs.any { a -> installedSigs.any { i -> a.contentEquals(i) } }
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 }
