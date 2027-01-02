@@ -107,7 +107,9 @@ const broadcast = async (req, res) => {
     const subs = await pool.query('SELECT email, name FROM src_newsletter_subscribers WHERE is_active=TRUE');
     if (!subs.rows.length) return res.json({ message: 'No active subscribers', sent: 0 });
 
-    const publicSite = require('../utils/publicUrls').getPublicSiteUrl();
+    const { getBrandByBusinessId } = require('../services/tenantBrandContext');
+    const brand = await getBrandByBusinessId(Number(req.tenant?.business_id || req.user?.business_id || 1));
+    const publicSite = brand.website || require('../utils/publicUrls').getPublicSiteUrl();
     let sent = 0;
     for (let i = 0; i < subs.rows.length; i += 10) {
       const batch = subs.rows.slice(i, i + 10);
@@ -115,7 +117,9 @@ const broadcast = async (req, res) => {
         batch.map(s => sendMail(
           s.email,
           subject,
-          offerEmail(s.name || null, subject, message, ctaText || 'Shop Now', ctaUrl || publicSite, type)
+          offerEmail(s.name || null, subject, message, ctaText || 'Shop Now', ctaUrl || publicSite, type),
+          [],
+          { brand }
         ))
       );
       sent += results.filter(r => r.status === 'fulfilled' && r.value === true).length;

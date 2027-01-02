@@ -679,12 +679,19 @@ router.post('/orders/:id/notify', ...requireDocAdmin, async (req, res) => {
     }
 
     const bizName = snap.business?.name || 'Our Store';
+    const { getBrandByBusinessId } = require('../services/tenantBrandContext');
+    const brand = await getBrandByBusinessId(businessId);
     const pdfBuf = await renderDocumentPdfBuffer(doc);
+    const accentBg = snap.business?.accent_color || (brand.isPrimary ? '#0F2142' : '#111111');
+    const emailLogo = brand.logoUrl
+      ? `<img src="${brand.logoUrl}" alt="${bizName}" style="height:44px;width:auto;max-width:180px;display:block;margin-bottom:8px;background:#FBF8F1;padding:4px 8px;border-radius:6px;" />`
+      : '';
     const html = `
       <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;">
-        <div style="background:${snap.business?.accent_color || '#0F2142'};color:#ffffff;padding:20px 24px;">
+        <div style="background:${accentBg};color:#ffffff;padding:20px 24px;">
+          ${emailLogo}
           <h2 style="margin:0;font-size:20px;">${bizName}</h2>
-          <p style="margin:4px 0 0;font-size:12px;opacity:0.85;">${snap.business?.tagline || ''}</p>
+          <p style="margin:4px 0 0;font-size:12px;opacity:0.85;">${snap.business?.tagline || brand.tagline || ''}</p>
         </div>
         <div style="padding:24px;color:#1f2937;font-size:14px;line-height:1.6;">
           <p>Hi <strong>${snap.customer?.name || 'Customer'}</strong>,</p>
@@ -694,13 +701,13 @@ router.post('/orders/:id/notify', ...requireDocAdmin, async (req, res) => {
             <tr><td style="padding:6px 0;color:#6b7280;">Amount</td><td style="text-align:right;font-weight:bold;">₹${Number(doc.grand_total).toFixed(2)}</td></tr>
             <tr><td style="padding:6px 0;color:#6b7280;">Verify Document</td><td style="text-align:right;"><a href="${doc.qr_url}">Verify Online</a></td></tr>
           </table>
-          <p style="font-size:12px;color:#6b7280;margin-top:20px;">Support: ${snap.business?.email || ''} ${snap.business?.phone ? `· ${snap.business.phone}` : ''}</p>
+          <p style="font-size:12px;color:#6b7280;margin-top:20px;">Support: ${snap.business?.email || brand.email} ${(snap.business?.phone || brand.phone) ? `· ${snap.business?.phone || brand.phone}` : ''}</p>
         </div>
       </div>`;
 
     const sent = await sendMail(custEmail, `Your Invoice ${doc.doc_number} — ${bizName}`, html, [
       { filename: `${doc.doc_number.replace(/[^A-Za-z0-9_-]/g, '_')}.pdf`, content: pdfBuf, contentType: 'application/pdf' },
-    ]);
+    ], { brand });
 
     await logDocAudit(pool, {
       businessId,

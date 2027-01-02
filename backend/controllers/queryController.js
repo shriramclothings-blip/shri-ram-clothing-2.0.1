@@ -1,8 +1,9 @@
 const { pool } = require('../config/db');
-const { sendMail } = require('../services/mailService');
+const { sendMail } = require('./mailService');
+const { getBrandByBusinessId } = require('./tenantBrandContext');
 const getNotifCtrl = () => require('./notificationController');
 
-const genTicketId = () => 'SRC-' + Date.now().toString(36).toUpperCase().slice(-6) + Math.random().toString(36).slice(2,5).toUpperCase();
+const genTicketId = (prefix = 'SRC') => prefix + '-' + Date.now().toString(36).toUpperCase().slice(-6) + Math.random().toString(36).slice(2,5).toUpperCase();
 
 // ── Public: Submit query ──────────────────────────────────────────────────────
 const submitQuery = async (req, res) => {
@@ -10,8 +11,10 @@ const submitQuery = async (req, res) => {
   if (!name || !email || !subject || !message)
     return res.status(400).json({ message: 'Name, email, subject and message are required' });
 
+  const bizId = Number(req.tenant?.business_id || req.user?.business_id || 1);
+  const brand = await getBrandByBusinessId(bizId);
   const attachment_url = req.file?.path || null;
-  const ticket_id = genTicketId();
+  const ticket_id = genTicketId(brand.isPrimary ? 'SRC' : 'SNX');
   const user_id = req.user?.id || null;
 
   try {
@@ -22,32 +25,47 @@ const submitQuery = async (req, res) => {
     );
     const query = result.rows[0];
 
-    // Auto-reply to customer
-    await sendMail(email, `We received your query — Ticket #${ticket_id}`,
-      `<div style="font-family:sans-serif;max-width:560px;margin:auto">
-        <h2 style="color:#1e1b18;border-bottom:2px solid #c9a96e;padding-bottom:8px">Shri Ram Clothings — Support</h2>
-        <p>Hi ${name},</p>
-        <p>Thank you for reaching out! We've received your query and our team will respond within <strong>24–48 hours</strong>.</p>
-        <div style="background:#f9fafb;border-radius:8px;padding:16px;margin:16px 0">
-          <p><strong>Ticket ID:</strong> ${ticket_id}</p>
-          <p><strong>Subject:</strong> ${subject}</p>
-          <p><strong>Message:</strong> ${message}</p>
+    // Auto-reply to customer (strictly tenant-branded)
+    const accent = brand.isPrimary ? '#c9a96e' : '#111111';
+    const headerBg = brand.isPrimary ? '#1e1b18' : '#111111';
+    await sendMail(email, `We received your query — Ticket #${ticket_id} | ${brand.shortName}`,
+      `<div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden">
+        <div style="background:${headerBg};padding:20px 24px;color:#fff;border-bottom:3px solid ${accent}">
+          ${brand.logoUrl ? `<img src="${brand.logoUrl}" alt="${brand.shortName}" style="height:40px;width:auto;display:block;margin-bottom:6px;background:#FBF8F1;padding:4px 8px;border-radius:6px" />` : ''}
+          <h2 style="margin:0;font-size:18px;color:#fff">${brand.shortName} — Support</h2>
         </div>
-        <p style="color:#888;font-size:12px">Please keep your Ticket ID for reference.</p>
-      </div>`
+        <div style="padding:24px">
+          <p>Hi ${name},</p>
+          <p>Thank you for reaching out! We've received your query and our team will respond within <strong>24–48 hours</strong>.</p>
+          <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:16px;margin:16px 0">
+            <p style="margin:4px 0"><strong>Ticket ID:</strong> ${ticket_id}</p>
+            <p style="margin:4px 0"><strong>Subject:</strong> ${subject}</p>
+            <p style="margin:4px 0"><strong>Message:</strong> ${message}</p>
+          </div>
+          <p style="color:#6b7280;font-size:12px">Support: ${brand.email} · ${brand.phone} · ${brand.siteHost}</p>
+        </div>
+      </div>`,
+      [],
+      { brand }
     ).catch(() => {});
 
-    // Notify admin
-    const adminRes = await pool.query("SELECT email FROM src_users WHERE role='admin' LIMIT 1");
-    if (adminRes.rows.length) {
-      await sendMail(adminRes.rows[0].email, `New Support Query #${ticket_id} — ${subject}`,
+    // Notify ONLY this tenant's admin (prevents cross-tenant email leaks!)
+    const adminRes = await pool.query(
+      "SELECT email FROM src_users WHERE business_id=$1 AND role IN ('admin','super_admin') ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END LIMIT 1",
+      [bizId]
+    );
+    const adminEmail = adminRes.rows[0]?.email || (brand.isPrimary ? null : brand.email);
+    if (adminEmail) {
+      await sendMail(adminEmail, `New Support Query #${ticket_id} — ${subject}`,
         `<div style="font-family:sans-serif;max-width:560px;margin:auto">
-          <h2 style="color:#f97316">New Customer Query</h2>
+          <h2 style="color:#111111">New Customer Query (${brand.shortName})</h2>
           <p><strong>Ticket:</strong> ${ticket_id}</p>
           <p><strong>From:</strong> ${name} (${email})</p>
           <p><strong>Subject:</strong> ${subject}</p>
           <p><strong>Message:</strong> ${message}</p>
-        </div>`
+        </div>`,
+        [],
+        { brand }
       ).catch(() => {});
     }
 

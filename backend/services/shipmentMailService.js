@@ -3,6 +3,7 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const { sendMail } = require('./mailService');
+const { getBrandByBusinessId, getActiveBrand } = require('./tenantBrandContext');
 
 let pool = null;
 try {
@@ -83,6 +84,7 @@ const enrichEmailContext = async (email, name, shipment = {}, order = {}) => {
         const res = await pool.query(
           `SELECT
              o.id             AS db_order_pk,
+             o.business_id    AS order_business_id,
              o.order_id       AS order_number,
              o.user_id        AS order_user_id,
              o.full_name      AS order_full_name,
@@ -119,6 +121,7 @@ const enrichEmailContext = async (email, name, shipment = {}, order = {}) => {
         const res = await pool.query(
           `SELECT
              id               AS db_order_pk,
+             business_id      AS order_business_id,
              order_id         AS order_number,
              user_id          AS order_user_id,
              full_name        AS order_full_name,
@@ -226,7 +229,9 @@ const enrichEmailContext = async (email, name, shipment = {}, order = {}) => {
     } catch (_) {}
   }
 
-  return { order: mergedOrder, shipment: mergedShipment, trackingUrl };
+  const bizId = Number(dbOrder?.order_business_id || o.business_id || s.business_id || getActiveBrand()?.business_id || 1);
+  const brand = await getBrandByBusinessId(bizId).catch(() => getActiveBrand());
+  return { order: mergedOrder, shipment: mergedShipment, trackingUrl, brand };
 };
 
 // ─── UI Primitives (Table-based for Outlook, Gmail & Mobile compatibility) ────
@@ -750,7 +755,7 @@ const sendShipmentCreated = async (email, name, shipment, order = {}) => {
   const ctx = await enrichEmailContext(email, name, shipment, order);
   const subject = `Order Confirmed — #${ctx.order.order_id} | Shri Ram Clothings`;
   const html = buildShipmentCreatedHtml(ctx.order, ctx.shipment, ctx.trackingUrl);
-  return sendMail(email, subject, html);
+  return sendMail(email, subject, html, [], { brand: ctx.brand });
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -796,7 +801,7 @@ const sendShipmentPacked = async (email, name, shipment, order = {}) => {
   const ctx = await enrichEmailContext(email, name, shipment, order);
   const subject = `Order Packed & Ready to Ship — #${ctx.order.order_id} | Shri Ram Clothings`;
   const html = buildShipmentPackedHtml(ctx.order, ctx.shipment, ctx.trackingUrl);
-  return sendMail(email, subject, html);
+  return sendMail(email, subject, html, [], { brand: ctx.brand });
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -847,7 +852,7 @@ const sendShipmentDispatched = async (email, name, shipment, order = {}) => {
   const ctx = await enrichEmailContext(email, name, shipment, order);
   const subject = `Your Order is On Its Way — #${ctx.order.order_id} | Shri Ram Clothings`;
   const html = buildShipmentDispatchedHtml(ctx.order, ctx.shipment, ctx.trackingUrl);
-  return sendMail(email, subject, html);
+  return sendMail(email, subject, html, [], { brand: ctx.brand });
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -902,7 +907,7 @@ const sendOutForDelivery = async (email, name, shipment, order = {}) => {
   const ctx = await enrichEmailContext(email, name, shipment, order);
   const subject = `Out for Delivery Today — #${ctx.order.order_id} | Shri Ram Clothings`;
   const html = buildOutForDeliveryHtml(ctx.order, ctx.shipment, ctx.trackingUrl);
-  return sendMail(email, subject, html);
+  return sendMail(email, subject, html, [], { brand: ctx.brand });
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -960,7 +965,7 @@ const sendShipmentDelivered = async (email, name, shipment, order = {}) => {
   const ctx = await enrichEmailContext(email, name, shipment, order);
   const subject = `Order Delivered — #${ctx.order.order_id} | Shri Ram Clothings`;
   const html = buildShipmentDeliveredHtml(ctx.order, ctx.shipment, ctx.trackingUrl);
-  return sendMail(email, subject, html);
+  return sendMail(email, subject, html, [], { brand: ctx.brand });
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1000,7 +1005,7 @@ const sendDeliveryFailed = async (email, name, shipment, order = {}, attempt = 1
   const ctx = await enrichEmailContext(email, name, shipment, order);
   const subject = `Delivery Attempt ${attempt} Failed — #${ctx.order.order_id} | Shri Ram Clothings`;
   const html = buildDeliveryFailedHtml(ctx.order, ctx.shipment, ctx.trackingUrl, attempt);
-  return sendMail(email, subject, html);
+  return sendMail(email, subject, html, [], { brand: ctx.brand });
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1040,7 +1045,7 @@ const sendRTOInitiated = async (email, name, shipment, order = {}) => {
   const ctx = await enrichEmailContext(email, name, shipment, order);
   const subject = `Order Returning to Warehouse (RTO) — #${ctx.order.order_id} | Shri Ram Clothings`;
   const html = buildRTOInitiatedHtml(ctx.order, ctx.shipment, ctx.trackingUrl);
-  return sendMail(email, subject, html);
+  return sendMail(email, subject, html, [], { brand: ctx.brand });
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1095,7 +1100,7 @@ const sendReturnInitiated = async (email, name, shipment, returnId, reason, orde
   const ctx = await enrichEmailContext(email, name, shipment, order);
   const subject = `Return Request Received — ${returnId} | Shri Ram Clothings`;
   const html = buildReturnInitiatedHtml(ctx.order, ctx.shipment, returnId, reason);
-  return sendMail(email, subject, html);
+  return sendMail(email, subject, html, [], { brand: ctx.brand });
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1152,7 +1157,7 @@ const sendReturnApproved = async (email, name, shipment, returnId, order = {}) =
   const ctx = await enrichEmailContext(email, name, shipment, order);
   const subject = `Return Approved — ${returnId} | Shri Ram Clothings`;
   const html = buildReturnApprovedHtml(ctx.order, ctx.shipment, returnId);
-  return sendMail(email, subject, html);
+  return sendMail(email, subject, html, [], { brand: ctx.brand });
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1192,7 +1197,7 @@ const sendShipmentCancelled = async (email, name, shipment, reason, order = {}) 
   const ctx = await enrichEmailContext(email, name, shipment, order);
   const subject = `Shipment Cancelled — #${ctx.order.order_id} | Shri Ram Clothings`;
   const html = buildShipmentCancelledHtml(ctx.order, ctx.shipment, reason);
-  return sendMail(email, subject, html);
+  return sendMail(email, subject, html, [], { brand: ctx.brand });
 };
 
 module.exports = {

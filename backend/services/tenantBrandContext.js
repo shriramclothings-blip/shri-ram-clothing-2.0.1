@@ -133,6 +133,9 @@ function applyBrandToText(input, brandOverride = undefined) {
     .replace(/https?:\/\/[^"'\s>]*\/logo-(?:light|dark)\.png/gi, brand.logoUrl || '')
     .replace(/https?:\/\/[^"'\s>]*\/logo\.png/gi, brand.logoUrl || '');
 
+  // Fix legacy shipping-policy route -> /shipping for Shiv Novelty NX
+  out = out.replace(/\/shipping-policy\b/gi, '/shipping');
+
   // Emails & domains
   out = out
     .replace(/support@shriramclothings\.in/gi, brand.email)
@@ -149,7 +152,9 @@ function applyBrandToText(input, brandOverride = undefined) {
     .replace(/Shri Ram Clothing's/gi, brand.shortName)
     .replace(/Shri Ram Clothings/gi, brand.shortName)
     .replace(/Shri Ram Clothing/gi, brand.shortName)
+    .replace(/Shri Ram Express/gi, `${brand.shortName} Express`)
     .replace(/Dinesh Global Enterprise Private Limited/gi, 'Dinesh Global Enterprises Pvt. Ltd.')
+    .replace(/Dinesh Global Enterprise Pvt\. Ltd\./gi, 'Dinesh Global Enterprises Pvt. Ltd.')
     .replace(/Wear the Elegance/gi, brand.tagline)
     .replace(/Style\s*\|\s*Comfort\s*\|\s*Confidence/gi, brand.tagline)
     .replace(/Silver Square Link,?\s*Near Sravan Choukdi,?\s*Bharuch,?\s*Gujarat\s*-?\s*392001,?\s*India/gi, brand.address)
@@ -157,7 +162,10 @@ function applyBrandToText(input, brandOverride = undefined) {
     .replace(/Silver Square Link,?\s*Near Sravan Choukdi/gi, `${brand.shortName} Retail Hub`)
     .replace(/\+91[\s-]?87588[\s-]?69112/g, brand.phone)
     .replace(/\b918758869112\b/g, brand.phoneE164)
-    .replace(/\b87588[\s-]?69112\b/g, brand.phoneDigits);
+    .replace(/\b87588[\s-]?69112\b/g, brand.phoneDigits)
+    .replace(/\+91[\s-]?91049[\s-]?58505/g, brand.phone)
+    .replace(/\b919104958505\b/g, brand.phoneE164)
+    .replace(/\b91049[\s-]?58505\b/g, brand.phoneDigits);
 
   return out
     .split(BACKEND_SENTINEL).join('shri-ram-clothing-2-0-1.onrender.com')
