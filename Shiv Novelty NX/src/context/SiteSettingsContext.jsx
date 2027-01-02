@@ -14,7 +14,7 @@ const DEFAULTS = {
   seo_keywords: 'Shiv Novelty NX, beauty products India, hair clips, imitation jewellery, scrunchies, daily essentials, gadgets, online shopping India',
   footer_description: 'Shiv Novelty NX brings you trending beauty & personal care, imitation jewellery, hair accessories, daily essentials, bags, gadgets, and multipurpose tools at honest prices.',
   footer_phone: '+91 79846 26447',
-  footer_email: 'support@shivnoveltynx.com',
+  footer_email: 'support@shivnoveltynx.in',
   footer_whatsapp: '917984626447',
   footer_address: 'Shiv Novelty NX Retail Hub, India',
   footer_maps_url: '',

@@ -21,7 +21,7 @@ import {
 
 const SHIPMENT_PORTAL_URL =
   import.meta?.env?.VITE_SHIPMENT_PORTAL_URL ||
-  'https://shipment.shivnoveltynx.com';
+  'https://shipment.shivnoveltynx.in';
 
 const getAuthToken = () => {
   try {

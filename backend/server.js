@@ -505,10 +505,238 @@ async function fetchProductsForSitemap() {
   });
 }
 
+  const isSnnxSitemapReq = (req) => {
+    const t = String(req.query?.tenant || '').trim().toLowerCase();
+    const h = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
+    return t === 'shiv_novelty_nx' || t === 'shiv-novelty-nx' || h.includes('shivnoveltynx') || req.tenant?.tenant_key === 'shiv_novelty_nx';
+  };
+
+  const SNNX_SITE_URL = 'https://www.shivnoveltynx.in';
+  let _snnxSitemapMainCache   = null;
+  let _snnxSitemapImagesCache = null;
+  let _snnxSitemapIndexCache  = null;
+  const SNNX_SITEMAP_TTL_MS   = 60 * 60 * 1000; // 1 hour cache so new products index fast
+
+  const getSnnxStaticRoutes = (t) => [
+    { path: '/',                                    changefreq: 'daily',   priority: 1.0,  lastmod: t, images: [
+      { url: `${SNNX_SITE_URL}/og-image.jpg`,   title: 'Shiv Novelty NX - Shop Smart. Live Better.', caption: 'Beauty, Jewellery, Hair Accessories, Daily Essentials & More in India' },
+      { url: `${SNNX_SITE_URL}/logo-dark.png`,  title: 'Shiv Novelty NX Official Logo', caption: 'Official emblem of Shiv Novelty NX' },
+    ] },
+    { path: '/shop',                                changefreq: 'daily',   priority: 0.95, lastmod: t },
+    { path: '/shop?featured=true',                  changefreq: 'daily',   priority: 0.85, lastmod: t },
+    { path: '/shop?sort=popular',                   changefreq: 'daily',   priority: 0.85, lastmod: t },
+    { path: '/shop?category=beauty-personal-care',  changefreq: 'weekly',  priority: 0.85, lastmod: t },
+    { path: '/shop?category=jewellery-imitation',   changefreq: 'weekly',  priority: 0.85, lastmod: t },
+    { path: '/shop?category=hair-accessories',      changefreq: 'weekly',  priority: 0.85, lastmod: t },
+    { path: '/shop?category=daily-essentials',      changefreq: 'weekly',  priority: 0.8,  lastmod: t },
+    { path: '/shop?category=general-accessories',   changefreq: 'weekly',  priority: 0.8,  lastmod: t },
+    { path: '/shop?category=electronics-gadgets',   changefreq: 'weekly',  priority: 0.8,  lastmod: t },
+    { path: '/shop?category=general-purpose-tools', changefreq: 'weekly',  priority: 0.75, lastmod: t },
+    { path: '/shop?category=trending-featured',     changefreq: 'weekly',  priority: 0.8,  lastmod: t },
+    { path: '/contact',       changefreq: 'monthly', priority: 0.6 },
+    { path: '/track-order',   changefreq: 'monthly', priority: 0.6 },
+    { path: '/track-query',   changefreq: 'monthly', priority: 0.5 },
+    { path: '/my-billing',    changefreq: 'monthly', priority: 0.5 },
+    { path: '/privacy',       changefreq: 'yearly',  priority: 0.3 },
+    { path: '/terms',         changefreq: 'yearly',  priority: 0.3 },
+    { path: '/refund',        changefreq: 'yearly',  priority: 0.3 },
+    { path: '/return-policy', changefreq: 'yearly',  priority: 0.3 },
+    { path: '/shipping',      changefreq: 'yearly',  priority: 0.3 },
+    { path: '/cancellation',  changefreq: 'yearly',  priority: 0.3 },
+    { path: '/cookies',       changefreq: 'yearly',  priority: 0.3 },
+    { path: '/disclaimer',    changefreq: 'yearly',  priority: 0.3 },
+    { path: '/legal',         changefreq: 'yearly',  priority: 0.3 },
+  ];
+
+  async function fetchSnnxProductsAndCatsForSitemap() {
+    const { pool } = require('./config/db');
+    const bRes = await pool.query(
+      `SELECT id FROM src_businesses WHERE tenant_key = 'shiv_novelty_nx' OR slug = 'shiv-novelty-nx' LIMIT 1`
+    );
+    const snnxBizId = bRes.rows[0]?.id || 179;
+
+    const [catRes, prodRes] = await Promise.all([
+      pool.query(
+        `SELECT slug, name FROM src_categories WHERE business_id = $1 AND slug IS NOT NULL AND slug <> '' ORDER BY name ASC`,
+        [snnxBizId]
+      ).catch(() => ({ rows: [] })),
+      pool.query(`
+        SELECT
+          p.id, p.product_code, p.title, p.description, p.updated_at, p.created_at,
+          c.name AS category_name,
+          COALESCE(
+            json_agg(
+              json_build_object('url', pi.image_url, 'primary', pi.is_primary)
+              ORDER BY pi.is_primary DESC, pi.sort_order ASC
+            ) FILTER (WHERE pi.image_url IS NOT NULL),
+            '[]'
+          ) AS images
+        FROM src_products p
+        LEFT JOIN src_categories c ON c.id = p.category_id
+        LEFT JOIN src_product_images pi ON pi.product_id = p.id
+        WHERE p.status = 'approved' AND p.deleted_at IS NULL AND p.business_id = $1
+        GROUP BY p.id, p.product_code, p.title, p.description, p.updated_at, p.created_at, c.name
+        ORDER BY COALESCE(p.updated_at, p.created_at) DESC
+      `, [snnxBizId]),
+    ]);
+
+    const t = today();
+    const categoryEntries = catRes.rows.map((c) => ({
+      loc: `${SNNX_SITE_URL}/shop?category=${encodeURIComponent(c.slug)}`,
+      lastmod: t,
+      changefreq: 'weekly',
+      priority: 0.8,
+      images: [],
+    }));
+
+    const productEntries = prodRes.rows.map((p) => {
+      const catLabel = p.category_name || 'Lifestyle & Retail';
+      const imgObjects = (p.images || []).slice(0, 10).map((img, idx) => ({
+        url: toHttpsUrl(img.url),
+        title: `${p.title} - ${catLabel} | Shiv Novelty NX${idx > 0 ? ` (Photo ${idx + 1})` : ''}`,
+        caption: `${p.title} by Shiv Novelty NX (${catLabel})${p.description ? ' - ' + p.description.slice(0, 90).replace(/\s+/g, ' ') : ''}`,
+      }));
+      return {
+        loc: `${SNNX_SITE_URL}/product/${p.id}`,
+        lastmod: toLastMod(p.updated_at || p.created_at),
+        changefreq: 'weekly',
+        priority: 0.85,
+        images: imgObjects,
+      };
+    });
+
+    return { categoryEntries, productEntries };
+  }
+
+  const serveSnnxIndex = (req, res) => {
+    if (_snnxSitemapIndexCache && (Date.now() - _snnxSitemapIndexCache.builtAt) < SNNX_SITEMAP_TTL_MS) {
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.status(200).send(_snnxSitemapIndexCache.xml);
+    }
+    const t = today();
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap>
+    <loc>${SNNX_SITE_URL}/sitemap.xml</loc>
+    <lastmod>${t}</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>${SNNX_SITE_URL}/sitemap-images.xml</loc>
+    <lastmod>${t}</lastmod>
+  </sitemap>
+</sitemapindex>\n`;
+    _snnxSitemapIndexCache = { xml, builtAt: Date.now() };
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.status(200).send(xml);
+  };
+
+  const serveSnnxMain = async (req, res) => {
+    if (_snnxSitemapMainCache && (Date.now() - _snnxSitemapMainCache.builtAt) < SNNX_SITEMAP_TTL_MS) {
+      res.setHeader('X-Sitemap', 'snnx-cached');
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=600');
+      return res.status(200).send(_snnxSitemapMainCache.xml);
+    }
+    const t = today();
+    const staticRoutes = getSnnxStaticRoutes(t);
+    const seenLocs = new Set();
+    try {
+      const { categoryEntries, productEntries } = await fetchSnnxProductsAndCatsForSitemap();
+      const staticEntries = staticRoutes.map((r) => ({
+        loc: `${SNNX_SITE_URL}${r.path}`,
+        lastmod: r.lastmod,
+        changefreq: r.changefreq,
+        priority: r.priority,
+        images: r.images || [],
+      }));
+      const merged = [...staticEntries, ...categoryEntries, ...productEntries].filter((e) => {
+        if (seenLocs.has(e.loc)) return false;
+        seenLocs.add(e.loc);
+        return true;
+      });
+      const xml =
+        `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n` +
+        `        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n` +
+        merged.map(makeSitemapUrlEntry).join('\n') +
+        `\n</urlset>\n`;
+      _snnxSitemapMainCache = { xml, builtAt: Date.now() };
+      res.setHeader('X-Sitemap', 'snnx-fresh');
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=600');
+      return res.status(200).send(xml);
+    } catch (err) {
+      console.error('[sitemap-snnx] error:', err.message);
+      const fallback =
+        `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n` +
+        `        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n` +
+        staticRoutes.map((r) => makeSitemapUrlEntry({ loc: `${SNNX_SITE_URL}${r.path}`, lastmod: r.lastmod, changefreq: r.changefreq, priority: r.priority, images: r.images })).join('\n') +
+        `\n</urlset>\n`;
+      res.setHeader('X-Sitemap', 'snnx-fallback');
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).send(fallback);
+    }
+  };
+
+  const serveSnnxImages = async (req, res) => {
+    if (_snnxSitemapImagesCache && (Date.now() - _snnxSitemapImagesCache.builtAt) < SNNX_SITEMAP_TTL_MS) {
+      res.setHeader('X-Sitemap', 'snnx-images-cached');
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=600');
+      return res.status(200).send(_snnxSitemapImagesCache.xml);
+    }
+    try {
+      const { productEntries } = await fetchSnnxProductsAndCatsForSitemap();
+      const withImages = productEntries.filter((p) => p.images && p.images.length > 0);
+      const homeEntry = {
+        loc: `${SNNX_SITE_URL}/`,
+        images: [
+          { url: `${SNNX_SITE_URL}/og-image.jpg`,  title: 'Shiv Novelty NX - Shop Smart. Live Better.', caption: 'Multi-category retail store for Beauty, Jewellery, Hair Accessories & Essentials' },
+          { url: `${SNNX_SITE_URL}/logo-dark.png`, title: 'Shiv Novelty NX Official Logo', caption: 'Official brand logo' },
+          { url: `${SNNX_SITE_URL}/logo-light.png`, title: 'Shiv Novelty NX Ivory Logo', caption: 'Official brand emblem' },
+        ],
+      };
+      const xml =
+        `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n` +
+        `        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n` +
+        [homeEntry, ...withImages].map((e) => makeSitemapUrlEntry({ loc: e.loc, images: e.images })).join('\n') +
+        `\n</urlset>\n`;
+      _snnxSitemapImagesCache = { xml, builtAt: Date.now() };
+      res.setHeader('X-Sitemap', 'snnx-images-fresh');
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=600');
+      return res.status(200).send(xml);
+    } catch (err) {
+      console.error('[sitemap-snnx-images] error:', err.message);
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      return res.status(200).send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>\n`);
+    }
+  };
+
+  app.get('/sitemap-snnx.xml', serveSnnxMain);
+  app.get('/sitemap-snnx-images.xml', serveSnnxImages);
+  app.get('/sitemap-snnx-index.xml', serveSnnxIndex);
+  app.get('/sitemap-snnx-refresh', (req, res) => {
+    const secret = process.env.SITEMAP_REFRESH_SECRET || 'shriram-sitemap-refresh';
+    if (req.query.secret !== secret) return res.status(403).json({ error: 'Forbidden' });
+    _snnxSitemapMainCache = null;
+    _snnxSitemapImagesCache = null;
+    _snnxSitemapIndexCache = null;
+    res.json({ ok: true, message: 'Shiv Novelty NX sitemap cache cleared.' });
+  });
+
 app.locals.clearSitemapCache = () => {
-  _sitemapMainCache   = null;
-  _sitemapImagesCache = null;
-  _sitemapIndexCache  = null;
+  _sitemapMainCache       = null;
+  _sitemapImagesCache     = null;
+  _sitemapIndexCache      = null;
+  _snnxSitemapMainCache   = null;
+  _snnxSitemapImagesCache = null;
+  _snnxSitemapIndexCache  = null;
 };
 
 // ── Sitemap cache flush (admin use: GET /sitemap-refresh?secret=YOUR_SECRET) ─
@@ -522,6 +750,7 @@ app.get('/sitemap-refresh', (req, res) => {
 
 // ── sitemap_index.xml ─────────────────────────────────────────────────────
 app.get('/sitemap_index.xml', (req, res) => {
+  if (isSnnxSitemapReq(req)) return serveSnnxIndex(req, res);
   if (_sitemapIndexCache && (Date.now() - _sitemapIndexCache.builtAt) < SITEMAP_CACHE_TTL_MS) {
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=21600');
@@ -551,6 +780,7 @@ app.get('/sitemap_index.xml', (req, res) => {
 
 // ── sitemap.xml — main store (static pages + all products WITH images) ───
 app.get('/sitemap.xml', async (req, res) => {
+  if (isSnnxSitemapReq(req)) return serveSnnxMain(req, res);
   if (_sitemapMainCache && (Date.now() - _sitemapMainCache.builtAt) < SITEMAP_CACHE_TTL_MS) {
     res.setHeader('X-Sitemap', 'v4-cached');
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
@@ -605,6 +835,7 @@ app.get('/sitemap.xml', async (req, res) => {
 
 // ── sitemap-images.xml — dedicated Google Images sitemap for all products ──
 app.get('/sitemap-images.xml', async (req, res) => {
+  if (isSnnxSitemapReq(req)) return serveSnnxImages(req, res);
   if (_sitemapImagesCache && (Date.now() - _sitemapImagesCache.builtAt) < SITEMAP_CACHE_TTL_MS) {
     res.setHeader('X-Sitemap', 'v4-images-cached');
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
@@ -741,7 +972,7 @@ app.get(['/og/product/:id', '/p/:id', '/api/og/product/:id'], async (req, res) =
       }
     }
     const ogBrandName = isSnnx ? 'Shiv Novelty NX' : 'Shri Ram Clothings';
-    const ogSiteUrl = isSnnx ? 'https://shivnoveltynx.com' : SITE_URL;
+    const ogSiteUrl = isSnnx ? 'https://www.shivnoveltynx.in' : SITE_URL;
     const ogDefaultCat = isSnnx ? 'Lifestyle & Retail' : 'Menswear';
 
     const r = await pool.query(`

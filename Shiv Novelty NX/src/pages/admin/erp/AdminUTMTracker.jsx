@@ -6,7 +6,7 @@ import LiveVisitorMap from './LiveVisitorMap/LiveVisitorMap.jsx';
 import { getBackendConfig } from '../../../config/apiConfig';
 
 const BACKEND = getBackendConfig().url;
-const SITE    = import.meta.env.VITE_SITE_URL || 'https://www.shivnoveltynx.com';
+const SITE    = import.meta.env.VITE_SITE_URL || 'https://www.shivnoveltynx.in';
 
 const SOURCES = ['whatsapp', 'instagram', 'facebook', 'email', 'sms', 'telegram', 'youtube', 'twitter', 'google', 'other'];
 const MEDIUMS = ['social', 'message', 'email', 'organic', 'paid', 'referral', 'influencer'];
@@ -279,7 +279,7 @@ export default function AdminUTMTracker() {
             <div>
               <label style={{ fontSize: 11, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 4 }}>Destination URL *</label>
               <input value={form.destination} onChange={e => setForm(f => ({ ...f, destination: e.target.value }))}
-                placeholder="https://www.shivnoveltynx.com/shop" style={inp} required />
+                placeholder="https://www.shivnoveltynx.in/shop" style={inp} required />
             </div>
             <div>
               <label style={{ fontSize: 11, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 4 }}>Source</label>

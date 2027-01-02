@@ -44,7 +44,7 @@ const defaultYoupi = {
   primary_color: '#0F2142',
   accent_color: '#9D174D',
   logo_url: '',
-  support_email: 'support@shivnoveltynx.com',
+  support_email: 'support@shivnoveltynx.in',
   support_phone: '+917984626447',
   trust_badge_text: 'SHIV NOVELTY NX Verified Direct UPI',
   footer_guarantee: '100% Secure Online UPI Payment · Zero Gateway Fee',
@@ -621,11 +621,11 @@ export default function AdminPaymentSettings() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div>
                   <label style={lbl}>Payment API URL (Port 6100)</label>
-                  <input type="text" value={youpi.external_api_url} onChange={(e) => setY('external_api_url', e.target.value)} placeholder="https://pay-api.shivnoveltynx.com" style={inp} />
+                  <input type="text" value={youpi.external_api_url} onChange={(e) => setY('external_api_url', e.target.value)} placeholder="https://pay-api.shivnoveltynx.in" style={inp} />
                 </div>
                 <div>
                   <label style={lbl}>Checkout Portal URL (Port 7000)</label>
-                  <input type="text" value={youpi.external_portal_url} onChange={(e) => setY('external_portal_url', e.target.value)} placeholder="https://pay.shivnoveltynx.com" style={inp} />
+                  <input type="text" value={youpi.external_portal_url} onChange={(e) => setY('external_portal_url', e.target.value)} placeholder="https://pay.shivnoveltynx.in" style={inp} />
                 </div>
                 <div>
                   <label style={lbl}>Merchant ID (UUID)</label>

@@ -88,7 +88,7 @@ export default function YoupiPaymentModal({
     primaryColor: '#0F2142',
     accentColor: '#9D174D',
     logoUrl: '',
-    supportEmail: 'support@shivnoveltynx.com',
+    supportEmail: 'support@shivnoveltynx.in',
     supportPhone: '+91 79846 26447',
     trustBadgeText: 'SHIV NOVELTY NX Verified Direct UPI',
     footerGuarantee: '100% Secure Online UPI Payment · Zero Gateway Fee',

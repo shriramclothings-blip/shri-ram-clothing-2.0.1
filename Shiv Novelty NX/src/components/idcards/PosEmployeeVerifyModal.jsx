@@ -243,7 +243,7 @@ export default function PosEmployeeVerifyModal({ open, onClose, onVerified }) {
                   value={codeInput}
                   onChange={(e) => setCodeInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && runCodeVerify('qr')}
-                  placeholder="Scan QR with handheld reader or paste https://shivnoveltynx.com/verify/..."
+                  placeholder="Scan QR with handheld reader or paste https://www.shivnoveltynx.in/verify/..."
                   className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none"
                 />
                 <button

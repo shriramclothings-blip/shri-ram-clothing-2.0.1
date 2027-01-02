@@ -300,7 +300,7 @@ export default function InvoiceViewer() {
               <div style={{ marginTop: 14, fontSize: 12, color: '#d6d0c8', lineHeight: 1.7 }}>
                 <strong style={{ color: '#faf7f2' }}>Tech &amp; Operations:</strong> Dinesh Global Enterprises Pvt. Ltd.<br />
                 Shiv Novelty NX Retail Hub, India<br />
-                support@shivnoveltynx.com &nbsp;|&nbsp; +91 79846 26447 &nbsp;|&nbsp; www.shivnoveltynx.com
+                support@shivnoveltynx.in &nbsp;|&nbsp; +91 79846 26447 &nbsp;|&nbsp; www.shivnoveltynx.in
               </div>
             </div>
 
@@ -533,7 +533,7 @@ export default function InvoiceViewer() {
               <div style={{ fontWeight: 700, color: '#1e1b18', marginBottom: 4 }}>Terms &amp; Notes</div>
               <div>- This invoice is computer generated and does not require a physical signature.</div>
               <div>- No Return / No Exchanges policy applies as per Shiv Novelty NX terms.</div>
-              <div>- Support: support@shivnoveltynx.com &nbsp;|&nbsp; +91 79846 26447</div>
+              <div>- Support: support@shivnoveltynx.in &nbsp;|&nbsp; +91 79846 26447</div>
             </div>
             <div style={{ textAlign: 'right', marginLeft: 'auto' }}>
               <div style={{ fontSize: 13, fontWeight: 800, color: '#1e1b18', letterSpacing: '0.08em' }}>STYLE | COMFORT | CONFIDENCE</div>

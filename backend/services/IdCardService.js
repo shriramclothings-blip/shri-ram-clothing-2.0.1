@@ -24,7 +24,7 @@ function getCardBrand(card = null) {
       isNonPrimary: true,
       name: (active && !active.isPrimary ? active.shortName : 'Shiv Novelty NX'),
       tagline: (active && !active.isPrimary ? active.tagline : 'Shop Smart. Live Better.'),
-      website: (active && !active.isPrimary ? active.siteHost : 'www.shivnoveltynx.com'),
+      website: (active && !active.isPrimary ? active.siteHost : 'www.shivnoveltynx.in'),
       initials: 'SN',
       defaultCardNo: 'SNX-00001',
       logoSrc: (active && !active.isPrimary && active.logoUrl) ? active.logoUrl : '/snnx-logo.png',

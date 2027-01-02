@@ -27,7 +27,7 @@ android {
 
         // Strictly locked centralized multi-tenant backend & Shiv Novelty NX tenant identity
         buildConfigField("String", "API_BASE_URL", "\"https://shri-ram-clothing-2-0-1.onrender.com/api/\"")
-        buildConfigField("String", "WEBSITE_URL", "\"https://shivnoveltynx.com\"")
+        buildConfigField("String", "WEBSITE_URL", "\"https://www.shivnoveltynx.in\"")
         buildConfigField("String", "TENANT_KEY", "\"shiv_novelty_nx\"")
         buildConfigField("String", "GITHUB_REPO", "\"shriramclothings-blip/shri-ram-clothing-2.0.1\"")
     }

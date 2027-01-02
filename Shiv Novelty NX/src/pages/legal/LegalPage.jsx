@@ -3,13 +3,13 @@ import { useEffect } from 'react';
 export const BRAND    = 'Shiv Novelty NX';
 export const OPERATOR = 'Dinesh Global Enterprises Pvt. Ltd.';
 export const COMPANY  = BRAND;
-export const EMAIL    = 'support@shivnoveltynx.com';
-export const SUPPORT  = 'support@shivnoveltynx.com';
+export const EMAIL    = 'support@shivnoveltynx.in';
+export const SUPPORT  = 'support@shivnoveltynx.in';
 export const ADDRESS  = 'Shiv Novelty NX Retail Hub, India';
 export const PHONE    = '+91 7984626447';
-export const WEBSITE  = 'https://www.shivnoveltynx.com';
+export const WEBSITE  = 'https://www.shivnoveltynx.in';
 export const GRIEVANCE_OFFICER = 'Mayur Rawal';
-export const GRIEVANCE_EMAIL   = 'support@shivnoveltynx.com';
+export const GRIEVANCE_EMAIL   = 'support@shivnoveltynx.in';
 
 // Legal identity line used across all policy pages
 export const LEGAL_IDENTITY = `${BRAND} is a premium Indian and western fashion brand for men and women. Technology, operations, infrastructure, and platform management services are provided by our partner ${OPERATOR}. ${OPERATOR} acts solely as the technology, operational, and platform management partner for ${BRAND}, and is not the brand owner of ${BRAND}.`;

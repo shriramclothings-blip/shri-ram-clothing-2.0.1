@@ -19,7 +19,7 @@ const FIELDS = [
 const FOOTER_FIELDS = [
   { key: 'footer_description', label: 'Brand Description',   placeholder: "Premium Indian & Western Fashion...",  type: 'textarea' },
   { key: 'footer_phone',       label: 'Phone Number',        placeholder: '+91 79846 26447',                       type: 'text' },
-  { key: 'footer_email',       label: 'Support Email',       placeholder: 'support@shivnoveltynx.com',           type: 'text' },
+  { key: 'footer_email',       label: 'Support Email',       placeholder: 'support@shivnoveltynx.in',           type: 'text' },
   { key: 'footer_whatsapp',    label: 'WhatsApp Number',     placeholder: '917984626447 (with country code)',       type: 'text' },
   { key: 'footer_address',     label: 'Store Address',       placeholder: 'Shiv Novelty NX Retail Hub, India',        type: 'textarea' },
   { key: 'footer_maps_url',    label: 'Google Maps URL',     placeholder: 'https://maps.google.com/?q=...',        type: 'text' },

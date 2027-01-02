@@ -39,7 +39,7 @@ export default function OrderFailed() {
         </div>
 
         <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid #e2e8f0', fontSize: 11, color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
-          <ShieldCheck size={13} color="#16a34a" /> Support: +91 79846 26447 · support@shivnoveltynx.com
+          <ShieldCheck size={13} color="#16a34a" /> Support: +91 79846 26447 · support@shivnoveltynx.in
         </div>
       </div>
     </div>

@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => {
   // LOCKED PRODUCTION BACKEND URL (Centralized Multi-Tenant API)
   const PRODUCTION_API_URL = 'https://shri-ram-clothing-2-0-1.onrender.com/api';
   const PRODUCTION_BACKEND_URL = 'https://shri-ram-clothing-2-0-1.onrender.com';
-  const PRODUCTION_SITE_URL = 'https://shivnoveltynx.com';
+  const PRODUCTION_SITE_URL = 'https://www.shivnoveltynx.in';
   const TENANT_KEY = env.VITE_TENANT_KEY || 'shiv_novelty_nx';
 
   return {

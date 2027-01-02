@@ -1,5 +1,5 @@
 # Shiv Novelty NX
-# https://shivnoveltynx.com
+# https://www.shivnoveltynx.in
 
 User-agent: *
 Allow: /
@@ -50,6 +50,6 @@ Allow: /product/
 Crawl-delay: 1
 
 # Sitemaps
-Sitemap: https://shivnoveltynx.com/sitemap.xml
-Sitemap: https://shivnoveltynx.com/sitemap-images.xml
-Sitemap: https://shivnoveltynx.com/sitemap_index.xml
+Sitemap: https://www.shivnoveltynx.in/sitemap.xml
+Sitemap: https://www.shivnoveltynx.in/sitemap-images.xml
+Sitemap: https://www.shivnoveltynx.in/sitemap_index.xml

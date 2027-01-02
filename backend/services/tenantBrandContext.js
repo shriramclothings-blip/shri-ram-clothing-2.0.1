@@ -25,8 +25,8 @@ function buildBrandObject(row = {}) {
   const branding = typeof row.branding === 'object' && row.branding ? row.branding : {};
   const name = row.business_name || row.name || (isPrimary ? 'Shri Ram Clothings' : 'SHIV NOVELTY NX');
   const phone = branding.supportPhone || row.phone || (isPrimary ? '+91 87588 69112' : '+91 79846 26447');
-  const email = branding.supportEmail || row.email || (isPrimary ? 'support@shriramclothings.in' : 'support@shivnoveltynx.com');
-  const rawSite = row.website || branding.website || (isPrimary ? 'https://www.shriramclothings.in' : 'https://shivnoveltynx.com');
+  const email = branding.supportEmail || row.email || (isPrimary ? 'support@shriramclothings.in' : 'support@shivnoveltynx.in');
+  const rawSite = row.website || branding.website || (isPrimary ? 'https://www.shriramclothings.in' : 'https://www.shivnoveltynx.in');
   const website = /^https?:\/\//i.test(rawSite) ? rawSite.replace(/\/+$/, '') : `https://${rawSite.replace(/\/+$/, '')}`;
   const siteHost = website.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
   const phoneDigits = String(phone).replace(/\D/g, '').slice(-10) || (isPrimary ? '8758869112' : '7984626447');

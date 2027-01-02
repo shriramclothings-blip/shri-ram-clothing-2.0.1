@@ -201,7 +201,7 @@ export default function Contact() {
             <div style={{ background: '#111827', borderRadius: 16, padding: 24 }}>
               <h3 style={{ fontSize: 15, fontWeight: 700, color: '#fff', marginBottom: 20 }}>Contact Information</h3>
               {[
-                { icon: Mail,  label: 'Email', value: 'support@shivnoveltynx.com', href: 'mailto:support@shivnoveltynx.com' },
+                { icon: Mail,  label: 'Email', value: 'support@shivnoveltynx.in', href: 'mailto:support@shivnoveltynx.in' },
                 { icon: Phone, label: 'Phone', value: '+91 79846 26447', href: 'tel:+917984626447' },
                 { icon: MapPin,label: 'Address', value: 'Shiv Novelty NX Retail Hub, India', href: null },
                 { icon: Clock, label: 'Working Hours', value: 'Mon–Sat, 10:00 AM – 7:00 PM IST', href: null },

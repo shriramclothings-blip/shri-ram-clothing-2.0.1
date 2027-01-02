@@ -407,7 +407,7 @@ export default function AdminOrders() {
                       {/* ── Tracking Link Analytics ── */}
                       {(() => {
                         const tl = trackingData[o.id];
-                        const SITE = import.meta.env.VITE_SITE_URL || 'https://www.shivnoveltynx.com';
+                        const SITE = import.meta.env.VITE_SITE_URL || 'https://www.shivnoveltynx.in';
                         const trackUrl = tl?.token ? `${SITE}/order-track/${tl.token}` : null;
                         return (
                           <div style={{ background: '#faf9f7', borderRadius: 12, padding: '14px 16px', border: '1px solid #f0ebe3' }}>

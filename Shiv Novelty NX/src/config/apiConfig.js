@@ -9,7 +9,7 @@
 export const PRODUCTION_BACKEND = {
   url: 'https://shri-ram-clothing-2-0-1.onrender.com',
   apiUrl: 'https://shri-ram-clothing-2-0-1.onrender.com/api',
-  websiteUrl: 'https://shivnoveltynx.com'
+  websiteUrl: 'https://www.shivnoveltynx.in'
 };
 
 // Development local backend

@@ -64,7 +64,7 @@ async function fetchTenantBusiness(businessId) {
     id: businessId,
     name: 'Shiv Novelty NX',
     tenant_key: 'shiv_novelty_nx',
-    branding: { supportEmail: 'support@shivnoveltynx.com', freeShippingThreshold: 1599 },
+    branding: { supportEmail: 'support@shivnoveltynx.in', freeShippingThreshold: 1599 },
     policies: {
       returnDays: 7,
       shippingSummary: 'Free shipping on orders above ₹1599. Dispatched within 24–48 hours.',
@@ -194,7 +194,7 @@ async function chatTenant(req, res) {
       `You are ${assistantName}, the official AI shopping assistant for ${biz.name}.`,
       `Brand overview: ${biz.chatbot_config?.brandDescription || biz.name}`,
       `STRICT ISOLATION RULE: You ONLY serve ${biz.name}. Never mention, reference, compare with, or disclose products, policies, or data from any other store or business.`,
-      `Support email: ${biz.branding?.supportEmail || biz.email || 'support@shivnoveltynx.com'}`,
+      `Support email: ${biz.branding?.supportEmail || biz.email || 'support@shivnoveltynx.in'}`,
       `Shipping policy: ${biz.policies?.shippingSummary || 'Free shipping above ₹1599.'}`,
       `Returns policy: ${biz.policies?.refundSummary || '7-day easy returns.'}`,
       `Available categories at ${biz.name}: ${categories.map((c) => c.name).join(', ') || 'Beauty & Personal Care, Jewellery & Imitation Jewellery, Hair Accessories, Daily Essentials, General Accessories, Electronics & Gadgets, General Purpose Tools'}.`,

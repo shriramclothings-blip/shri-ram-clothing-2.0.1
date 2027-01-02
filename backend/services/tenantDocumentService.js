@@ -405,7 +405,7 @@ async function issueOrderDocument({ businessId, orderIdOrRef, docType = 'invoice
 
     const token = crypto.randomBytes(24).toString('hex');
     const barcodeValue = String(order.order_id || docNumber).replace(/[^A-Za-z0-9\-/]/g, '').slice(0, 32);
-    const origin = (siteBaseUrl || (settings.website ? `https://${settings.website.replace(/^https?:\/\//i, '')}` : 'https://shivnoveltynx.com')).replace(/\/$/, '');
+    const origin = (siteBaseUrl || (settings.website ? `https://${settings.website.replace(/^https?:\/\//i, '')}` : 'https://www.shivnoveltynx.in')).replace(/\/$/, '');
     const qrUrl = `${origin}/verify-invoice/${token}`;
 
     const snapshot = computeFinancialSnapshot(order, enrichedItems, settings, resolvedType);

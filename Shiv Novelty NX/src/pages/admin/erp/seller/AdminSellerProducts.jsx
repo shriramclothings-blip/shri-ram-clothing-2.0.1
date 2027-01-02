@@ -18,7 +18,7 @@ const STATUS_COLORS = {
   suspended:      { bg: '#ffedd5', color: '#c2410c',  label: 'Suspended' },
 };
 
-const SITE = import.meta.env.VITE_SITE_URL || 'https://www.shivnoveltynx.com';
+const SITE = import.meta.env.VITE_SITE_URL || 'https://www.shivnoveltynx.in';
 
 // ── Full Product Detail Modal ─────────────────────────────────────────────────
 function ProductModal({ product, onClose, onDone }) {

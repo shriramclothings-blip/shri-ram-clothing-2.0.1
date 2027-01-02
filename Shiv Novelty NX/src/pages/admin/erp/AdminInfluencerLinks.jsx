@@ -172,7 +172,7 @@ export default function AdminInfluencerLinks() {
 }
 
 function CreateLinkModal({ influencers, campaigns, onClose, onDone }) {
-  const [form, setForm] = useState({ influencer_id:'', campaign_id:'', name:'', destination:'https://www.shivnoveltynx.com/', utm_source:'instagram', utm_medium:'influencer', utm_campaign:'', utm_content:'', utm_term:'', notify: true, custom_note: '' });
+  const [form, setForm] = useState({ influencer_id:'', campaign_id:'', name:'', destination:'https://www.shivnoveltynx.in/', utm_source:'instagram', utm_medium:'influencer', utm_campaign:'', utm_content:'', utm_term:'', notify: true, custom_note: '' });
   const [sub, setSub] = useState(false);
   const set = (k,v) => setForm(f=>({...f,[k]:v}));
 

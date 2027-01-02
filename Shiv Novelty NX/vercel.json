@@ -50,6 +50,18 @@
   ],
   "rewrites": [
     {
+      "source": "/sitemap.xml",
+      "destination": "https://shri-ram-clothing-2-0-1.onrender.com/sitemap-snnx.xml"
+    },
+    {
+      "source": "/sitemap-images.xml",
+      "destination": "https://shri-ram-clothing-2-0-1.onrender.com/sitemap-snnx-images.xml"
+    },
+    {
+      "source": "/sitemap_index.xml",
+      "destination": "https://shri-ram-clothing-2-0-1.onrender.com/sitemap-snnx-index.xml"
+    },
+    {
       "source": "/product/:id",
       "has": [
         {

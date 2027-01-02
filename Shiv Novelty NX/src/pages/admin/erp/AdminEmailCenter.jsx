@@ -297,7 +297,7 @@ function ComposePanel({ onSent }) {
           </div>
           <div>
             <label style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', display: 'block', marginBottom: 5 }}>Button URL (optional)</label>
-            <input style={inp} placeholder="https://www.shivnoveltynx.com" value={form.ctaUrl || ''} onChange={e => set('ctaUrl', e.target.value)} />
+            <input style={inp} placeholder="https://www.shivnoveltynx.in" value={form.ctaUrl || ''} onChange={e => set('ctaUrl', e.target.value)} />
           </div>
         </div>
       )}

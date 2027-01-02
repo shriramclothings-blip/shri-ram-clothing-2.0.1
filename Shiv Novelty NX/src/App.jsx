@@ -107,7 +107,7 @@ export default function App() {
     }
 
     // Inject site-wide Organization + ClothingStore schema once on mount
-    const SITE = 'https://shivnoveltynx.com';
+    const SITE = 'https://www.shivnoveltynx.in';
     const orgSchema = {
       '@context': 'https://schema.org',
       '@graph': [
@@ -144,7 +144,7 @@ export default function App() {
             'https://www.youtube.com/@shivnoveltynx',
             'https://in.pinterest.com/shivnoveltynx',
           ],
-          email:         'support@shivnoveltynx.com',
+          email:         'support@shivnoveltynx.in',
           priceRange:    '₹₹',
           currenciesAccepted: 'INR',
           paymentAccepted:    'Cash, Credit Card, Debit Card, UPI',

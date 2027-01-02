@@ -114,7 +114,7 @@ export default function PublicOrderTracking() {
         <XCircle size={40} color="#ef4444" style={{ marginBottom: 16 }} />
         <h2 style={{ fontSize: 18, fontWeight: 700, color: '#1a1a18', marginBottom: 8 }}>Link Not Found</h2>
         <p style={{ color: '#9e9a94', fontSize: 13, marginBottom: 24 }}>{error}</p>
-        <a href="https://www.shivnoveltynx.com" style={{ display: 'inline-block', background: '#1a1a18', color: '#faf9f7', padding: '12px 24px', fontSize: 12, fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase', textDecoration: 'none' }}>
+        <a href="https://www.shivnoveltynx.in" style={{ display: 'inline-block', background: '#1a1a18', color: '#faf9f7', padding: '12px 24px', fontSize: 12, fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase', textDecoration: 'none' }}>
           Go to Shiv Novelty NX
         </a>
       </div>
@@ -135,7 +135,7 @@ export default function PublicOrderTracking() {
     <div style={{ minHeight: '100vh', background: '#f5f0e8', paddingBottom: 60 }}>
       {/* ── Header ── */}
       <div style={{ background: '#1a1a18', padding: '14px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <a href="https://www.shivnoveltynx.com" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: '#faf9f6' }}>
+        <a href="https://www.shivnoveltynx.in" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: '#faf9f6' }}>
           <img src="/logo-light.png" alt="Shiv Novelty NX" style={{ height: 38, width: 'auto', objectFit: 'contain' }} />
         </a>
         <div style={{ display: 'flex', gap: 10 }}>
@@ -337,7 +337,7 @@ export default function PublicOrderTracking() {
                 <div>
                   <p style={{ fontSize: 20, fontWeight: 700, color: '#1a1a18', fontFamily: "'Playfair Display', Georgia, serif" }}>Shiv Novelty NX</p>
                   <p style={{ fontSize: 11, color: '#9e9a94' }}>Shop Smart. Live Better. · Beauty, Jewellery, Essentials & More</p>
-                  <p style={{ fontSize: 11, color: '#9e9a94' }}>Support: support@shivnoveltynx.com</p>
+                  <p style={{ fontSize: 11, color: '#9e9a94' }}>Support: support@shivnoveltynx.in</p>
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <p style={{ fontSize: 11, color: '#9e9a94', marginBottom: 2 }}>Invoice / Order Summary</p>
@@ -434,9 +434,9 @@ export default function PublicOrderTracking() {
           </p>
           <p style={{ fontSize: 11, color: '#8c877e' }}>
             Questions?{' '}
-            <a href="mailto:support@shivnoveltynx.com" style={{ color: '#c9a96e', textDecoration: 'none' }}>support@shivnoveltynx.com</a>
+            <a href="mailto:support@shivnoveltynx.in" style={{ color: '#c9a96e', textDecoration: 'none' }}>support@shivnoveltynx.in</a>
             {' '}·{' '}
-            <a href="https://www.shivnoveltynx.com" style={{ color: '#c9a96e', textDecoration: 'none' }}>www.shivnoveltynx.com</a>
+            <a href="https://www.shivnoveltynx.in" style={{ color: '#c9a96e', textDecoration: 'none' }}>www.shivnoveltynx.in</a>
           </p>
         </div>
       </div>

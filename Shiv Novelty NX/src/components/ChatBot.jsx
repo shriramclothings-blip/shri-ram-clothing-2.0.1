@@ -57,7 +57,7 @@ const ProductCard = ({ product }) => {
   
   return (
     <a
-      href={product.url || `https://www.shivnoveltynx.com/product/${product.id}`}
+      href={product.url || `https://www.shivnoveltynx.in/product/${product.id}`}
       target="_blank"
       rel="noopener noreferrer"
       className="group block rounded-xl overflow-hidden transition-all duration-300"
@@ -546,8 +546,8 @@ export default function ChatBot() {
       const errorMessage = {
         role: 'assistant',
         content: error.response?.status === 500 
-          ? 'I apologize, but I\'m experiencing technical difficulties. Please try again in a moment or contact our support team at support@shivnoveltynx.com.' 
-          : 'Sorry, I encountered an error processing your request. Please try again or contact support@shivnoveltynx.com for assistance.',
+          ? 'I apologize, but I\'m experiencing technical difficulties. Please try again in a moment or contact our support team at support@shivnoveltynx.in.' 
+          : 'Sorry, I encountered an error processing your request. Please try again or contact support@shivnoveltynx.in for assistance.',
         timestamp: new Date().toISOString(),
         isError: true,
       };
@@ -1325,7 +1325,7 @@ export default function ChatBot() {
             }}>
               {user
                 ? <>AI Assistant • Logged in as <span style={{ color: '#c9a96e', fontWeight: 600 }}>{user.email}</span></>
-                : <>AI-Powered Assistant • Need help? <span style={{ color: '#c9a96e', fontWeight: 600 }}>support@shivnoveltynx.com</span></>
+                : <>AI-Powered Assistant • Need help? <span style={{ color: '#c9a96e', fontWeight: 600 }}>support@shivnoveltynx.in</span></>
               }
             </p>
           </div>

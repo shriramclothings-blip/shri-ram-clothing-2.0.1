@@ -13,7 +13,7 @@ const DarkProductCard = ({ product }) => {
   
   return (
     <a
-      href={product.url || `https://www.shivnoveltynx.com/product/${product.id}`}
+      href={product.url || `https://www.shivnoveltynx.in/product/${product.id}`}
       target="_blank"
       rel="noopener noreferrer"
       className="dark-product-card"
@@ -230,7 +230,7 @@ export default function ChatBotDark() {
       console.error('Chatbot error:', error);
       const errorMessage = {
         role: 'assistant',
-        content: 'Sorry, I encountered an error. Please try again or contact support@shivnoveltynx.com.',
+        content: 'Sorry, I encountered an error. Please try again or contact support@shivnoveltynx.in.',
         timestamp: new Date().toISOString(),
         isError: true,
       };

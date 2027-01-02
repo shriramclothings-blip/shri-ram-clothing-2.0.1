@@ -246,7 +246,7 @@ export default function EmployeeFormModal({
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   onBlur={() => runDupCheck(form.email, form.phone, form.employee_code)}
-                  placeholder="employee@shivnoveltynx.com"
+                  placeholder="employee@shivnoveltynx.in"
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm outline-none"
                 />
               </div>

@@ -355,7 +355,7 @@ export default function Cr80CardRenderer({
               pointerEvents: 'none',
             }}
           >
-            {frontCfg.websiteFooter || 'www.shivnoveltynx.com'}
+            {frontCfg.websiteFooter || 'www.shivnoveltynx.in'}
           </div>
         </>
       )}

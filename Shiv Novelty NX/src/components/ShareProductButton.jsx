@@ -103,7 +103,7 @@ export function getLiveProductShareUrl(product) {
   const origin =
     typeof window !== 'undefined' && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(window.location.origin)
       ? window.location.origin
-      : 'https://shivnoveltynx.com';
+      : 'https://www.shivnoveltynx.in';
   const code = product?.product_code || product?.id || '';
   return `${origin}/product/${code}`;
 }

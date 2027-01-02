@@ -11,7 +11,7 @@
  *     never fails.
  *
  * Both sitemap.xml and sitemap-images.xml are written to dist/.
- * Both sitemaps use https://shivnoveltynx.com (no www) so Google Search
+ * Both sitemaps use https://www.shivnoveltynx.in (no www) so Google Search
  * Console accepts them under the exact property URL you registered.
  */
 
@@ -24,9 +24,9 @@ const DIST  = join(__dir, '..', 'dist');
 
 // ── LOCKED URLs ──────────────────────────────────────────────────────────────
 // SITE must match the exact property URL in Google Search Console.
-// If you registered "https://shivnoveltynx.com" (no www) use that.
-// If you registered "https://www.shivnoveltynx.com" change it here.
-const SITE    = 'https://shivnoveltynx.com';   // ← Google Search Console property
+// If you registered "https://www.shivnoveltynx.in" (no www) use that.
+// If you registered "https://www.shivnoveltynx.in" change it here.
+const SITE    = 'https://www.shivnoveltynx.in';   // ← Google Search Console property
 const BACKEND = 'https://shri-ram-clothing-2-0-1.onrender.com';
 
 const today = new Date().toISOString().split('T')[0];
@@ -148,7 +148,7 @@ async function fetchText(url, timeoutMs = 25000) {
     const t = setTimeout(() => ctrl.abort(), timeoutMs);
     const res = await fetch(url, {
       signal: ctrl.signal,
-      headers: { 'User-Agent': 'SitamapBot/3.0 (shivnoveltynx.com build)' },
+      headers: { 'User-Agent': 'SitamapBot/3.0 (shivnoveltynx.in build)' },
     });
     clearTimeout(t);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -169,7 +169,7 @@ async function fetchProducts() {
     const res = await fetch(url, {
       signal: ctrl.signal,
       headers: {
-        'User-Agent': 'SitemapBot/3.0 (shivnoveltynx.com build)',
+        'User-Agent': 'SitemapBot/3.0 (shivnoveltynx.in build)',
         'X-Tenant-Key': 'shiv_novelty_nx',
       },
     });
@@ -262,9 +262,21 @@ async function run() {
   console.log('[sitemap] Backend:', BACKEND);
   console.log('[sitemap] ════════════════════════════════════════════\n');
 
-  // Strictly tenant-isolated: never pull primary tenant's global /sitemap.xml
+  // Try live tenant-isolated Shiv Novelty NX sitemap endpoint first
   let wroteMain   = false;
   let wroteImages = false;
+  const liveMain = await fetchText(`${BACKEND}/sitemap-snnx.xml`, 20000);
+  if (liveMain && liveMain.includes('<urlset')) {
+    writeFileSync(join(DIST, 'sitemap.xml'), liveMain, 'utf8');
+    wroteMain = true;
+    console.log('[sitemap] ✅ sitemap.xml pulled live from /sitemap-snnx.xml');
+  }
+  const liveImgs = await fetchText(`${BACKEND}/sitemap-snnx-images.xml`, 20000);
+  if (liveImgs && liveImgs.includes('<urlset')) {
+    writeFileSync(join(DIST, 'sitemap-images.xml'), liveImgs, 'utf8');
+    wroteImages = true;
+    console.log('[sitemap] ✅ sitemap-images.xml pulled live from /sitemap-snnx-images.xml');
+  }
 
   // ── 3. For anything that failed, build from the REST API ─────────────────
   if (!wroteMain || !wroteImages) {
@@ -323,8 +335,8 @@ async function run() {
   console.log(`[sitemap]   ${SITE}/sitemap-images.xml`);
   console.log(`[sitemap]   ${SITE}/sitemap_index.xml`);
   console.log('[sitemap] Submit these to Google Search Console:');
-  console.log(`[sitemap]   https://shivnoveltynx.com/sitemap.xml`);
-  console.log(`[sitemap]   https://shivnoveltynx.com/sitemap-images.xml`);
+  console.log(`[sitemap]   https://www.shivnoveltynx.in/sitemap.xml`);
+  console.log(`[sitemap]   https://www.shivnoveltynx.in/sitemap-images.xml`);
   console.log('[sitemap] ════════════════════════════════════════════\n');
 }
 

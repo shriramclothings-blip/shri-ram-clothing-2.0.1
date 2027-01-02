@@ -122,7 +122,7 @@ export default function Footer() {
   const defaultDesc = 'Shiv Novelty NX brings you trending beauty & personal care, imitation jewellery, hair accessories, daily essentials, bags, electronics & multipurpose tools across India.';
 
   const phone       = settings.footer_phone    || '+91 79846 26447';
-  const emailAddr   = settings.footer_email    || 'support@shivnoveltynx.com';
+  const emailAddr   = settings.footer_email    || 'support@shivnoveltynx.in';
   const whatsapp    = (settings.footer_whatsapp || '917984626447').replace(/\D/g, '');
   const address     = settings.footer_address  || 'Shiv Novelty NX Retail Hub, India';
   const rawDesc     = settings.footer_description || '';

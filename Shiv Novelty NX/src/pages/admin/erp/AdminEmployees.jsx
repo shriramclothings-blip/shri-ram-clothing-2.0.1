@@ -774,7 +774,7 @@ export default function AdminEmployees() {
                         value={form.email}
                         onChange={(e) => f({ email: e.target.value })}
                         disabled={Boolean(editTarget)}
-                        placeholder="staff@shivnoveltynx.com"
+                        placeholder="staff@shivnoveltynx.in"
                         className="w-full px-3 py-2 rounded-xl border border-slate-300 disabled:bg-slate-100 outline-none"
                       />
                     </div>

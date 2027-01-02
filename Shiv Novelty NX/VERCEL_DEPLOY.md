@@ -41,7 +41,7 @@ Add these in **Vercel → Project Settings → Environment Variables** (Producti
 | `VITE_TENANT_KEY` | `shiv_novelty_nx` |
 | `VITE_API_URL` | `https://shri-ram-clothing-2-0-1.onrender.com/api` |
 | `VITE_BACKEND_URL` | `https://shri-ram-clothing-2-0-1.onrender.com` |
-| `VITE_SITE_URL` | `https://shivnoveltynx.com` |
+| `VITE_SITE_URL` | `https://www.shivnoveltynx.in` |
 | `VITE_GOOGLE_CLIENT_ID` | *(same OAuth client ID as `.env.production`)* |
 | `VITE_VAPID_PUBLIC_KEY` | *(same VAPID public key as `.env.production`)* |
 
@@ -49,10 +49,10 @@ Add these in **Vercel → Project Settings → Environment Variables** (Producti
 
 ## 3. Custom Domain Setup
 1. In **Vercel → Project Settings → Domains**, add:
-   - `shivnoveltynx.com` (Primary)
-   - `www.shivnoveltynx.com` (Redirect to primary)
+   - `shivnoveltynx.in` (Primary)
+   - `www.shivnoveltynx.in` (Redirect to primary)
 2. Add the DNS records Vercel shows (`A` record `@ → 76.76.21.21` and `CNAME` `www → cname.vercel-dns.com`).
-3. Ensure your domain is also active in `src_domains` on the centralized backend (CORS already allows `*.vercel.app`, `shivnoveltynx.com`, and `www.shivnoveltynx.com`).
+3. Ensure your domain is also active in `src_domains` on the centralized backend (CORS already allows `*.vercel.app`, `shivnoveltynx.in`, and `www.shivnoveltynx.in`).
 
 ## 4. What Is Tenant-Isolated Automatically
 - Every API call sends `X-Tenant-Key: shiv_novelty_nx`.
