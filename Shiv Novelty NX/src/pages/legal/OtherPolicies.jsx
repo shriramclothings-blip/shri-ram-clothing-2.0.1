@@ -66,7 +66,7 @@ export function CancellationPolicy() {
           Orders may be cancelled by the customer at no charge before the order enters the "Processing" or "Shipped" status. To cancel, navigate to "My Orders" in your account and select "Cancel Order." Refunds for prepaid orders will be processed within 57 business days.
         </Sub>
         <Sub title="1.2 After Dispatch">
-          Once an order has been dispatched, it cannot be cancelled. You may initiate a return after delivery in accordance with our Return Policy. Refusing delivery of a dispatched order without valid reason may result in return shipping charges being deducted from your refund.
+          Once an order has been dispatched, it cannot be cancelled. Please contact our support team for any delivery tracking assistance.
         </Sub>
         <Alert>Repeated order cancellations without valid reason may result in account restrictions or suspension of ordering privileges.</Alert>
       </Section>
@@ -91,10 +91,8 @@ export function CancellationPolicy() {
 
       <Section num="4" title="Refund for Cancelled Orders">
         <List items={[
-          'Prepaid orders cancelled before dispatch: Full refund within 57 business days',
-          'COD orders cancelled before dispatch: No charge (order simply not fulfilled)',
-          'Orders cancelled after dispatch: Refund processed after product return and inspection',
-          'Company-cancelled orders (non-fraud): Full refund within 57 business days',
+          'Prepaid orders cancelled before dispatch: Full refund within 5-7 business days',
+          'Company-cancelled orders (non-fraud): Full refund within 5-7 business days',
         ]} />
       </Section>
     </LegalPage>

@@ -413,7 +413,7 @@ export default function ChatBot() {
   const [suggestions, setSuggestions] = useState([
     'Show me new arrivals',
     'Track my order',
-    'What\'s your return policy?',
+    'How can I track my order?',
   ]);
   const [popularProducts, setPopularProducts] = useState([]);
   const [pendingOrder, setPendingOrder] = useState(null); // { productQuery, qty, size } waiting for address pick
@@ -464,13 +464,13 @@ export default function ChatBot() {
               `Email catalog to ${user.email}`,
               'Order a product for me',
               'Track my order',
-              'What\'s your return policy?',
+              'How can I track my order?',
             ]
           : [
               'Show me new arrivals',
               'Send product catalog to my email',
               'Track my order',
-              'What\'s your return policy?',
+              'How can I track my order?',
             ]
       );
       setPopularProducts([]);

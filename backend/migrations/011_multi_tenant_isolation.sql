@@ -230,13 +230,13 @@ VALUES (
     "surfaceColor": "#FFFFFF",
     "supportEmail": "support@shivnoveltynx.in",
     "supportPhone": "+91 79846 26447",
-    "freeShippingThreshold": 499,
-    "announcementText": "Free Shipping on Orders Above ₹499 | Easy Returns & Exchange | Trusted by 50K+ Happy Customers"
+    "freeShippingThreshold": 1599,
+    "announcementText": "Free Shipping on Orders Above ₹1599 | 100% Genuine Quality | Trusted by 50K+ Happy Customers"
   }'::jsonb,
   '{
-    "returnDays": 7,
-    "shippingSummary": "Free shipping on orders above ₹499. Dispatched within 24–48 hours across India.",
-    "refundSummary": "Full refunds or instant replacements within 7 days of delivery for damaged or defective items."
+    "returnDays": 0,
+    "shippingSummary": "Free shipping on orders above ₹1599. Dispatched within 24–48 hours across India.",
+    "refundSummary": "All orders are carefully quality-checked before dispatch."
   }'::jsonb,
   '{
     "assistantName": "Shivra",
@@ -422,7 +422,7 @@ BEGIN
     (snnx_id, 'payment_cod_enabled', 'true', NOW()),
     (snnx_id, 'support_email', 'support@shivnoveltynx.in', NOW()),
     (snnx_id, 'support_phone', '+91 79846 26447', NOW()),
-    (snnx_id, 'announcement_text', 'Free Shipping on Orders Above ₹499 | Easy Returns & Exchange | Trusted by 50K+ Happy Customers', NOW())
+    (snnx_id, 'announcement_text', 'Free Shipping on Orders Above ₹1599 | 100% Genuine Quality | Trusted by 50K+ Happy Customers', NOW())
   ON CONFLICT (business_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();
 END $$;
 

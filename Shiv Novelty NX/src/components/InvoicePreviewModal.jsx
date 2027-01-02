@@ -434,9 +434,9 @@ export default function InvoicePreviewModal({ doc, onClose, onEmailSent }) {
               <p className="font-extrabold text-[11px] mb-1" style={{ color: accent }}>Terms &amp; Conditions:</p>
               <ol className="list-decimal list-inside space-y-0.5">
                 {(biz.terms || [
-                  'Goods once sold are subject to our 7-day return policy.',
-                  'Returns are applicable only for eligible defective/unused items.',
-                  'For any support, contact us within 7 days of delivery.',
+                  'All orders are carefully quality-checked before dispatch.',
+                  'Please verify your order details at the time of delivery.',
+                  'For any order support, contact us via email or phone.',
                   'Thank you for shopping with us!',
                 ]).slice(0, 4).map((t, i) => <li key={i}>{t}</li>)}
               </ol>

@@ -61,8 +61,6 @@ const EXTERNAL_LINKS = [
 const POLICY_LINKS = [
   ['Privacy Policy', '/privacy'],
   ['Terms & Conditions', '/terms'],
-  ['Return Policy', '/return-policy'],
-  ['Refund Policy', '/refund'],
   ['Shipping Policy', '/shipping'],
   ['Cancellation Policy', '/cancellation'],
   ['Cookies Policy', '/cookies'],

@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS src_tenant_invoice_settings (
   auto_generate_stage VARCHAR(40) DEFAULT 'confirmed',
   default_currency VARCHAR(10) DEFAULT 'INR',
   signatory_label VARCHAR(120) DEFAULT 'Authorised Signatory',
-  terms_json JSONB DEFAULT '["Goods once sold are subject to our 7-day return policy.","Returns are applicable only for eligible unused or defective items.","For support, contact us within 7 days of delivery.","Thank you for shopping with us!"]'::jsonb,
+  terms_json JSONB DEFAULT '["All products are carefully quality-checked before dispatch.","Please verify your order details at the time of delivery.","For any order assistance, please reach out to our support team.","Thank you for shopping with us!"]'::jsonb,
   footer_note VARCHAR(200) DEFAULT 'Thank You for Shopping with us!',
   accent_color VARCHAR(20) DEFAULT '#0F2142',
   notify_settings JSONB DEFAULT '{"order_confirmed":true,"invoice_generated":true,"order_dispatched":true,"order_delivered":true,"refund_processed":true}'::jsonb,

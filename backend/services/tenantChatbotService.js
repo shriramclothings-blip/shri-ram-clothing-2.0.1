@@ -66,9 +66,9 @@ async function fetchTenantBusiness(businessId) {
     tenant_key: 'shiv_novelty_nx',
     branding: { supportEmail: 'support@shivnoveltynx.in', freeShippingThreshold: 1599 },
     policies: {
-      returnDays: 7,
+      returnDays: 0,
       shippingSummary: 'Free shipping on orders above ₹1599. Dispatched within 24–48 hours.',
-      refundSummary: '7-day easy returns & refunds on eligible items.',
+      refundSummary: 'All orders are carefully quality-checked before dispatch. For order support, contact our team.',
     },
     chatbot_config: { assistantName: 'Shivra' },
   };
@@ -196,7 +196,7 @@ async function chatTenant(req, res) {
       `STRICT ISOLATION RULE: You ONLY serve ${biz.name}. Never mention, reference, compare with, or disclose products, policies, or data from any other store or business.`,
       `Support email: ${biz.branding?.supportEmail || biz.email || 'support@shivnoveltynx.in'}`,
       `Shipping policy: ${biz.policies?.shippingSummary || 'Free shipping above ₹1599.'}`,
-      `Returns policy: ${biz.policies?.refundSummary || '7-day easy returns.'}`,
+      `Quality policy: All orders are carefully quality-checked before dispatch. NEVER promise or mention 7-day returns, easy returns, or exchanges.`,
       `Available categories at ${biz.name}: ${categories.map((c) => c.name).join(', ') || 'Beauty & Personal Care, Jewellery & Imitation Jewellery, Hair Accessories, Daily Essentials, General Accessories, Electronics & Gadgets, General Purpose Tools'}.`,
       productCards.length
         ? `Relevant in-stock products from ${biz.name}:\n${productCards.map((p) => `- ${p.title} (${p.category || 'General'}) — ₹${p.final_price}${p.discount_percent > 0 ? ` (${p.discount_percent}% off)` : ''}`).join('\n')}`
@@ -228,7 +228,7 @@ async function chatTenant(req, res) {
       if (productCards.length > 0) {
         aiReply = `Here are some popular items from **${biz.name}**:\n` +
           productCards.slice(0, 4).map((p) => `• **${p.title}** — ₹${p.final_price}`).join('\n') +
-          `\n\nAsk me about shipping, returns, or any category!`;
+          `\n\nAsk me about shipping, delivery, or any category!`;
       } else {
         aiReply = `Hi! I'm **${assistantName}** from **${biz.name}**. We offer ${categories.slice(0, 5).map((c) => c.name).join(', ')} and more. ${biz.policies?.shippingSummary || 'Free shipping on orders above ₹1599.'} How can I help you today?`;
       }
@@ -277,7 +277,7 @@ async function getTenantSuggestions(req, res) {
         'Best imitation jewellery under ₹499',
         'What skincare & beauty products do you have?',
         'Mobile accessories & LED gadgets',
-        'What is your shipping & return policy?',
+        'What is your shipping & delivery info?',
         'Track my order',
       ],
     });

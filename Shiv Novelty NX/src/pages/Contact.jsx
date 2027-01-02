@@ -8,7 +8,7 @@ const SUBJECTS = ['Order Issue', 'Product Query', 'Refund Request', 'Complaint',
 
 const FAQS = [
   { q: 'How long does delivery take?', a: 'Standard delivery takes 37 business days. Express delivery is available at checkout for 12 business days.' },
-  { q: 'What is your return policy?', a: 'We offer a 7-day return policy. Items must be unused, unwashed, and in original packaging with tags attached.' },
+  { q: 'How do I track my order?', a: 'You can track your order anytime from the Track Order page using your Order ID or registered phone number.' },
   { q: 'How do I track my order?', a: 'Once your order is shipped, you will receive a tracking link via email. You can also check order status in My Orders section.' },
   { q: 'Can I change or cancel my order?', a: 'Orders can be cancelled within 2 hours of placement. After that, please contact us and we will do our best to help.' },
   { q: 'Do you offer Cash on Delivery?', a: 'Yes, we currently accept only Cash on Delivery (COD) for orders placed on this site.' },

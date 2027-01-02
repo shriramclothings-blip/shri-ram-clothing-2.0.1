@@ -33,7 +33,7 @@ export default function BillingHelp() {
     },
     {
       question: 'Can I get a refund or return based on this invoice?',
-      answer: 'Yes, your digital invoice serves as proof of purchase for returns and refunds according to our return policy.'
+      answer: 'Yes, your digital invoice serves as official proof of purchase and order reference for support queries.'
     }
   ];
 

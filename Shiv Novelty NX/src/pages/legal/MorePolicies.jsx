@@ -126,47 +126,15 @@ export function LegalNotice() {
 
 export function ReturnPolicy() {
   return (
-    <LegalPage title="Return Policy" lastUpdated="January 1, 2026">
-      <InfoBox>Our Return Policy is designed to be fair, transparent, and compliant with the Consumer Protection Act, 2019. Please read this policy carefully before initiating a return.</InfoBox>
+    <LegalPage title="Order Policy" lastUpdated="January 2, 2027">
+      <InfoBox>All orders placed on Shiv Novelty NX are carefully inspected and quality-checked before dispatch. Please review product details, images, variants, and quantities carefully before confirming your order.</InfoBox>
 
-      <Section num="1" title="Return Window">
-        <Sub>All return requests must be initiated within <strong>7 days</strong> of the delivery date. Returns requested after this window will not be accepted under any circumstances, except where required by applicable law.</Sub>
+      <Section num="1" title="Quality Assurance">
+        <Sub>Every product undergoes a thorough quality check prior to dispatch so you receive genuine, well-packed items matching your order confirmation.</Sub>
       </Section>
 
-      <Section num="2" title="Return Conditions">
-        <List items={[
-          'Product must be unused, unworn, and unwashed',
-          'All original tags, labels, and packaging must be intact',
-          'Product must be in its original condition with no signs of use',
-          'Original invoice or order confirmation must be included',
-          'Photographic evidence of the issue must be provided',
-        ]} />
-        <Alert>Products that do not meet these conditions will be rejected and returned to the customer at their expense.</Alert>
-      </Section>
-
-      <Section num="3" title="How to Return">
-        <List items={[
-          '1. Go to My Orders in your account',
-          '2. Select the order and click "Request Return"',
-          '3. Choose the item and select return reason',
-          '4. Upload photos of the product',
-          '5. Submit  we will review within 48 hours',
-          '6. If approved, follow the pickup/shipping instructions provided',
-        ]} />
-      </Section>
-
-      <Section num="4" title="Refund After Return">
-        <Sub>Once the returned product is received and passes quality inspection, your refund will be processed within 57 business days to the original payment method. You will receive an email confirmation when the refund is initiated.</Sub>
-      </Section>
-
-      <Section num="5" title="Non-Returnable Items">
-        <List items={[
-          'Innerwear and intimate apparel',
-          'Worn, washed, or altered products',
-          'Products with removed tags',
-          'Final sale or clearance items',
-          'Customized products',
-        ]} />
+      <Section num="2" title="Order Support">
+        <Sub>If you need any assistance with your order status, delivery tracking, or invoice, please reach out to our dedicated support team through the Contact Us page.</Sub>
       </Section>
     </LegalPage>
   );

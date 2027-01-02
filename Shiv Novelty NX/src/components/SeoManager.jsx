@@ -36,7 +36,7 @@ const SEO_CONFIG = {
   '/terms':            { title: 'Terms & Conditions - Shiv Novelty NX',                   description: "Shiv Novelty NX' terms of service — shopping, account usage, policies and platform rules." },
   '/shipping':         { title: 'Shipping Policy - Shiv Novelty NX | Delivery Across India', description: 'Shiv Novelty NX ships across India. Free shipping on orders above ₹1599. Read shipping timelines and charges.' },
   '/refund':           { title: 'Refund Policy - Shiv Novelty NX',                        description: 'Shiv Novelty NX refund process — eligibility, timelines and how support handles verified cases.' },
-  '/return-policy':    { title: 'Return & Exchange Policy - Shiv Novelty NX',             description: 'Read Shiv Novelty NX return & exchange policy terms and eligibility guidelines.' },
+  '/return-policy':    { title: 'Order Policy - Shiv Novelty NX',                        description: 'Read Shiv Novelty NX order and quality assurance guidelines.' },
   '/cancellation':     { title: 'Cancellation Policy - Shiv Novelty NX',                  description: 'Cancel your Shiv Novelty NX order — when you can cancel, how to do it and what happens next.' },
   '/cookies':          { title: 'Cookie Policy - Shiv Novelty NX',                        description: 'How Shiv Novelty NX uses cookies to improve your shopping experience.' },
   '/disclaimer':       { title: 'Disclaimer - Shiv Novelty NX',                           description: 'Legal disclaimer for use of the Shiv Novelty NX website and platform.' },

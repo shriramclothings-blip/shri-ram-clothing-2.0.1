@@ -470,8 +470,8 @@ export default function Home() {
           <div className="snnx-trust-grid">
             {[
               { Icon: Truck, title: 'Free Shipping', desc: 'On all orders above ₹1599' },
-              { Icon: RotateCcw, title: 'Easy 7-Day Returns', desc: 'Hassle-free replacements' },
-              { Icon: ShieldCheck, title: '100% Secure Payments', desc: 'UPI, Cards, NetBanking & COD' },
+              { Icon: ShieldCheck, title: 'Quality Assured', desc: 'Checked before dispatch' },
+              { Icon: ShieldCheck, title: '100% Secure Payments', desc: 'Safe online UPI checkout' },
               { Icon: Headphones, title: 'Dedicated Support', desc: '+91 79846 26447', href: 'tel:+917984626447' },
             ].map(({ Icon, title, desc, href }) => (
               <div key={title} style={{

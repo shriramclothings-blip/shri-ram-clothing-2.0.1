@@ -116,7 +116,7 @@ export default function Navbar() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Truck size={13} color="#fcd34d" /> Free Shipping Above ₹1599</span>
             <span className="hide-mobile" style={{ opacity: 0.35 }}>|</span>
-            <span className="hide-mobile" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><RotateCcw size={13} color="#93c5fd" /> Easy Returns &amp; Exchange</span>
+            <span className="hide-mobile" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><ShieldCheck size={13} color="#FBF8F1" /> 100% Genuine Quality</span>
             <span className="hide-mobile" style={{ opacity: 0.35 }}>|</span>
             <span className="hide-mobile" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><ShieldCheck size={13} color="#86efac" /> Trusted by 50K+ Happy Customers</span>
           </div>

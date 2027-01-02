@@ -1026,9 +1026,9 @@ async function renderDocumentPdfBuffer(docRow, options = {}) {
 
     // ── 6. BOTTOM VERIFICATION ROW: Barcode | QR | Terms | Signatory ──────────
     const terms = (Array.isArray(biz.terms) && biz.terms.length ? biz.terms : [
-      'Goods once sold are subject to our return policy.',
-      'Returns apply only to eligible defective/unused items.',
-      'Contact support within 7 days of delivery for help.',
+      'All products are carefully quality-checked before dispatch.',
+      'Please verify your order details at the time of delivery.',
+      'For any order assistance, please reach out to our support team.',
       'Thank you for shopping with us!',
     ]).slice(0, 4);
 

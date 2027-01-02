@@ -567,7 +567,7 @@ export default function ChatBotDark() {
             }}>
               <QuickActionButton 
                 icon={RefreshCw} 
-                label="Returns & Exchange" 
+                label="Track My Order" 
                 onClick={() => handleQuickAction('Returns and exchange policy')}
               />
               <QuickActionButton 
