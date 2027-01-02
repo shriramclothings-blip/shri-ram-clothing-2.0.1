@@ -133,6 +133,13 @@ function applyBrandToText(input, brandOverride = undefined) {
     .replace(/https?:\/\/[^"'\s>]*\/logo-(?:light|dark)\.png/gi, brand.logoUrl || '')
     .replace(/https?:\/\/[^"'\s>]*\/logo\.png/gi, brand.logoUrl || '');
 
+  // Normalize any legacy shivnoveltynx.com references -> canonical .in domain
+  out = out
+    .replace(/https?:\/\/(?:www\.)?shivnoveltynx\.com/gi, 'https://www.shivnoveltynx.in')
+    .replace(/\bwww\.shivnoveltynx\.com\b/gi, 'www.shivnoveltynx.in')
+    .replace(/@shivnoveltynx\.com\b/gi, '@shivnoveltynx.in')
+    .replace(/\bshivnoveltynx\.com\b/gi, 'shivnoveltynx.in');
+
   // Fix legacy shipping-policy route -> /shipping for Shiv Novelty NX
   out = out.replace(/\/shipping-policy\b/gi, '/shipping');
 

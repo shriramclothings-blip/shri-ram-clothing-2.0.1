@@ -228,7 +228,7 @@ VALUES (
     "primaryColor": "#3B0B59",
     "accentColor": "#7B2CBF",
     "surfaceColor": "#FFFFFF",
-    "supportEmail": "support@shivnoveltynx.com",
+    "supportEmail": "support@shivnoveltynx.in",
     "supportPhone": "+91 79846 26447",
     "freeShippingThreshold": 499,
     "announcementText": "Free Shipping on Orders Above ₹499 | Easy Returns & Exchange | Trusted by 50K+ Happy Customers"
@@ -420,7 +420,7 @@ BEGIN
     (snnx_id, 'free_delivery_threshold', '499', NOW()),
     (snnx_id, 'default_delivery_charge', '49', NOW()),
     (snnx_id, 'payment_cod_enabled', 'true', NOW()),
-    (snnx_id, 'support_email', 'support@shivnoveltynx.com', NOW()),
+    (snnx_id, 'support_email', 'support@shivnoveltynx.in', NOW()),
     (snnx_id, 'support_phone', '+91 79846 26447', NOW()),
     (snnx_id, 'announcement_text', 'Free Shipping on Orders Above ₹499 | Easy Returns & Exchange | Trusted by 50K+ Happy Customers', NOW())
   ON CONFLICT (business_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW();

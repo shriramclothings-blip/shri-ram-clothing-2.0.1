@@ -240,8 +240,8 @@ function computeFinancialSnapshot(order, items, settings, docType = 'invoice') {
       tagline: settings.tagline,
       address: settings.registered_address,
       phone: settings.phone,
-      email: settings.email,
-      website: settings.website,
+      email: String(settings.email || '').replace(/shivnoveltynx\.com/gi, 'shivnoveltynx.in'),
+      website: String(settings.website || '').replace(/shivnoveltynx\.com/gi, 'shivnoveltynx.in'),
       gstin: gstEnabled ? settings.gstin : null,
       state_name: settings.state_name,
       state_code: settings.state_code,
@@ -599,7 +599,12 @@ function drawProductThumb(doc, imgBuf, title, x, y, size, accent) {
 // ── Render Zero-Overlap Premium A4 PDF with Product Photo Thumbnails ──────────
 async function renderDocumentPdfBuffer(docRow, options = {}) {
   const snap = docRow.snapshot_json || {};
-  const biz = snap.business || {};
+  const qrSafeUrl = docRow.qr_url ? String(docRow.qr_url).replace(/shivnoveltynx\.com/gi, 'shivnoveltynx.in') : docRow.qr_url;
+  const biz = snap.business ? {
+    ...snap.business,
+    email: snap.business.email ? String(snap.business.email).replace(/shivnoveltynx\.com/gi, 'shivnoveltynx.in') : snap.business.email,
+    website: snap.business.website ? String(snap.business.website).replace(/shivnoveltynx\.com/gi, 'shivnoveltynx.in') : snap.business.website,
+  } : {};
   const cust = snap.customer || {};
   const ord = snap.order || {};
   const totals = snap.totals || {};
@@ -611,7 +616,7 @@ async function renderDocumentPdfBuffer(docRow, options = {}) {
   const localSnnxLogoPath = path.join(__dirname, '..', 'public', 'snnx-logo.png');
   const [barcodeBuf, qrBuf, itemImgBufs, logoBuf] = await Promise.all([
     generateBarcodePng(docRow.barcode_value || ord.order_id || docRow.doc_number).catch(() => null),
-    generateQrPng(docRow.qr_url || docRow.doc_number).catch(() => null),
+    generateQrPng(qrSafeUrl || docRow.doc_number).catch(() => null),
     Promise.all(items.map((it) => fetchImageBuffer(it.image_url).catch(() => null))),
     (async () => {
       if (biz.logo_url) {
@@ -1109,7 +1114,11 @@ function buildThermalLabelPdf(docRow, snap, barcodeBuf, qrBuf) {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    const biz = snap.business || {};
+    const biz = snap.business ? {
+      ...snap.business,
+      email: snap.business.email ? String(snap.business.email).replace(/shivnoveltynx\.com/gi, 'shivnoveltynx.in') : snap.business.email,
+      website: snap.business.website ? String(snap.business.website).replace(/shivnoveltynx\.com/gi, 'shivnoveltynx.in') : snap.business.website,
+    } : {};
     const cust = snap.customer || {};
     const ord = snap.order || {};
     doc.rect(10, 10, 268, 412).stroke('#000000');
